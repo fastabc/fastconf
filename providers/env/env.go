@@ -121,7 +121,7 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 // Load implements contracts.Provider.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	m, err := p.loadMap(ctx)
-	return contracts.Snapshot{Map: m}, err
+	return contracts.Snapshot{Map: m, Owned: true}, err
 }
 
 func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {

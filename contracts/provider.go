@@ -38,6 +38,9 @@ type Snapshot struct {
 	Map      map[string]any
 	Revision string
 	Stale    bool
+	// Owned reports that Map is a freshly constructed tree whose ownership is
+	// transferred to the caller, allowing the manager to mutate it without DeepClone.
+	Owned bool
 }
 
 // Event is emitted by Watcher.Watch when the provider's view changes.

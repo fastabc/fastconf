@@ -24,6 +24,15 @@ type Observer interface {
 	Observe(ctx context.Context, e Event)
 }
 
+// StageDependentObserver may be implemented by observers that require every
+// unchanged file reload to run all pipeline stages (disabling the input-fingerprint
+// no-op shortcut). Passive observers such as metrics, audit logs and event buses
+// do not need to implement this interface and preserve the fast path.
+type StageDependentObserver interface {
+	Observer
+	RequireFullPipeline() bool
+}
+
 // Event is one of ReloadStarted, ReloadFinished, StageFinished,
 // ProviderError, EventDropped or Committed. Switch on the concrete type
 // and ignore the rest; new event types may be added.
@@ -133,6 +142,15 @@ type Span = obs.Span
 // hasObservers reports whether any observer is registered. Call sites check it
 // before building an event so a manager without observers never boxes one.
 func (m *Manager[T]) hasObservers() bool { return len(m.opts.Observers) > 0 }
+
+func (m *Manager[T]) hasStageDependentObserver() bool {
+	for _, ob := range m.opts.Observers {
+		if sd, ok := ob.(StageDependentObserver); ok && sd.RequireFullPipeline() {
+			return true
+		}
+	}
+	return false
+}
 
 // emitStage and emitReload are the hot-path emitters; they build nothing
 // when no observer is registered.

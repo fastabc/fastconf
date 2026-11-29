@@ -153,7 +153,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, contracts.SafeError("consul: load failed", err)
 	}
-	return contracts.Snapshot{Map: m}, nil
+	return contracts.Snapshot{Map: m, Owned: true}, nil
 }
 
 // A single recursive GET against the prefix (with a trailing slash in ModeKV)

@@ -322,13 +322,10 @@ func (m *Manager[T]) assembleProviderLayers(ctx context.Context) ([]stagedLayer,
 		if err != nil {
 			return nil, sourceError("provider", p.Name(), err)
 		}
-		// The provider keeps ownership of its map (contracts.Provider.Load),
-		// but merge aliases subtrees into the merged tree and later stages
-		// mutate it in place. Without the clone those writes (including
-		// resolved secret plaintext) would reach provider-owned state.
-		// A nil map still stages an empty layer so Sources and
-		// Cause().Revisions keep the provider and its revision.
-		snap.Map = confmap.DeepClone(snap.Map)
+		// Clone unless the provider explicitly transferred ownership of a fresh map.
+		if !snap.Owned {
+			snap.Map = confmap.DeepClone(snap.Map)
+		}
 		if snap.Map == nil {
 			snap.Map = map[string]any{}
 		}

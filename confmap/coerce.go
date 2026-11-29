@@ -3,6 +3,9 @@
 package confmap
 
 import (
+	"encoding/json"
+	"fmt"
+	"io"
 	"strconv"
 	"strings"
 )
@@ -45,4 +48,31 @@ func Coerce(s string, opts CoerceOptions) any {
 		return f
 	}
 	return s
+}
+
+// ParseListString parses a scalar-list string encoded either as a JSON array
+// (preserving json.Number and rejecting trailing tokens) or as a trimmed
+// comma-separated list. An empty/whitespace string yields an empty slice.
+func ParseListString(s string) ([]any, error) {
+	s = strings.TrimSpace(s)
+	if strings.HasPrefix(s, "[") {
+		dec := json.NewDecoder(strings.NewReader(s))
+		dec.UseNumber()
+		var list []any
+		if err := dec.Decode(&list); err != nil {
+			return nil, err
+		}
+		var extra any
+		if err := dec.Decode(&extra); err != io.EOF {
+			return nil, fmt.Errorf("expected one JSON array")
+		}
+		return list, nil
+	}
+	list := []any{}
+	if s != "" {
+		for part := range strings.SplitSeq(s, ",") {
+			list = append(list, strings.TrimSpace(part))
+		}
+	}
+	return list, nil
 }

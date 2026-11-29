@@ -167,7 +167,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, contracts.SafeError("vault: load failed", err)
 	}
-	return contracts.Snapshot{Map: p.expand(data)}, nil
+	return contracts.Snapshot{Map: p.expand(data), Owned: true}, nil
 }
 
 // Watch starts an independent polling/renewal session and closes its event channel after

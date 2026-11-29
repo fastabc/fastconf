@@ -219,25 +219,51 @@ func TestInputFingerprint_OverrideNotSkipped(t *testing.T) {
 	}
 }
 
-// TestInputFingerprint_ObserversSeeStages: with an observer registered the
-// reload runs (and reports) every stage even when inputs are unchanged.
+type stageDependentObserverFunc func(context.Context, Event)
+
+func (f stageDependentObserverFunc) Observe(ctx context.Context, e Event) { f(ctx, e) }
+func (stageDependentObserverFunc) RequireFullPipeline() bool              { return true }
+
+// TestInputFingerprint_ObserversSeeStages verifies that a passive observer
+// preserves the unchanged-input shortcut while a StageDependentObserver forces
+// every stage to run and report.
 func TestInputFingerprint_ObserversSeeStages(t *testing.T) {
-	var merges atomic.Int64
-	m, err := New[fingerprintConfig](context.Background(), WithFS(fpFS()), WithObserver(observerFunc(func(_ context.Context, e Event) {
-		if s, ok := e.(StageFinished); ok && s.Stage == "merge" {
-			merges.Add(1)
+	t.Run("passive observer keeps shortcut", func(t *testing.T) {
+		var merges atomic.Int64
+		m, err := New[fingerprintConfig](context.Background(), WithFS(fpFS()), WithObserver(observerFunc(func(_ context.Context, e Event) {
+			if s, ok := e.(StageFinished); ok && s.Stage == "merge" {
+				merges.Add(1)
+			}
+		})))
+		if err != nil {
+			t.Fatal(err)
 		}
-	})))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = m.Close() }()
-	if err := m.Reload(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if merges.Load() != 2 {
-		t.Fatalf("observer saw %d merge stages; want 2", merges.Load())
-	}
+		defer func() { _ = m.Close() }()
+		if err := m.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if merges.Load() != 1 {
+			t.Fatalf("passive observer saw %d merge stages; want 1", merges.Load())
+		}
+	})
+	t.Run("stage-dependent observer runs full pipeline", func(t *testing.T) {
+		var merges atomic.Int64
+		m, err := New[fingerprintConfig](context.Background(), WithFS(fpFS()), WithObserver(stageDependentObserverFunc(func(_ context.Context, e Event) {
+			if s, ok := e.(StageFinished); ok && s.Stage == "merge" {
+				merges.Add(1)
+			}
+		})))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = m.Close() }()
+		if err := m.Reload(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if merges.Load() != 2 {
+			t.Fatalf("stage-dependent observer saw %d merge stages; want 2", merges.Load())
+		}
+	})
 }
 
 // TestInputFingerprint_ProfileEnvChangeRuns: switching $APP_PROFILE selects

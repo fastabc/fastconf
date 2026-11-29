@@ -23,7 +23,7 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 	pipeline.sources = make([]SourceRef, 0, len(pipeline.staged))
 	pipeline.origins = provenance.NewIndex(m.opts.Provenance)
 	mergeOpt := confmap.Options{Strict: pipeline.strict, AppendSlices: pipeline.appendSlices, MergeKeys: pipeline.mergeKeys}
-	for _, l := range pipeline.staged {
+	for i, l := range pipeline.staged {
 		if l.src.Kind == LayerPatch && l.bytes != nil {
 			next, err := confmap.ApplyPatch(pipeline.merged, l.bytes)
 			if err != nil {
@@ -51,7 +51,9 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 			if l.cachedLayer != nil {
 				data = l.cachedLayer.cloneTree()
 			}
-			if err := confmap.Deep(pipeline.merged, data, mergeOpt); err != nil {
+			if i == 0 && data != nil {
+				pipeline.merged = data
+			} else if err := confmap.Deep(pipeline.merged, data, mergeOpt); err != nil {
 				return fmt.Errorf("%w: %s: %w", fcerr.ErrMerge, l.src.Path, err)
 			}
 			pipeline.origins.RecordTree("", data, l.src)
