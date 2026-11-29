@@ -17,7 +17,7 @@ func TestSecretResolvers_FirstRecognizerWins(t *testing.T) {
 		B string `json:"b"`
 	}
 	p := &snapshotProvider{name: "test", data: map[string]any{"a": "ref+v://x", "b": "age:y"}}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(p), fastconf.WithProvenance(fastconf.ProvenanceFull), fastconf.WithSecretResolvers(nil, testPrefix("v", "ref+v://", "vault"), testPrefix("later", "ref+v://", "wrong"), testPrefix("age", "age:", "age")))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(p), fastconf.WithProvenance(fastconf.ProvenanceFull), fastconf.WithSecretResolver(testPrefix("v", "ref+v://", "vault"), testPrefix("later", "ref+v://", "wrong"), testPrefix("age", "age:", "age")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,33 +35,29 @@ func TestSecretResolverOptions_ChainOrder(t *testing.T) {
 		B string `json:"b"`
 	}
 	a, b := testPrefix("a", "a:", "first"), testPrefix("b", "b:", "second")
-	for _, tc := range []struct {
-		name string
-		opts []fastconf.Option
-		want C
-	}{
-		{"append", []fastconf.Option{fastconf.WithSecretResolvers(a), fastconf.WithSecretResolvers(nil, b)}, C{"first", "second"}},
-		{"replace", []fastconf.Option{fastconf.WithSecretResolvers(a), fastconf.WithSecretResolver(b)}, C{"a:x", "second"}},
-		{"clear", []fastconf.Option{fastconf.WithSecretResolvers(a, b), fastconf.WithSecretResolver(nil)}, C{"a:x", "b:y"}},
-		{"append after clear", []fastconf.Option{fastconf.WithSecretResolvers(a), fastconf.WithSecretResolver(nil), fastconf.WithSecretResolvers(b)}, C{"a:x", "second"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			opts := append([]fastconf.Option{fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"a": "a:x", "b": "b:y"}})}, tc.opts...)
-			st, err := fastconf.Load[C](context.Background(), opts...)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if got := *st.Value(); got != tc.want {
-				t.Fatalf("resolved = %+v; want %+v", got, tc.want)
-			}
-		})
+	st, err := fastconf.Load[C](context.Background(),
+		fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"a": "a:x", "b": "b:y"}}),
+		fastconf.WithSecretResolver(a),
+		fastconf.WithSecretResolver(b),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := *st.Value(); got != (C{"first", "second"}) {
+		t.Fatalf("resolved = %+v; want {first second}", got)
+	}
+	if _, err := fastconf.Load[C](context.Background(),
+		fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"a": "a:x"}}),
+		fastconf.WithSecretResolver(a, nil),
+	); err == nil {
+		t.Fatal("nil resolver must fail construction")
 	}
 }
 func TestResolvedSecrets_MaskedInDiagnostics(t *testing.T) {
 	type C struct {
 		DSN string `json:"dsn"`
 	}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"dsn": "ref+t://dsn"}}), fastconf.WithSecretResolvers(testPrefix("t", "ref+t://", "plain")), fastconf.WithProvenance(fastconf.ProvenanceFull))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"dsn": "ref+t://dsn"}}), fastconf.WithSecretResolver(testPrefix("t", "ref+t://", "plain")), fastconf.WithProvenance(fastconf.ProvenanceFull))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +81,7 @@ func TestResolvedSecrets_MaskedWithDottedKey(t *testing.T) {
 	type C struct {
 		Annotations map[string]string `json:"annotations"`
 	}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"annotations": map[string]any{"example.com/token": "ref+t://x", "other": "visible"}}}), fastconf.WithSecretResolvers(testPrefix("t", "ref+t://", "plain")))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"annotations": map[string]any{"example.com/token": "ref+t://x", "other": "visible"}}}), fastconf.WithSecretResolver(testPrefix("t", "ref+t://", "plain")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -100,7 +96,7 @@ func TestResolvedSecrets_DiffMasksRotationAndRollback(t *testing.T) {
 	}
 	plain := "v1"
 	r := fastconf.PrefixSecretResolver("t", "ref+t://", func(context.Context, string) (string, error) { return plain, nil })
-	m, err := fastconf.New[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"dsn": "ref+t://dsn"}}), fastconf.WithSecretResolvers(r), fastconf.WithHistory(2))
+	m, err := fastconf.New[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"dsn": "ref+t://dsn"}}), fastconf.WithSecretResolver(r), fastconf.WithHistory(2))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +126,7 @@ func TestResolvedSecrets_MaskedWithInputAliases(t *testing.T) {
 		key  string
 		yaml bool
 	}{{"Token", false}, {"auth_token", true}} {
-		opts := []fastconf.Option{fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{tc.key: "ref+t://x"}}), fastconf.WithSecretResolvers(testPrefix("t", "ref+t://", "plain"))}
+		opts := []fastconf.Option{fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{tc.key: "ref+t://x"}}), fastconf.WithSecretResolver(testPrefix("t", "ref+t://", "plain"))}
 		if tc.yaml {
 			opts = append(opts, fastconf.WithDecodeFormat(fastconf.YAML))
 		}
@@ -151,7 +147,7 @@ func TestResolvedSecrets_MaskedThroughYAMLInline(t *testing.T) {
 	type C struct {
 		Credentials Credentials `json:"credentials" yaml:",inline"`
 	}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithDecodeFormat(fastconf.YAML), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"auth_token": "ref+t://x"}}), fastconf.WithSecretResolvers(testPrefix("t", "ref+t://", "plain")))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithDecodeFormat(fastconf.YAML), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"auth_token": "ref+t://x"}}), fastconf.WithSecretResolver(testPrefix("t", "ref+t://", "plain")))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +167,7 @@ func TestResolvedSecrets_MaskedWithCustomJSONOutput(t *testing.T) {
 	type C struct {
 		Auth resolvedJSONSecret `json:"auth"`
 	}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"auth": map[string]any{"token": "ref+t://x"}}}), fastconf.WithSecretResolvers(testPrefix("t", "ref+t://", "plain")))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"auth": map[string]any{"token": "ref+t://x"}}}), fastconf.WithSecretResolver(testPrefix("t", "ref+t://", "plain")))
 	if err != nil {
 		t.Fatal(err)
 	}

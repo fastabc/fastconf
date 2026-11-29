@@ -14,7 +14,7 @@ func TestSecretMetadataCommitLifecycle(t *testing.T) {
 	var reject bool
 	var commits []Committed
 	m, err := New[map[string]string](ctx, WithFS(fs), WithHistory(8), WithProvenance(ProvenanceFull),
-		WithSecretResolvers(PrefixSecretResolver("enc", "enc:", func(_ context.Context, body string) (string, error) { return body, nil })),
+		WithSecretResolver(PrefixSecretResolver("enc", "enc:", func(_ context.Context, body string) (string, error) { return body, nil })),
 		WithValidate(func(*map[string]string) error {
 			if reject {
 				return errors.New("rejected")

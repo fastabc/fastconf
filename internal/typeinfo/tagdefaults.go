@@ -73,14 +73,14 @@ func TagDefaultsFor(t reflect.Type, yamlBridge bool) ([]TagDefault, error) {
 				raw, has := f.Tag.Lookup(DefaultTagKey)
 				if has {
 					if collection {
-						return nilDefaultError(path.Path, "not supported inside collection elements")
+						return tagDefaultError(path.Path, "not supported inside collection elements")
 					}
 					ft := f.Type
 					for ft.Kind() == reflect.Pointer {
 						ft = ft.Elem()
 					}
 					if (ft.Kind() == reflect.Struct || ft.Kind() == reflect.Map) && !defaultUnmarshaler(f.Type) {
-						return nilDefaultError(path.Path, "object defaults require a custom unmarshaler")
+						return tagDefaultError(path.Path, "object defaults require a custom unmarshaler")
 					}
 					path.Raw = raw
 					defs = append(defs, path)
@@ -118,7 +118,7 @@ func CheckRemovedFCDefaults(t reflect.Type) error {
 				if name == "" {
 					name = f.Name
 				}
-				err = nilDefaultError(name, ErrRemovedFCDefault)
+				err = tagDefaultError(name, ErrRemovedFCDefault)
 				return true
 			}
 		}
@@ -127,7 +127,7 @@ func CheckRemovedFCDefaults(t reflect.Type) error {
 	return err
 }
 
-func nilDefaultError(path, reason string) error {
+func tagDefaultError(path, reason string) error {
 	return fmt.Errorf("default tag %s: %s", path, reason)
 }
 

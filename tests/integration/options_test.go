@@ -297,32 +297,23 @@ func TestWithUnknownFields(t *testing.T) {
 
 func TestOptions_NilEntries(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		option   fastconf.Option
-		rejected bool
+		name   string
+		option fastconf.Option
 	}{
-		{"provider", fastconf.WithProvider(nil), false},
-		{"generator", fastconf.WithGenerator(nil), false},
-		{"typed hook", fastconf.WithTypedHook(nil), false},
-		{"validator", fastconf.WithValidate[portCfg](nil), false},
-		{"transform", fastconf.WithTransform(nil), true},
-		{"logger", fastconf.WithLogger(nil), true},
-		{"tracer", fastconf.WithTracer(nil), true},
-		{"observer", fastconf.WithObserver(nil), true},
+		{"provider", fastconf.WithProvider(nil)},
+		{"generator", fastconf.WithGenerator(nil)},
+		{"typed hook", fastconf.WithTypedHook(nil)},
+		{"validator", fastconf.WithValidate[portCfg](nil)},
+		{"secret resolver", fastconf.WithSecretResolver(nil)},
+		{"transform", fastconf.WithTransform(nil)},
+		{"logger", fastconf.WithLogger(nil)},
+		{"tracer", fastconf.WithTracer(nil)},
+		{"observer", fastconf.WithObserver(nil)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, err := fastconf.Load[portCfg](context.Background(), fastconf.WithFS(fstest.MapFS{"conf.d/base/00.yaml": {Data: []byte("port: 8080\n")}}), tc.option)
-			if tc.rejected {
-				if s != nil || !errors.Is(err, fastconf.ErrFastConf) {
-					t.Fatalf("Load = %v, %v; want nil, ErrFastConf", s, err)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatal(err)
-			}
-			if s.Value().Port != 8080 {
-				t.Fatalf("port = %d", s.Value().Port)
+			if s != nil || !errors.Is(err, fastconf.ErrFastConf) {
+				t.Fatalf("Load = %v, %v; want nil, ErrFastConf", s, err)
 			}
 		})
 	}

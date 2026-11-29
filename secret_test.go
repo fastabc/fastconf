@@ -447,7 +447,7 @@ func TestInterfaceResolvedSecretsStayRedacted(t *testing.T) {
 			m, err := New[any](context.Background(), WithFS(emptyFS()),
 				WithProvider(source.NewBytes("config", "json", []byte(`{"token":"ref:test","public":"visible"}`))),
 				WithDecodeFormat(format), WithProvenance(ProvenanceFull), WithHistory(2),
-				WithSecretResolvers(PrefixSecretResolver("test", "ref:", func(context.Context, string) (string, error) { return plain, nil })))
+				WithSecretResolver(PrefixSecretResolver("test", "ref:", func(context.Context, string) (string, error) { return plain, nil })))
 			if err != nil {
 				t.Fatal(err)
 			}

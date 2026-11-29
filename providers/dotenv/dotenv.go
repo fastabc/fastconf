@@ -25,7 +25,7 @@ type Provider struct {
 	paths    []string
 	priority int
 	coerce   bool
-	replacer envprovider.EnvKeyReplacer
+	replacer envprovider.KeyReplacer
 	root     []string
 	lookup   EnvLookup
 }
@@ -60,7 +60,7 @@ func (p *Provider) WithCoerce(on bool) *Provider {
 
 // WithReplacer swaps the key-conversion strategy. Passing nil restores env.DotReplacer.
 // See env.Provider.WithReplacer.
-func (p *Provider) WithReplacer(r envprovider.EnvKeyReplacer) *Provider {
+func (p *Provider) WithReplacer(r envprovider.KeyReplacer) *Provider {
 	if r == nil {
 		r = envprovider.DotReplacer
 	}

@@ -1,10 +1,12 @@
 package fastconf
 
 import (
+	"context"
 	"fmt"
 	"io/fs"
 	"log/slog"
 	"reflect"
+	"strings"
 	"time"
 
 	"github.com/fastabc/fastconf/codec"
@@ -235,36 +237,42 @@ func WithHistory(n int) Option {
 
 // WithProvider registers providers. Merge order follows each provider's
 // Describe().Priority (higher wins); equal priorities merge in declaration
-// order, across calls as well as within one. nil entries are ignored.
+// order, across calls as well as within one. nil entries fail construction.
 func WithProvider(ps ...contracts.Provider) Option {
 	return func(o *options) {
-		for _, p := range ps {
-			if p != nil {
-				o.addProvider(p)
+		for i, p := range ps {
+			if p == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithProvider: nil provider at #%d", fcerr.ErrFastConf, i))
+				continue
 			}
+			o.addProvider(p)
 		}
 	}
 }
 
-// WithGenerator registers generators; nil entries are ignored.
+// WithGenerator registers generators; nil entries fail construction.
 func WithGenerator(gs ...contracts.Generator) Option {
 	return func(o *options) {
-		for _, g := range gs {
-			if g != nil {
-				o.Generators = append(o.Generators, g)
+		for i, g := range gs {
+			if g == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithGenerator: nil generator at #%d", fcerr.ErrFastConf, i))
+				continue
 			}
+			o.Generators = append(o.Generators, g)
 		}
 	}
 }
 
 // WithTypedHook adds typed decode hooks (string → time.Duration, net.IP,
-// ...) that run on top of the defaults; nil entries are ignored.
+// ...) that run on top of the defaults; nil entries fail construction.
 func WithTypedHook(hs ...codec.TypedHook) Option {
 	return func(o *options) {
-		for _, h := range hs {
-			if h != nil {
-				o.TypedHooks = append(o.TypedHooks, h)
+		for i, h := range hs {
+			if h == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithTypedHook: nil hook at #%d", fcerr.ErrFastConf, i))
+				continue
 			}
+			o.TypedHooks = append(o.TypedHooks, h)
 		}
 	}
 }
@@ -299,11 +307,12 @@ func WithTransform(fns ...func(map[string]any) error) Option {
 
 // WithValidate appends validators that run after decoding and defaults. The
 // first failing validator aborts the reload (Plan runs them all and reports
-// each). nil entries are ignored.
+// each). nil entries fail construction.
 func WithValidate[T any](fns ...func(*T) error) Option {
 	return func(o *options) {
-		for _, v := range fns {
+		for i, v := range fns {
 			if v == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithValidate: nil validator at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
 			o.RegisteredTargetTypes = append(o.RegisteredTargetTypes, reflect.TypeFor[T]())
@@ -338,6 +347,7 @@ type Profile struct {
 // alone is loaded when none selects a profile.
 func WithProfile(p Profile) Option {
 	return func(o *options) {
+		o.BaseOnly = false
 		o.ProfileNames = trimProfiles(nil, p.Names)
 		o.ProfileEnv = p.Env
 		o.ProfileDefault = p.Default
@@ -345,25 +355,52 @@ func WithProfile(p Profile) Option {
 	}
 }
 
+// WithBaseOnly disables overlay profile selection, ignoring APP_PROFILE and
+// _meta.yaml spec.defaultProfile so only base layers (plus axes/providers) load.
+func WithBaseOnly() Option {
+	return func(o *options) { o.BaseOnly = true }
+}
+
 // WithPolicy appends policies evaluated before committing a configuration.
+// nil entries fail construction.
 func WithPolicy[T any](ps ...policy.Policy[T]) Option {
 	return func(o *options) {
-		for _, p := range ps {
-			if p != nil {
-				o.RegisteredTargetTypes = append(o.RegisteredTargetTypes, reflect.TypeFor[T]())
-				o.Policies = append(o.Policies, adaptPolicy(p))
+		for i, p := range ps {
+			if p == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithPolicy: nil policy at #%d", fcerr.ErrFastConf, i))
+				continue
 			}
+			o.RegisteredTargetTypes = append(o.RegisteredTargetTypes, reflect.TypeFor[T]())
+			o.Policies = append(o.Policies, adaptPolicy(p))
 		}
 	}
 }
 
-// WithSecretResolver replaces the resolver chain; nil clears it.
-// WithSecretResolvers appends instead. Both run before decoding.
-func WithSecretResolver(r SecretResolver) Option {
+// WithSecretResolver appends secret resolvers evaluated before decoding.
+// The first recognizer for each leaf resolves it; nil entries fail construction.
+func WithSecretResolver(rs ...SecretResolver) Option {
 	return func(o *options) {
-		o.SecretResolvers = nil
-		if r != nil {
-			o.SecretResolvers = []secret.Resolver{r}
+		for i, r := range rs {
+			if r == nil {
+				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithSecretResolver: nil resolver at #%d", fcerr.ErrFastConf, i))
+				continue
+			}
+			o.SecretResolvers = append(o.SecretResolvers, r)
 		}
+	}
+}
+
+// PrefixSecretResolver adapts a prefix and application-owned decrypter. Empty
+// scheme/prefix or a nil resolve function is a programming error and panics.
+func PrefixSecretResolver(scheme, prefix string, resolve func(context.Context, string) (string, error)) SecretResolver {
+	if scheme == "" || prefix == "" || resolve == nil {
+		panic("fastconf: invalid prefix secret resolver")
+	}
+	return SecretResolverFunc{
+		RecognizeFn: func(v string) (SecretRef, bool) {
+			body, ok := strings.CutPrefix(v, prefix)
+			return SecretRef{Scheme: scheme, Body: body}, ok
+		},
+		ResolveFn: func(ctx context.Context, ref SecretRef) (string, error) { return resolve(ctx, ref.Body) },
 	}
 }

@@ -38,7 +38,7 @@ type Flags struct {
 	Providers  ProviderFlags
 }
 
-const baseOnlyProfile = "fastconfctl-base-only"
+
 
 // ProviderFlags is a repeatable "-provider name=value" flag. Value may
 // be JSON (decoded into a map) or a plain string (wrapped as
@@ -102,9 +102,7 @@ func (f Flags) Options(extra ...fastconf.Option) ([]fastconf.Option, error) {
 		opts = append(opts, fastconf.WithWatch(fastconf.Watch{}))
 	}
 	if f.BaseOnly {
-		opts = append(opts, fastconf.WithProfile(fastconf.Profile{
-			Names: []string{baseOnlyProfile}, Match: baseOnlyProfile + " & !" + baseOnlyProfile,
-		}))
+		opts = append(opts, fastconf.WithBaseOnly())
 	} else if f.Profile != "" {
 		opts = append(opts, fastconf.WithProfile(fastconf.Profile{Names: strings.Split(f.Profile, ",")}))
 	}

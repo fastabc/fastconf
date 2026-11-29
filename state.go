@@ -130,10 +130,10 @@ func (m *Manager[T]) newState(p *pipelineState[T], hash [32]byte, generation uin
 		origins: p.origins, cause: cause, redactor: m.opts.SecretRedactor, secretPatterns: m.opts.SecretPaths, redactionPlan: redactionPlan, resolvedSecrets: p.resolvedSecrets}
 }
 
-// restampState returns a snapshot with the same immutable payload as s but a new
+// republishState returns a snapshot with the same immutable payload as s but a new
 // generation and cause. It is used by rollback, where the value/hash are from a
 // retained snapshot but the publication itself is a fresh commit.
-func restampState[T any](s *State[T], generation uint64, cause ReloadCause) *State[T] {
+func republishState[T any](s *State[T], generation uint64, cause ReloadCause) *State[T] {
 	if s == nil {
 		return nil
 	}

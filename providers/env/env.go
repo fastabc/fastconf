@@ -11,21 +11,21 @@ import (
 	"github.com/fastabc/fastconf/internal/providerutil"
 )
 
-// EnvKeyReplacer transforms the post-prefix portion of an env var name into a dotted-path string.
+// KeyReplacer transforms the post-prefix portion of an env var name into a dotted-path string.
 // An empty result means "skip this key".
-type EnvKeyReplacer interface {
+type KeyReplacer interface {
 	Replace(s string) string
 }
 
-// EnvKeyReplacerFunc is an EnvKeyReplacer adapter for plain funcs.
-type EnvKeyReplacerFunc func(string) string
+// KeyReplacerFunc is an KeyReplacer adapter for plain funcs.
+type KeyReplacerFunc func(string) string
 
-// Replace implements EnvKeyReplacer.
-func (f EnvKeyReplacerFunc) Replace(s string) string { return f(s) }
+// Replace implements KeyReplacer.
+func (f KeyReplacerFunc) Replace(s string) string { return f(s) }
 
 // DotReplacer lowercases keys and collapses runs of underscores or dots into one dot, stripping
 // leading and trailing separators.
-var DotReplacer EnvKeyReplacer = EnvKeyReplacerFunc(func(s string) string {
+var DotReplacer KeyReplacer = KeyReplacerFunc(func(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
 	prevDot := true // suppress leading separator
@@ -52,7 +52,7 @@ var DotReplacer EnvKeyReplacer = EnvKeyReplacerFunc(func(s string) string {
 
 // DoubleUnderscoreReplacer lowercases keys and splits only on double underscores, preserving
 // single underscores within each segment.
-var DoubleUnderscoreReplacer EnvKeyReplacer = EnvKeyReplacerFunc(func(s string) string {
+var DoubleUnderscoreReplacer KeyReplacer = KeyReplacerFunc(func(s string) string {
 	parts := strings.Split(s, "__")
 	for i, part := range parts {
 		parts[i] = strings.ToLower(part)
@@ -60,7 +60,7 @@ var DoubleUnderscoreReplacer EnvKeyReplacer = EnvKeyReplacerFunc(func(s string) 
 	return strings.Join(parts, ".")
 })
 
-// Provider maps matching environment keys through its EnvKeyReplacer. Values remain strings
+// Provider maps matching environment keys through its KeyReplacer. Values remain strings
 // unless WithCoerce is enabled; typed hooks can convert them during decoding. At grafts the tree
 // below a dotted path. For variable expansion inside values, register transform.EnvSubst
 // separately.
@@ -68,7 +68,7 @@ type Provider struct {
 	prefix   string
 	priority int
 	coerce   bool
-	replacer EnvKeyReplacer
+	replacer KeyReplacer
 	root     []string // optional graft path; empty = root of the merged map
 	getenv   func() []string
 }
@@ -93,7 +93,7 @@ func (p *Provider) WithPriority(prio int) *Provider { p.priority = prio; return 
 func (p *Provider) WithCoerce(on bool) *Provider { p.coerce = on; return p }
 
 // WithReplacer swaps the key-conversion strategy. Passing nil restores the default DotReplacer.
-func (p *Provider) WithReplacer(r EnvKeyReplacer) *Provider {
+func (p *Provider) WithReplacer(r KeyReplacer) *Provider {
 	if r == nil {
 		r = DotReplacer
 	}

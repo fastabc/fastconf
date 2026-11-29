@@ -23,7 +23,7 @@ func TestProvider_Load(t *testing.T) {
 		{"no prefix", "", []string{"X=1"}, nil, map[string]any{"x": "1"}},
 		{"namespace", "APP_", []string{"APP_DATABASE_DSN=postgres://x"}, func(p *Provider) *Provider { return p.At("config.runtime") }, map[string]any{"config": map[string]any{"runtime": map[string]any{"database": map[string]any{"dsn": "postgres://x"}}}}},
 		{"custom replacer", "APP_", []string{"APP_SERVERxADDR=:8080"}, func(p *Provider) *Provider {
-			return p.WithReplacer(EnvKeyReplacerFunc(func(key string) string { return strings.ToLower(strings.ReplaceAll(key, "x", ".")) }))
+			return p.WithReplacer(KeyReplacerFunc(func(key string) string { return strings.ToLower(strings.ReplaceAll(key, "x", ".")) }))
 		}, map[string]any{"server": map[string]any{"addr": ":8080"}}},
 		{"nil replacer restores default", "APP_", []string{"APP_SERVER_PORT=8080"}, func(p *Provider) *Provider { return p.WithReplacer(nil) }, map[string]any{"server": map[string]any{"port": "8080"}}},
 	} {

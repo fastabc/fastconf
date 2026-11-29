@@ -29,6 +29,7 @@ type options struct {
 	SkipDiscovery bool
 	// ProfileNames, when non-empty, is the active profile set; otherwise
 	// the set comes from $ProfileEnv (comma-separated), then ProfileDefault.
+	BaseOnly       bool
 	ProfileNames   []string
 	ProfileMatch   string
 	ProfileEnv     string
@@ -162,6 +163,9 @@ func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
 // comma-separated value of the profile env var (option, _meta.yaml, then
 // DefaultProfileEnv), then the option default, then _meta.yaml's default.
 func (o *options) activeProfiles(metaProfileEnv, metaDefault string) []string {
+	if o.BaseOnly {
+		return nil
+	}
 	if len(o.ProfileNames) > 0 {
 		return o.ProfileNames
 	}

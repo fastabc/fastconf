@@ -52,7 +52,7 @@ func run(out io.Writer) error {
 	})
 	m, err := fastconf.New[Config](ctx, fastconf.WithFS(fstest.MapFS{}),
 		fastconf.WithProvider(source.NewBytes("refs", "json", []byte(`{"password":"ref+vault://app/db#password","api_key":"ref+local://api"}`))),
-		fastconf.WithSecretResolvers(local, fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, v.Resolve)),
+		fastconf.WithSecretResolver(local, fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, v.Resolve)),
 		fastconf.WithProvenance(fastconf.ProvenanceFull))
 	if err != nil {
 		return err

@@ -12,19 +12,20 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// Format names a configuration encoding. State.Dump accepts all three;
-// WithDecodeFormat accepts JSON and YAML. The zero value is YAML, while the
-// decode bridge defaults to JSON when WithDecodeFormat is absent, so pass a
-// Format explicitly rather than relying on a zero value.
+// Format names a configuration encoding. State.Dump accepts JSON, YAML and TOML;
+// WithDecodeFormat accepts JSON and YAML. The zero value is FormatUnspecified so
+// an uninitialized Format never silently selects an unintended encoding.
 type Format uint8
 
 const (
-	// YAML: Dump emits deterministic YAML with map keys sorted
-	// lexicographically; WithDecodeFormat decodes *T through yaml struct tags.
-	YAML Format = iota
+	// FormatUnspecified is the zero value and must be replaced with an explicit Format.
+	FormatUnspecified Format = iota
 	// JSON: Dump emits indented JSON; WithDecodeFormat (the default) decodes *T
 	// through encoding/json and json struct tags.
 	JSON
+	// YAML: Dump emits deterministic YAML with map keys sorted
+	// lexicographically; WithDecodeFormat decodes *T through yaml struct tags.
+	YAML
 	// TOML: Dump emits canonical TOML via BurntSushi/toml.
 	TOML
 )
@@ -32,6 +33,8 @@ const (
 // String reports the format's lowercase token.
 func (f Format) String() string {
 	switch f {
+	case FormatUnspecified:
+		return "unspecified"
 	case YAML:
 		return "yaml"
 	case JSON:

@@ -21,29 +21,30 @@ func (m *Manager[T]) History() *History[T] {
 	if m == nil || m.history == nil {
 		return nil
 	}
-	return (*History[T])(m)
+	return &History[T]{m: m}
 }
 
 // History lists and restores retained snapshots. Obtain it from
 // Manager.History.
-type History[T any] Manager[T]
+type History[T any] struct {
+	m *Manager[T]
+}
 
 // List returns the retained snapshots, oldest first. The current snapshot
 // is not included.
-func (r *History[T]) List() []*State[T] {
-	if r == nil {
+func (h *History[T]) List() []*State[T] {
+	if h == nil || h.m == nil {
 		return nil
 	}
-	m := (*Manager[T])(r)
-	m.historyMu.Lock()
-	defer m.historyMu.Unlock()
-	return m.history.Snapshot()
+	h.m.historyMu.Lock()
+	defer h.m.historyMu.Unlock()
+	return h.m.history.Snapshot()
 }
 
 // Rollback is RollbackContext with context.Background(): it waits for the
 // writer however long earlier queued work takes.
-func (r *History[T]) Rollback(target *State[T]) error {
-	return r.RollbackContext(context.Background(), target)
+func (h *History[T]) Rollback(target *State[T]) error {
+	return h.RollbackContext(context.Background(), target)
 }
 
 // RollbackContext republishes target as a new generation. target must be one of
@@ -57,11 +58,11 @@ func (r *History[T]) Rollback(target *State[T]) error {
 // is not interruptible: once it begins it completes, as for Reload, so a
 // context error that races the end of publication does not prove the rollback
 // was skipped; compare Snapshot().Generation when that matters.
-func (r *History[T]) RollbackContext(ctx context.Context, target *State[T]) error {
-	if r == nil {
+func (h *History[T]) RollbackContext(ctx context.Context, target *State[T]) error {
+	if h == nil || h.m == nil {
 		return ErrHistoryDisabled
 	}
-	m := (*Manager[T])(r)
+	m := h.m
 	if target == nil {
 		return fmt.Errorf("%w: nil target", ErrUnknownGeneration)
 	}
@@ -96,7 +97,7 @@ func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) error 
 		At:      time.Now(),
 		Tenant:  m.tenant,
 	}
-	next := restampState(target, m.gen.Add(1), cause)
+	next := republishState(target, m.gen.Add(1), cause)
 	// The live state no longer reflects the last reload's inputs.
 	m.publishedFingerprint = [32]byte{}
 	m.publishSnapshot(ctx, prev, next, "rollback")

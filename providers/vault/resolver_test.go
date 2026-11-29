@@ -44,7 +44,7 @@ func TestResolver_Resolve(t *testing.T) {
 	type C struct {
 		Password string `json:"password"`
 	}
-	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(source.NewBytes("refs", "application/json", []byte(`{"password":"ref+vault://app/db#password"}`))), fastconf.WithSecretResolvers(fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, r.Resolve)))
+	st, err := fastconf.Load[C](context.Background(), fastconf.WithProvider(source.NewBytes("refs", "application/json", []byte(`{"password":"ref+vault://app/db#password"}`))), fastconf.WithSecretResolver(fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, r.Resolve)))
 	if err != nil {
 		t.Fatal(err)
 	}

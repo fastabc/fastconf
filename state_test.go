@@ -215,7 +215,7 @@ func TestTreeCacheMemoizationAndDetachedViews(t *testing.T) {
 	mutateCachedView(s.Map())
 	diff := s.Diff(nil)
 	diff[0].Before.([]any)[0].(map[string]any)["value"] = "diff mutation"
-	copy := restampState(s, 2, ReloadCause{})
+	copy := republishState(s, 2, ReloadCause{})
 	mutateCachedView(copy.Map())
 	for _, state := range []*State[countedJSONValue]{s, copy} {
 		dump, err := state.Unredacted().Dump(JSON)
