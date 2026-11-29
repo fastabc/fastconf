@@ -31,9 +31,9 @@ one inside a collection element, fails construction with an error naming the
 field; see [migrating from `fc` defaults](#migrating-from-fc-defaults).
 
 The `fc` parser does not support escaping commas or `|` inside directive values.
-Unknown directives and invalid `min` / `max` numbers are currently ignored,
-so a misspelling such as `requried` does not enable validation. An invalid
-`default:"…"` literal fails construction.
+Unknown directives, invalid `min` / `max` numbers, empty `oneof=` lists, and
+inverted `min > max` ranges fail construction with an error naming the field,
+as does an invalid `default:"…"` literal.
 
 ## Load a tagged struct
 

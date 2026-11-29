@@ -339,7 +339,7 @@ dsn: "postgres://${DB_USER:app}@${DB_HOST:localhost}/app"
 带有环与深度检查。环境变量的值不二次展开。被引用的默认值应放在 base 层，
 字面量 `default` 标签在插值与 secret 解析之后注入。
 
-v1.6.0 的 `WithSecretResolvers` 按注册顺序串联 resolver，由第一个识别者处理引用；
+v1.6.0 的 `WithSecretResolver` 按注册顺序串联 resolver，由第一个识别者处理引用；
 `PrefixSecretResolver` 可将应用函数包装为 `kms://` 等前缀 resolver。
 `vault.NewResolver` 提供 KV v2 字段引用，可选 `secrets/age` 模块提供 age 解密。
 解析结果自动在诊断视图中脱敏，`fc:"secret"` 与 `WithSecretPaths` 也可标记未经 resolver

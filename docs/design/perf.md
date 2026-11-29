@@ -265,17 +265,17 @@ Go 1.26.10，固定 GOMAXPROCS=4、GOGC=100，GOEXPERIMENT 默认为空，不使
 
 | Benchmark | ns/op | B/op | allocs/op |
 | --- | ---: | ---: | ---: |
-| `BenchmarkGetWarmState` | 0.2432 | 0.2535 | 0 | 0 | 0 / 0 |
-| `BenchmarkReloadNoop` | 2,799 | 2,869 | 2,968 | 2,976 | 31 / 31 |
+| `BenchmarkGetWarmState` | 0.2535 | 0 | 0 |
+| `BenchmarkReloadNoop` | 2,869 | 2,976 | 31 |
 | `BenchmarkReloadCommitSmall` | 7,683 | 8,276 | 111 |
 | `BenchmarkReloadCommitYAML` | 11,026.5 | 27,321 | 165 |
 | `BenchmarkReloadDocument/4KiB` | 4,315.5 | 7,784 | 31 |
 | `BenchmarkReloadDocument/64KiB` | 30,282 | 76,648 | 31 |
 | `BenchmarkReloadDocument/1024KiB` | 368,753 | 1,059,688 | 31 |
-| `BenchmarkSubscribeContention` | 13,843 | 13,576 | 10,159 | 10,199 | 115 / 115 |
-| `BenchmarkReloadManySubscribers/1` | 8,396 | 8,544 | 8,276 | 8,316 | 111 / 111 |
-| `BenchmarkReloadManySubscribers/10` | 8,540 | 8,867 | 8,438 | 8,477 | 112 / 112 |
-| `BenchmarkReloadManySubscribers/50` | 10,049 | 10,240 | 9,175 | 9,214 | 112 / 112 |
+| `BenchmarkSubscribeContention` | 13,576 | 10,199 | 115 |
+| `BenchmarkReloadManySubscribers/1` | 8,544 | 8,316 | 111 |
+| `BenchmarkReloadManySubscribers/10` | 8,867 | 8,477 | 112 |
+| `BenchmarkReloadManySubscribers/50` | 10,240 | 9,214 | 112 |
 | `BenchmarkTypedHooksWide` | 2,629 | 3,080 | 31 |
 | `BenchmarkStateMapCold` | 1,394.5 | 2,880 | 30 |
 | `BenchmarkReloadCommitObserver` | 14,035 | 16,505 | 222 |
@@ -286,14 +286,14 @@ Go 1.26.10，固定 GOMAXPROCS=4、GOGC=100，GOEXPERIMENT 默认为空，不使
 | `BenchmarkDiffDeep/equal` | 30,560 | 4,264 | 5 |
 | `BenchmarkDiffDeep/sparse` | 30,824.5 | 4,552 | 8 |
 | `BenchmarkDiffDeep/dense` | 34,612.5 | 16,664 | 75 |
-| `BenchmarkSubscriberChurn` | 61.16 | 60.51 | 88 | 88 | 3 / 3 |
+| `BenchmarkSubscriberChurn` | 60.51 | 88 | 3 |
 | `BenchmarkLayerCacheVersions` | 55,807,823 | 84,918,082 | 1,098 |
 | `BenchmarkLayerCacheAlternating` | 708,295 | 1,309,522 | 24 |
 | `BenchmarkGet` | 0.3203 | 0 | 0 |
 | `BenchmarkGetParallel` | 0.1116 | 0 | 0 |
 | `BenchmarkReloadLarge` | 135,626 | 209,064 | 1,320 |
-| `BenchmarkReloadLargeIncremental` | 318,721 | 329,970 | 462,471 | 462,493 | 3,994 / 3,994 |
-| `BenchmarkReloadWide` | 4,351,902 | 4,462,527 | 3,613,232 | 3,638,156 | 62,427 / 62,429 |
+| `BenchmarkReloadLargeIncremental` | 329,970 | 462,493 | 3,994 |
+| `BenchmarkReloadWide` | 4,462,527 | 3,638,156 | 62,429 |
 | `BenchmarkFeatureEval` | 34.78 | 0 | 0 |
 | `BenchmarkExplainDeep` | 285.3 | 2,048 | 1 |
 

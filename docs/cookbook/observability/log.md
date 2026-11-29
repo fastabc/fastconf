@@ -154,14 +154,14 @@ panicking, which is useful for disabling logging in tests.
 
 ## Module boundaries
 
-The adapters share `integrations/log/internal/fclog`, a standard-library-only
+The adapters share `integrations/log/slogbridge`, a standard-library-only
 implementation shipped with the root module. Its internal interfaces are not
 application APIs. For another backend implement `slog.Handler`; see Go's
 [`log/slog` documentation](https://pkg.go.dev/log/slog).
 
 ## Field mapping
 
-Both adapters share the `slog.Attr` mapping implemented in `internal/fclog`:
+Both adapters share the `slog.Attr` mapping implemented in `slogbridge`:
 
 | `slog.Value` kind | zerolog method | phuslu/log method |
 |---|---|---|

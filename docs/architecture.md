@@ -77,19 +77,13 @@ them to options. Domain packages can be used without a manager where their
 interfaces permit. Go enforces import cycles and `internal` access boundaries;
 optional external dependencies stay in their adapter modules.
 
-## Cross-module internal compatibility
+## Cross-module internal boundaries
 
-New submodules must use public packages rather than root-module `internal/`
-packages. `tools/check-repo.sh deps` enforces this boundary, allowing each
-module's own internal packages and two frozen compatibility paths:
-
-- `internal/providerutil.ReadAllMax` and `SafeError` forward to `contracts`.
-  Published v1.2.x cloud modules still import them; signatures stay frozen until v2.
-- `integrations/log/internal/fclog` remains private but its exported signatures,
-  Options shape and Backend/Event method sets stay frozen until v2 for old adapters.
-
-Compile-time assertions guard these contracts. New provider implementations use
-[the public helpers](cookbook/sources/custom-provider.md), added in v1.3.0.
+Submodules must use public packages rather than root-module `internal/`
+packages. `tools/check-repo.sh deps` enforces this boundary, allowing only
+each module's own internal packages. Shared logging adapter helpers live in
+the public `integrations/log/slogbridge` package, and provider helpers live
+in `contracts`.
 
 ## Tests and checks
 

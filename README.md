@@ -366,7 +366,7 @@ value. Field references resolve recursively with cycle/depth checks. Env values
 are not expanded twice. Put defaults needed by references in a base layer;
 literal `default` tags are injected after interpolation and secret resolution.
 
-In v1.6.0, `WithSecretResolvers` chains resolvers in registration order; the first
+In v1.6.0, `WithSecretResolver` chains resolvers in registration order; the first
 recognizer handles a reference. `PrefixSecretResolver` wraps an application
 function for prefixes such as `kms://`. Use `vault.NewResolver` for KV v2 field
 references or the optional `secrets/age` adapter for age decryption. Resolved

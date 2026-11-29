@@ -6,7 +6,7 @@ The first recognizer owns each leaf. Resolved paths are automatically masked in
 `Map`, `Dump`, `Diff` and `Explain`; `Value`, `Get` and `Unredacted` expose plaintext.
 Existing secret tags and `WithSecretPaths` remain useful for unencrypted inputs.
 
-`WithSecretResolvers` appends (ignoring nil); `WithSecretResolver` replaces the list.
+`WithSecretResolver` appends (ignoring nil); `WithSecretResolver` replaces the list.
 `PrefixSecretResolver` strips the prefix before calling an application decrypter;
 empty scheme/prefix and nil functions panic as programming errors.
 
@@ -106,7 +106,7 @@ resolver := fastconf.PrefixSecretResolver("kms", "kms://", func(ctx context.Cont
     if err != nil { return "", err }
     return string(out.Plaintext), nil
 })
-mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolvers(resolver))
+mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(resolver))
 ```
 
 The application owns credentials, clients and safe error messages. Resolver
@@ -119,7 +119,7 @@ vr, err := vault.NewResolver(addr, token, vault.WithMount("secret"))
 if err != nil { return err }
 dec, err := age.NewDecrypter(bytes.NewReader(identityFile))
 if err != nil { return err }
-mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolvers(
+mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(
     fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, vr.Resolve),
     fastconf.PrefixSecretResolver("age", age.Prefix, dec),
 ))
