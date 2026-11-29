@@ -5,7 +5,9 @@
 package providerutil
 
 import (
+	"context"
 	"maps"
+	"math/rand/v2"
 	"strings"
 	"sync"
 	"time"
@@ -100,6 +102,32 @@ func (b *Backoff) Next() time.Duration {
 		b.cur *= 2
 	}
 	return d
+}
+
+// NextWithJitter returns Next plus uniform jitter in [0, d/2] so concurrent
+// workers do not reconnect in lockstep.
+func (b *Backoff) NextWithJitter() time.Duration {
+	d := b.Next()
+	if d <= 0 {
+		return d
+	}
+	return d + time.Duration(rand.Int64N(int64(d/2)+1))
+}
+
+// Wait resets the backoff when lived >= healthyWindow (if positive), then
+// sleeps for NextWithJitter or returns false if ctx is canceled.
+func (b *Backoff) Wait(ctx context.Context, lived, healthyWindow time.Duration) bool {
+	if healthyWindow > 0 && lived >= healthyWindow {
+		b.Reset()
+	}
+	t := time.NewTimer(b.NextWithJitter())
+	defer t.Stop()
+	select {
+	case <-t.C:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 // Reset makes the next delay Min again.

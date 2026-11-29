@@ -120,3 +120,26 @@ func TestMetricsEventMapping(t *testing.T) {
 		t.Fatalf("calls=%v", sink.calls)
 	}
 }
+
+func TestAsync_RecoversTargetPanicAndContinues(t *testing.T) {
+	var panics atomic.Int32
+	var delivered atomic.Int32
+	a := observe.Async(observe.Func(func(_ context.Context, e fastconf.Event) {
+		if _, ok := e.(fastconf.ReloadStarted); ok {
+			panic("boom")
+		}
+		delivered.Add(1)
+	}), 4, observe.WithPanicHandler(func(_ fastconf.Event, recovered any, stack []byte) {
+		if recovered == "boom" && len(stack) > 0 {
+			panics.Add(1)
+		}
+	}))
+	a.Observe(context.Background(), fastconf.ReloadStarted{Reason: "first"})
+	a.Observe(context.Background(), fastconf.EventDropped{Source: "second"})
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if panics.Load() != 1 || delivered.Load() != 1 {
+		t.Fatalf("panics=%d delivered=%d, want 1 and 1", panics.Load(), delivered.Load())
+	}
+}

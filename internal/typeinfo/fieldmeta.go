@@ -2,11 +2,108 @@ package typeinfo
 
 import (
 	"fmt"
+	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 )
+
+// FCTag holds all parsed directives from a struct field's `fc` tag.
+type FCTag struct {
+	Required bool
+	Secret   bool
+	Desc     string
+	Min      *float64
+	Max      *float64
+	MinRaw   string
+	MaxRaw   string
+	OneOf    []string
+}
+
+// ParseFCTag strictly parses an `fc` struct tag, rejecting unknown directives,
+// invalid numeric bounds, empty oneof lists, and inverted min > max ranges.
+func ParseFCTag(tag string) (FCTag, error) {
+	var out FCTag
+	if strings.TrimSpace(tag) == "" {
+		return out, nil
+	}
+	for raw := range strings.SplitSeq(tag, ",") {
+		tok := strings.TrimSpace(raw)
+		if tok == "" {
+			continue
+		}
+		switch {
+		case tok == "required":
+			out.Required = true
+		case tok == "secret":
+			out.Secret = true
+		case strings.HasPrefix(tok, "desc="):
+			out.Desc = strings.TrimPrefix(tok, "desc=")
+		case strings.HasPrefix(tok, "min="):
+			rawNum := strings.TrimPrefix(tok, "min=")
+			v, err := strconv.ParseFloat(rawNum, 64)
+			if err != nil {
+				return out, fmt.Errorf("invalid fc min %q: %w", tok, err)
+			}
+			out.Min = &v
+			out.MinRaw = rawNum
+		case strings.HasPrefix(tok, "max="):
+			rawNum := strings.TrimPrefix(tok, "max=")
+			v, err := strconv.ParseFloat(rawNum, 64)
+			if err != nil {
+				return out, fmt.Errorf("invalid fc max %q: %w", tok, err)
+			}
+			out.Max = &v
+			out.MaxRaw = rawNum
+		case strings.HasPrefix(tok, "oneof="):
+			body := strings.TrimPrefix(tok, "oneof=")
+			if body == "" {
+				return out, fmt.Errorf("empty fc oneof directive")
+			}
+			out.OneOf = strings.Split(body, "|")
+		case strings.HasPrefix(tok, "default="):
+			return out, fmt.Errorf("%s", ErrRemovedFCDefault)
+		default:
+			return out, fmt.Errorf("unknown fc directive %q", tok)
+		}
+	}
+	if out.Min != nil && out.Max != nil && *out.Min > *out.Max {
+		return out, fmt.Errorf("fc min (%v) exceeds max (%v)", *out.Min, *out.Max)
+	}
+	return out, nil
+}
+
+// ValidateFCTags checks every reachable struct field's `fc` tag for syntax
+// errors, unknown directives, or invalid numeric bounds.
+func ValidateFCTags(t reflect.Type) error {
+	var firstErr error
+	Reaches(t, func(typ reflect.Type) bool {
+		if typ.Kind() != reflect.Struct {
+			return false
+		}
+		for i := 0; i < typ.NumField(); i++ {
+			f := typ.Field(i)
+			if !f.IsExported() && !f.Anonymous {
+				continue
+			}
+			tag := f.Tag.Get(TagKey)
+			if tag == "" {
+				continue
+			}
+			if _, err := ParseFCTag(tag); err != nil {
+				name := FieldNamesOf(f).Primary
+				if name == "" {
+					name = f.Name
+				}
+				firstErr = fmt.Errorf("fc tag on %s: %w", name, err)
+				return true
+			}
+		}
+		return false
+	})
+	return firstErr
+}
 
 // fieldConstraint stores a field's path, index and parsed fc constraints.
 type fieldConstraint struct {
@@ -15,37 +112,27 @@ type fieldConstraint struct {
 	Required bool
 	Min      *float64
 	Max      *float64
+	MinRaw   string
+	MaxRaw   string
 	OneOf    []string
 }
 
 var fieldMetaCache = NewCache[[]fieldConstraint]()
 
-// parseFieldTag parses required, min, max and oneof constraints. Other tokens, including defaults
-// and descriptions, are ignored.
+// parseFieldTag parses required, min, max and oneof constraints.
 func parseFieldTag(tag string) fieldConstraint {
-	var fs fieldConstraint
-	for _, raw := range strings.Split(tag, ",") {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
-			continue
-		}
-		switch {
-		case raw == "required":
-			fs.Required = true
-		case strings.HasPrefix(raw, "min="):
-			if v, err := strconv.ParseFloat(strings.TrimPrefix(raw, "min="), 64); err == nil {
-				fs.Min = &v
-			}
-		case strings.HasPrefix(raw, "max="):
-			if v, err := strconv.ParseFloat(strings.TrimPrefix(raw, "max="), 64); err == nil {
-				fs.Max = &v
-			}
-		case strings.HasPrefix(raw, "oneof="):
-			body := strings.TrimPrefix(raw, "oneof=")
-			fs.OneOf = strings.Split(body, "|")
-		}
+	parsed, err := ParseFCTag(tag)
+	if err != nil {
+		return fieldConstraint{}
 	}
-	return fs
+	return fieldConstraint{
+		Required: parsed.Required,
+		Min:      parsed.Min,
+		Max:      parsed.Max,
+		MinRaw:   parsed.MinRaw,
+		MaxRaw:   parsed.MaxRaw,
+		OneOf:    parsed.OneOf,
+	}
 }
 
 // fieldMetaPlanFor returns the cached metadata plan after pointer indirection; non-struct types yield nil.
@@ -85,8 +172,7 @@ type Violation struct {
 }
 
 // CheckFieldMeta walks target and reports violations of required / min / max / oneof constraints
-// declared on the type. Returns nil when no metadata is registered. The caller decides whether a
-// single violation short-circuits the reload or whether to collect all of them for Plan().
+// declared on the type. Returns nil when no metadata is registered.
 func CheckFieldMeta(target any) []Violation {
 	if target == nil {
 		return nil
@@ -114,12 +200,11 @@ fields:
 			fv = fv.Elem()
 		}
 		if (spec.Min != nil || spec.Max != nil) && isNumeric(fv) {
-			f := numericAsFloat(fv)
-			if spec.Min != nil && f < *spec.Min {
-				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v below min %v", spec.Path, f, *spec.Min)})
+			if spec.Min != nil && compareNumeric(fv, spec.MinRaw, *spec.Min) < 0 {
+				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v below min %s", spec.Path, fv.Interface(), spec.MinRaw)})
 			}
-			if spec.Max != nil && f > *spec.Max {
-				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v above max %v", spec.Path, f, *spec.Max)})
+			if spec.Max != nil && compareNumeric(fv, spec.MaxRaw, *spec.Max) > 0 {
+				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v above max %s", spec.Path, fv.Interface(), spec.MaxRaw)})
 			}
 		}
 		if len(spec.OneOf) > 0 {
@@ -142,16 +227,56 @@ func isNumeric(v reflect.Value) bool {
 	return false
 }
 
-func numericAsFloat(v reflect.Value) float64 {
+// compareNumeric compares a numeric reflect.Value against a parsed bound
+// without losing precision for 64-bit integers beyond 2^53.
+func compareNumeric(v reflect.Value, boundRaw string, boundFloat float64) int {
 	switch v.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(v.Int())
+		iv := v.Int()
+		if b, err := strconv.ParseInt(boundRaw, 10, 64); err == nil {
+			switch {
+			case iv < b:
+				return -1
+			case iv > b:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if br, ok := new(big.Rat).SetString(boundRaw); ok {
+			return new(big.Rat).SetInt64(iv).Cmp(br)
+		}
+		return compareFloat(float64(iv), boundFloat)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		return float64(v.Uint())
-	case reflect.Float32, reflect.Float64:
-		return v.Float()
+		uv := v.Uint()
+		if b, err := strconv.ParseUint(boundRaw, 10, 64); err == nil {
+			switch {
+			case uv < b:
+				return -1
+			case uv > b:
+				return 1
+			default:
+				return 0
+			}
+		}
+		if br, ok := new(big.Rat).SetString(boundRaw); ok {
+			return new(big.Rat).SetInt(new(big.Int).SetUint64(uv)).Cmp(br)
+		}
+		return compareFloat(float64(uv), boundFloat)
+	default:
+		return compareFloat(v.Float(), boundFloat)
 	}
-	return 0
+}
+
+func compareFloat(a, b float64) int {
+	switch {
+	case a < b:
+		return -1
+	case a > b:
+		return 1
+	default:
+		return 0
+	}
 }
 
 // fieldAt follows a metadata index without allocating optional parent objects. The final pointer

@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"runtime/debug"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -33,13 +34,23 @@ func Multi(observers ...fastconf.Observer) fastconf.Observer {
 	})
 }
 
+// AsyncOption customizes Async.
+type AsyncOption func(*AsyncObserver)
+
+// WithPanicHandler installs a callback invoked if the wrapped observer panics
+// on the async delivery goroutine.
+func WithPanicHandler(fn func(e fastconf.Event, recovered any, stack []byte)) AsyncOption {
+	return func(a *AsyncObserver) { a.onPanic = fn }
+}
+
 // AsyncObserver delivers events to its target on a dedicated goroutine
 // through a bounded queue. Create it with Async and Close it after the
 // manager so queued events drain.
 type AsyncObserver struct {
-	target fastconf.Observer
-	ch     chan fastconf.Event
-	done   chan struct{}
+	target  fastconf.Observer
+	ch      chan fastconf.Event
+	done    chan struct{}
+	onPanic func(e fastconf.Event, recovered any, stack []byte)
 	// mu orders sends against close: Observe holds it shared, Close
 	// exclusively, so no send can reach a closed channel.
 	mu      sync.RWMutex
@@ -49,13 +60,18 @@ type AsyncObserver struct {
 
 // Async wraps target so Observe never blocks the reload goroutine. When the
 // queue (queueCap, minimum 1) is full the event is dropped and counted in
-// Dropped. Committed events carry a lazily computed Diff; calling it from
-// the async goroutine is safe.
-func Async(target fastconf.Observer, queueCap int) *AsyncObserver {
+// Dropped. Panics in target are recovered per event so the delivery loop
+// continues without crashing the process.
+func Async(target fastconf.Observer, queueCap int, opts ...AsyncOption) *AsyncObserver {
 	if queueCap < 1 {
 		queueCap = 1
 	}
 	a := &AsyncObserver{target: target, ch: make(chan fastconf.Event, queueCap), done: make(chan struct{})}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(a)
+		}
+	}
 	go a.run()
 	return a
 }
@@ -63,6 +79,17 @@ func Async(target fastconf.Observer, queueCap int) *AsyncObserver {
 func (a *AsyncObserver) run() {
 	defer close(a.done)
 	for e := range a.ch {
+		a.deliver(e)
+	}
+}
+
+func (a *AsyncObserver) deliver(e fastconf.Event) {
+	defer func() {
+		if v := recover(); v != nil && a.onPanic != nil {
+			a.onPanic(e, v, debug.Stack())
+		}
+	}()
+	if a.target != nil {
 		a.target.Observe(context.Background(), e)
 	}
 }

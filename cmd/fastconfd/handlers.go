@@ -2,6 +2,7 @@ package main
 
 import (
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -48,10 +49,11 @@ func (s *server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no state", http.StatusServiceUnavailable)
 		return
 	}
+	sum := st.Hash()
 	out := map[string]any{
 		"version":    version,
 		"generation": st.Generation(),
-		"hash":       st.Hash(),
+		"hash":       hex.EncodeToString(sum[:]),
 		"loaded_at":  st.Cause().At,
 		"trigger":    st.Cause().Trigger,
 	}
@@ -113,9 +115,18 @@ func (s *server) handleDump(w http.ResponseWriter, r *http.Request) {
 	if plain {
 		dump = st.Unredacted().Dump
 	}
-	format, contentType := fastconf.YAML, "application/yaml"
-	if r.URL.Query().Get("format") == "json" {
+	var format fastconf.Format
+	var contentType string
+	switch r.URL.Query().Get("format") {
+	case "", "yaml":
+		format, contentType = fastconf.YAML, "application/yaml"
+	case "json":
 		format, contentType = fastconf.JSON, "application/json"
+	case "toml":
+		format, contentType = fastconf.TOML, "application/toml"
+	default:
+		http.Error(w, "unsupported format (want yaml, json, or toml)", http.StatusBadRequest)
+		return
 	}
 	b, err := dump(format)
 	if err != nil {

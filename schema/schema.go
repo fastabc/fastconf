@@ -43,7 +43,7 @@ func checkType(t reflect.Type) error {
 	if baseType(t).Kind() != reflect.Struct {
 		return fmt.Errorf("schema: expected struct type")
 	}
-	if err := typeinfo.CheckRemovedFCDefaults(t); err != nil {
+	if err := typeinfo.ValidateFCTags(t); err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
 	return nil

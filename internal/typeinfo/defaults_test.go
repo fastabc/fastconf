@@ -173,10 +173,34 @@ func TestParseFieldTag_AllTokens(t *testing.T) {
 	}
 }
 
-func TestParseFieldTag_IgnoresUnknown(t *testing.T) {
-	fs := parseFieldTag("notatoken,required,bogus=x")
-	if !fs.Required {
-		t.Fatal("required should still parse")
+func TestParseFCTag_RejectsInvalidAndUnknown(t *testing.T) {
+	for _, tag := range []string{
+		"notatoken,required",
+		"requried",
+		"min=abc",
+		"max=xyz",
+		"min=10,max=5",
+		"oneof=",
+		"default=80",
+	} {
+		if _, err := ParseFCTag(tag); err == nil {
+			t.Errorf("ParseFCTag(%q) = nil error; want error", tag)
+		}
+	}
+}
+
+func TestCheckFieldMeta_Int64Precision(t *testing.T) {
+	type cfg struct {
+		ID uint64 `fc:"min=9007199254740993,max=9007199254740995"`
+	}
+	if vs := CheckFieldMeta(&cfg{ID: 9007199254740992}); len(vs) != 1 {
+		t.Fatalf("below 2^53+1 should fail, got %+v", vs)
+	}
+	if vs := CheckFieldMeta(&cfg{ID: 9007199254740993}); len(vs) != 0 {
+		t.Fatalf("at min 2^53+1 should pass, got %+v", vs)
+	}
+	if vs := CheckFieldMeta(&cfg{ID: 9007199254740996}); len(vs) != 1 {
+		t.Fatalf("above 2^53+3 should fail, got %+v", vs)
 	}
 }
 

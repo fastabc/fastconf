@@ -99,7 +99,18 @@ func New(name, url string, codec contracts.Decoder, opts ...Option) (*Provider, 
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
 	}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
+	}
+	if p.client == nil {
+		return nil, errors.New("fastconf/http: client must not be nil")
+	}
+	if p.interval < 0 {
+		return nil, errors.New("fastconf/http: interval must not be negative")
+	}
+	if p.maxBodyBytes < 0 {
+		return nil, errors.New("fastconf/http: maxBodyBytes must not be negative")
 	}
 	return p, nil
 }

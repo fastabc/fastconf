@@ -124,7 +124,21 @@ func New(addr, path, token string, opts ...Option) (*Provider, error) {
 		client:       providerutil.HTTPClient(10 * time.Second),
 	}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
+	}
+	if p.client == nil {
+		return nil, errors.New("vault: client must not be nil")
+	}
+	if p.interval < 0 {
+		return nil, errors.New("vault: interval must not be negative")
+	}
+	if p.maxBodyBytes < 0 {
+		return nil, errors.New("vault: maxBodyBytes must not be negative")
+	}
+	if p.renewBefore < 0 {
+		return nil, errors.New("vault: renewBefore must not be negative")
 	}
 	if p.token == "" && p.auth == nil {
 		return nil, errors.New("vault: token is empty (use WithAuth for dynamic tokens)")

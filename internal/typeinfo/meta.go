@@ -1,9 +1,6 @@
 package typeinfo
 
-import (
-	"reflect"
-	"strings"
-)
+import "reflect"
 
 // Meta describes generation metadata shared by Schema, YAML and env examples.
 type Meta struct {
@@ -16,19 +13,16 @@ type Meta struct {
 }
 
 // FieldMeta reads the desc tag (falling back to the fc desc= token), the
-// default tag and fc constraints. The removed fc default= token is not read.
+// default tag and fc constraints.
 func FieldMeta(f reflect.StructField) Meta {
-	tag := f.Tag.Get(TagKey)
-	constraints := parseFieldTag(tag)
-	meta := Meta{Required: constraints.Required, Min: constraints.Min, Max: constraints.Max, OneOf: constraints.OneOf}
-	for token := range strings.SplitSeq(tag, ",") {
-		token = strings.TrimSpace(token)
-		if token == "secret" {
-			meta.Secret = true
-		}
-		if v, ok := strings.CutPrefix(token, "desc="); ok {
-			meta.Desc = v
-		}
+	parsed, _ := ParseFCTag(f.Tag.Get(TagKey))
+	meta := Meta{
+		Desc:     parsed.Desc,
+		Required: parsed.Required,
+		Secret:   parsed.Secret,
+		Min:      parsed.Min,
+		Max:      parsed.Max,
+		OneOf:    parsed.OneOf,
 	}
 	if desc, ok := f.Tag.Lookup("desc"); ok {
 		meta.Desc = desc

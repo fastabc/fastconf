@@ -50,6 +50,7 @@ type Provider struct {
 	wait         time.Duration
 	maxBodyBytes int64
 	client       Doer
+	onError      func(error)
 
 	mu    sync.Mutex
 	index uint64
@@ -88,6 +89,9 @@ func WithMaxBodyBytes(n int64) Option { return func(pr *Provider) { pr.maxBodyBy
 // isolation; the supplied client is never modified.
 func WithClient(c Doer) Option { return func(pr *Provider) { pr.client = c } }
 
+// WithErrorHandler observes blocking-query failures during Watch.
+func WithErrorHandler(fn func(error)) Option { return func(pr *Provider) { pr.onError = fn } }
+
 // New constructs a Consul KV provider rooted at addr+prefix. addr is a full URL such as
 // "http://127.0.0.1:8500"; prefix is a slash-rooted path such as "/myapp/" (leading and trailing
 // slashes are normalised).
@@ -109,10 +113,25 @@ func New(addr, prefix string, opts ...Option) (*Provider, error) {
 		client: providerutil.HTTPClient(0),
 	}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
+	}
+	if p.client == nil {
+		return nil, errors.New("consul: client must not be nil")
+	}
+	if p.wait < 0 {
+		return nil, errors.New("consul: wait must not be negative")
+	}
+	if p.maxBodyBytes < 0 {
+		return nil, errors.New("consul: maxBodyBytes must not be negative")
 	}
 	if p.name == "" {
-		p.name = fmt.Sprintf("consul://%s/%s", strings.TrimPrefix(p.addr, "http://"), prefix)
+		host := strings.TrimPrefix(strings.TrimPrefix(p.addr, "https://"), "http://")
+		if parsed, perr := url.Parse(p.addr); perr == nil && parsed.Host != "" {
+			host = parsed.Host
+		}
+		p.name = fmt.Sprintf("consul://%s/%s", host, prefix)
 	}
 	if p.mode == ModeBlob && p.codec == nil {
 		return nil, errors.New("consul: ModeBlob requires WithCodec")
@@ -166,6 +185,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 	defer close(out)
 	backoff := providerutil.Backoff{Min: 250 * time.Millisecond, Max: 30 * time.Second}
+	reporter := providerutil.PollReporter{Handler: p.onError}
 	var cursor, loaded uint64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -184,14 +204,13 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 			if ctx.Err() != nil {
 				return
 			}
-			select {
-			case <-ctx.Done():
+			reporter.Report(ctx, contracts.SafeError("consul: watch failed", err))
+			if !backoff.Wait(ctx, 0, 0) {
 				return
-			case <-time.After(backoff.Next()):
 			}
-
 			continue
 		}
+		reporter.Report(ctx, nil)
 		backoff.Reset()
 		if newIdx == 0 {
 			// Older Consul servers can return a zero X-Consul-Index. Keep

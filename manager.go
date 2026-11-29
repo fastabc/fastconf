@@ -132,6 +132,9 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 		return nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
 			fcerr.ErrFastConf, path, pkg, typeinfo.BridgeYAMLPkg)
 	}
+	if err := typeinfo.ValidateFCTags(reflect.TypeFor[T]()); err != nil {
+		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
+	}
 	defs, err := typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.YAMLBridge)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)

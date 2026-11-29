@@ -43,23 +43,32 @@ type Rollout struct {
 }
 
 // Evaluate returns Value for the first matching Target or Rollout, or Default when nothing
-// matches. Evaluation is pure and deterministic for the same (Rule, ctx) pair.
+// matches. Rollouts occupy cumulative percentage ranges in declaration order ([0, p1),
+// [p1, p1+p2), ...) and salt the hash with Rule.Key so independent flags do not share
+// identical rollout cohorts.
 func (r Rule) Evaluate(ctx EvalContext) any {
 	for _, t := range r.Targets {
 		if matches(t.When, ctx) {
 			return t.Value
 		}
 	}
+	var cursor int
 	for _, ro := range r.Rollouts {
-		if ro.HashKey == "" {
+		if ro.HashKey == "" || ro.Percent <= 0 {
 			continue
 		}
 		anchor, ok := ctx[ro.HashKey]
 		if !ok || anchor == "" {
 			continue
 		}
-		if inBucket(anchor, ro.Percent) {
+		next := min(cursor+ro.Percent, 100)
+		b := bucketOf(r.Key, anchor)
+		if b >= cursor && b < next {
 			return ro.Value
+		}
+		cursor = next
+		if cursor >= 100 {
+			break
 		}
 	}
 	return r.Default
@@ -78,19 +87,18 @@ func matches(want, have EvalContext) bool {
 	return true
 }
 
-// inBucket returns true when the SHA-256 of anchor (mod 100) falls below percent. percent is
-// clamped to [0, 100]. The hash is taken on the raw bytes; callers who want salting can prepend a
-// namespace.
-func inBucket(anchor string, percent int) bool {
-	if percent <= 0 {
-		return false
+// bucketOf hashes (ruleKey, anchor) into [0, 99]. Salting with ruleKey ensures
+// distinct feature flags roll out to independent cohorts.
+func bucketOf(ruleKey, anchor string) int {
+	h := sha256.New()
+	if ruleKey != "" {
+		_, _ = h.Write([]byte(ruleKey))
+		_, _ = h.Write([]byte{0})
 	}
-	if percent >= 100 {
-		return true
-	}
-	h := sha256.Sum256([]byte(anchor))
-	n := binary.BigEndian.Uint64(h[:8]) % 100
-	return int(n) < percent
+	_, _ = h.Write([]byte(anchor))
+	var sum [sha256.Size]byte
+	h.Sum(sum[:0])
+	return int(binary.BigEndian.Uint64(sum[:8]) % 100)
 }
 
 // Eval evaluates a named rule, returning def when the key is missing.

@@ -91,6 +91,28 @@ func (s *State[T]) Cause() ReloadCause {
 	return cause
 }
 
+// RawPath returns the JSON-encoded value at dottedPath from the immutable
+// snapshot tree without mutating shared state. It is safe for concurrent use
+// and unaffected by Plan dry-runs or failed reloads.
+func (s *State[T]) RawPath(dottedPath string) (json.RawMessage, bool, error) {
+	if s == nil || dottedPath == "" {
+		return nil, false, nil
+	}
+	tree, err := s.cachedJSONTree()
+	if err != nil {
+		return nil, false, err
+	}
+	v, ok := confmap.GetDotted(tree, dottedPath)
+	if !ok {
+		return nil, false, nil
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, false, err
+	}
+	return b, true, nil
+}
+
 // newState builds an immutable snapshot from the completed pipeline.
 func (m *Manager[T]) newState(p *pipelineState[T], hash [32]byte, generation uint64, cause ReloadCause) *State[T] {
 	redactionPlan := m.redactionPlan

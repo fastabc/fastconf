@@ -109,3 +109,35 @@ func TestEval_MissingKeyReturnsDefault(t *testing.T) {
 		t.Fatalf("missing key should return def: got %v", v)
 	}
 }
+
+func TestRule_CumulativeMultiRolloutAndKeySalt(t *testing.T) {
+	r := feature.Rule{
+		Key:     "exp.ab",
+		Default: "control",
+		Rollouts: []feature.Rollout{
+			{Percent: 30, HashKey: "u", Value: "A"},
+			{Percent: 30, HashKey: "u", Value: "B"},
+		},
+	}
+	counts := map[any]int{}
+	for i := range 1000 {
+		anchor := string([]byte{byte(i % 256), byte(i / 256)})
+		counts[r.Evaluate(feature.EvalContext{"u": anchor})]++
+	}
+	if counts["A"] < 220 || counts["B"] < 220 || counts["control"] < 300 {
+		t.Fatalf("unexpected cumulative distribution: %+v", counts)
+	}
+
+	r1 := feature.Rule{Key: "flag.one", Default: false, Rollouts: []feature.Rollout{{Percent: 20, HashKey: "u", Value: true}}}
+	r2 := feature.Rule{Key: "flag.two", Default: false, Rollouts: []feature.Rollout{{Percent: 20, HashKey: "u", Value: true}}}
+	same := 0
+	for i := range 500 {
+		anchor := string([]byte{byte(i % 256), byte(i / 256)})
+		if r1.Evaluate(feature.EvalContext{"u": anchor}) == r2.Evaluate(feature.EvalContext{"u": anchor}) {
+			same++
+		}
+	}
+	if same == 500 {
+		t.Fatal("distinct rule keys produced identical cohorts")
+	}
+}
