@@ -38,9 +38,7 @@ type Provider struct {
 	interval     time.Duration
 	maxBodyBytes int64
 	client       Doer
-	// A pointer keeps Provider comparable, as it was in v1.6.0; a func field
-	// would break == on Provider values.
-	onError *func(error)
+	onError      func(error)
 
 	// version is the last version Load read successfully. loadStarts numbers
 	// Load calls; loadedThrough is the highest number that has finished. A
@@ -94,12 +92,7 @@ func WithClient(c Doer) Option { return func(p *Provider) { p.client = c } }
 // reach the cause. Auth renewal failures are not reported here. fn runs on the
 // polling goroutine and must not block or panic.
 func WithErrorHandler(fn func(error)) Option {
-	return func(p *Provider) {
-		p.onError = nil
-		if fn != nil {
-			p.onError = &fn
-		}
-	}
+	return func(p *Provider) { p.onError = fn }
 }
 
 // New constructs a Vault KV v2 provider rooted at addr+mount+path. addr is a full URL such as
@@ -211,10 +204,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 	tick := time.NewTicker(p.interval)
 	defer tick.Stop()
-	var reporter providerutil.PollReporter
-	if p.onError != nil {
-		reporter.Handler = *p.onError
-	}
+	reporter := providerutil.PollReporter{Handler: p.onError}
 	var notified int
 	var notifiedAt uint64 // loadStarts when notified was sent
 	for {

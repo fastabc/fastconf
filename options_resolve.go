@@ -58,10 +58,6 @@ type options struct {
 	Policies        []anyPolicy
 	OptionErrs      []error
 	SecretResolvers []secret.Resolver
-	// Unused: resolution reads SecretResolvers only. gorelease reaches exported
-	// fields of options through Option (see RELEASING.md), so removing this one
-	// fails api-check for v1 releases; remove it only in v2.
-	SecretResolver secret.Resolver
 
 	Generators []contracts.Generator
 
@@ -158,8 +154,6 @@ func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
 	}
 	if o.YAMLBridge {
 		planOpts = append(planOpts, codec.WithYAMLFields())
-	} else {
-		planOpts = append(planOpts, codec.WithJSONFields())
 	}
 	return codec.BuildTypedHookPlan(reflect.TypeFor[T](), hooks, planOpts...)
 }

@@ -1,6 +1,6 @@
 // Package zerolog adapts its logger to slog.Handler for fastconf.WithLogger.
 // Attributes remain structured; groups use dotted prefixes by default. This optional
-// module shares handling through fclog without importing the other logging backend.
+// module shares handling through slogbridge without importing the other logging backend.
 // See docs/cookbook/observability/log.md for setup.
 package zerolog
 
@@ -10,7 +10,7 @@ import (
 
 	zlog "github.com/rs/zerolog"
 
-	"github.com/fastabc/fastconf/integrations/log/internal/fclog"
+	"github.com/fastabc/fastconf/integrations/log/slogbridge"
 )
 
 // Options configures NewHandler.
@@ -30,32 +30,32 @@ type Options struct {
 // captured by value; subsequent zerolog.Logger.Level / sample / context
 // changes on the original variable do not affect this handler.
 func NewHandler(l zlog.Logger, opts Options) slog.Handler {
-	return fclog.NewHandler(&backend{l}, fclog.Options(opts))
+	return slogbridge.NewHandler(&backend{l}, slogbridge.Options(opts))
 }
 
 type backend struct{ l zlog.Logger }
 
-func (b *backend) Enabled(lvl fclog.Level) bool {
+func (b *backend) Enabled(lvl slogbridge.Level) bool {
 	return zlevel(lvl) >= b.l.GetLevel()
 }
 
-func (b *backend) Event(lvl fclog.Level) fclog.Event {
+func (b *backend) Event(lvl slogbridge.Level) slogbridge.Event {
 	if e := b.l.WithLevel(zlevel(lvl)); e != nil {
 		return event{e}
 	}
 	return nil
 }
 
-// zlevel maps a fclog level into the matching zerolog level.
-func zlevel(l fclog.Level) zlog.Level {
+// zlevel maps a slogbridge level into the matching zerolog level.
+func zlevel(l slogbridge.Level) zlog.Level {
 	switch l {
-	case fclog.ErrorLevel:
+	case slogbridge.ErrorLevel:
 		return zlog.ErrorLevel
-	case fclog.WarnLevel:
+	case slogbridge.WarnLevel:
 		return zlog.WarnLevel
-	case fclog.InfoLevel:
+	case slogbridge.InfoLevel:
 		return zlog.InfoLevel
-	case fclog.DebugLevel:
+	case slogbridge.DebugLevel:
 		return zlog.DebugLevel
 	default:
 		return zlog.TraceLevel

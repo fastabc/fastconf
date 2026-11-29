@@ -1,9 +1,9 @@
-// Package fclog implements the backend-independent half of the FastConf
+// Package slogbridge implements the backend-independent half of the FastConf
 // logging adapters: slog level mapping, group scoping, attr flattening and
 // call-site rendering. Each adapter module (phuslu, zerolog) only supplies a
 // Backend that creates per-record Events for its concrete logger, so neither
 // logging library is imported here and neither adapter depends on the other.
-package fclog
+package slogbridge
 
 import (
 	"context"

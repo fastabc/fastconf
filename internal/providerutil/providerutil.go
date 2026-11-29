@@ -1,7 +1,6 @@
 // Package providerutil holds helpers shared by the root module's providers:
 // a redirect-safe HTTP client, the latest-document holder for streaming
-// providers, nonblocking event offers and retry backoff. ReadAllMax and
-// SafeError are frozen forwarding shims for published v1 cloud modules.
+// providers, nonblocking event offers and retry backoff.
 package providerutil
 
 import (

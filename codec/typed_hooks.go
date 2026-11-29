@@ -59,11 +59,7 @@ func WithYAMLFields() PlanOption {
 	return func(b *planBuilder) { b.yaml = true }
 }
 
-// WithJSONFields restricts input names to encoding/json's exact and folded field
-// matches. Without it, standalone plans also accept legacy exact input aliases.
-func WithJSONFields() PlanOption {
-	return func(b *planBuilder) { b.strictJSON = true }
-}
+
 
 // TypedHookPlan mirrors the destination type: struct fields (with every map-key alias the merged
 // map might use), slice/map elements and hook leaves. Recursive types share one node per type, so
@@ -84,8 +80,8 @@ type typePlan struct {
 	direct       bool
 	fields       []*fieldPlan          // struct fields
 	inputNames   map[string]*fieldPlan // JSON fields, including fields without hooks
-	inputAliases bool
-	elem         *typePlan // slice, array or map elements
+	foldedNames  map[string]*fieldPlan // precomputed lowercase JSON field index
+	elem         *typePlan             // slice, array or map elements
 	// live: a hook is reachable. assigns: a direct hook is reachable.
 	live, assigns bool
 	list          bool
@@ -98,12 +94,11 @@ type fieldPlan struct {
 }
 
 type planBuilder struct {
-	hooks      []TypedHook
-	yaml       bool
-	lists      bool
-	strictJSON bool
-	memo       map[reflect.Type]*typePlan
-	all        []*typePlan
+	hooks []TypedHook
+	yaml  bool
+	lists bool
+	memo  map[reflect.Type]*typePlan
+	all   []*typePlan
 }
 
 // BuildTypedHookPlan inspects t and returns a plan that the walker can apply against any merged
@@ -153,7 +148,7 @@ func (b *planBuilder) shapeFor(t reflect.Type) *typePlan {
 	if tp, ok := b.memo[t]; ok {
 		return tp
 	}
-	tp := &typePlan{inputAliases: !b.strictJSON}
+	tp := &typePlan{}
 	b.memo[t] = tp
 	b.all = append(b.all, tp)
 	switch t.Kind() {
@@ -167,9 +162,14 @@ func (b *planBuilder) shapeFor(t reflect.Type) *typePlan {
 			})
 		} else {
 			tp.inputNames = make(map[string]*fieldPlan)
+			tp.foldedNames = make(map[string]*fieldPlan)
 			for _, f := range typeinfo.JSONFields(t) {
 				field := b.addField(tp, f.Field, f.Field.Index)
 				tp.inputNames[f.Name] = field
+				folded := strings.ToLower(f.Name)
+				if prev := tp.foldedNames[folded]; prev == nil || slices.Compare(field.index, prev.index) < 0 {
+					tp.foldedNames[folded] = field
+				}
 			}
 		}
 	case reflect.Slice, reflect.Array, reflect.Map:
@@ -502,23 +502,5 @@ func (tp *typePlan) jsonField(key string) *fieldPlan {
 	if f := tp.inputNames[key]; f != nil {
 		return f
 	}
-	var matched *fieldPlan
-	for name, f := range tp.inputNames {
-		if strings.EqualFold(key, name) && (matched == nil || slices.Compare(f.index, matched.index) < 0) {
-			matched = f
-		}
-	}
-	if matched != nil {
-		return matched
-	}
-	if !tp.inputAliases {
-		return nil
-	}
-	// Keep the standalone plan's existing exact input aliases.
-	for _, f := range tp.fields {
-		if slices.Contains(f.aliases, key) {
-			return f
-		}
-	}
-	return nil
+	return tp.foldedNames[strings.ToLower(key)]
 }

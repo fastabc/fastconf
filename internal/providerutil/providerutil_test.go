@@ -1,37 +1,14 @@
 package providerutil
 
 import (
-	"errors"
-	"math"
-	"os"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
 )
 
-func TestReadAllMax(t *testing.T) {
-	for _, tc := range []struct {
-		limit int64
-		large bool
-	}{
-		{limit: 2, large: true},
-		{limit: 3},
-		{limit: 0},
-		{limit: math.MaxInt64},
-	} {
-		body, err := ReadAllMax(strings.NewReader("abc"), tc.limit)
-		if tc.large {
-			if !errors.Is(err, contracts.ErrTooLarge) {
-				t.Fatalf("limit=%d: error=%v; want ErrTooLarge", tc.limit, err)
-			}
-		} else if err != nil || string(body) != "abc" {
-			t.Fatalf("limit=%d: body=%q, error=%v", tc.limit, body, err)
-		}
-	}
-}
+
 
 func TestLatestAndOffer(t *testing.T) {
 	var latest Latest
@@ -57,14 +34,7 @@ func TestLatestAndOffer(t *testing.T) {
 	}
 }
 
-func TestSafeErrorPreservesCause(t *testing.T) {
-	cause := &os.PathError{Op: "read", Path: "credential-canary", Err: os.ErrPermission}
-	err := SafeError("provider read failed", cause)
-	var found *os.PathError
-	if err.Error() != "provider read failed" || !errors.Is(err, cause) || !errors.As(err, &found) || found != cause {
-		t.Fatalf("lost safe message or cause: %v", err)
-	}
-}
+
 
 func TestBackoffDoublesAndCaps(t *testing.T) {
 	b := Backoff{Min: 250 * time.Millisecond, Max: time.Second}

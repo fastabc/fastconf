@@ -65,7 +65,7 @@ type API interface {
 }
 
 // Provider implements contracts.Provider without Watcher, caching ETags and decoded
-// bodies. Use integrations/notify/sns and periodic reloads; s3events is deprecated.
+// bodies. Pair with integrations/notify/sns and WithResync for change-driven reloads.
 type Provider struct {
 	name         string
 	bucket       string

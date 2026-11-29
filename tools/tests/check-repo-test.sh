@@ -44,18 +44,18 @@ if bash tools/check-repo.sh docs > "$TMP/output" 2>&1; then
 fi
 grep -Fq 'README.md: missing missing.md' "$TMP/output"
 # Dependency checks allow frozen internals, but reject a new root internal import.
-mkdir -p child internal/coalesce integrations/log/internal/fclog
+mkdir -p child internal/coalesce integrations/log/slogbridge
 printf 'module github.com/fastabc/fastconf\n\ngo 1.24.0\n' > go.mod
 printf 'module github.com/fastabc/fastconf/child\n\ngo 1.24.0\n' > child/go.mod
 printf 'package coalesce\n' > internal/coalesce/coalesce.go
-printf 'package fclog\n' > integrations/log/internal/fclog/fclog.go
+printf 'package slogbridge\n' > integrations/log/slogbridge/slogbridge.go
 printf 'package child\nimport _ "github.com/fastabc/fastconf/internal/scan"\n' > child/child.go
 git add go.mod child
 if bash tools/check-repo.sh deps > "$TMP/output" 2>&1; then
   echo 'deps check missed cross-module internal import' >&2; exit 1
 fi
 grep -Fq 'github.com/fastabc/fastconf/internal/scan' "$TMP/output"
-printf 'package child\nimport _ "github.com/fastabc/fastconf/internal/providerutil"\nimport _ "github.com/fastabc/fastconf/integrations/log/internal/fclog"\nimport _ "github.com/fastabc/fastconf/child/internal/local"\n' > child/child.go
+printf 'package child\nimport _ "github.com/fastabc/fastconf/child/internal/local"\n' > child/child.go
 bash tools/check-repo.sh deps
 printf 'package child\nimport _ "github.com/fastabc/fastconf/internal/scan"\n' > child/untracked.go
 if bash tools/check-repo.sh deps > "$TMP/output" 2>&1; then

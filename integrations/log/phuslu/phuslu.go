@@ -1,6 +1,6 @@
 // Package phuslu adapts its logger to slog.Handler for fastconf.WithLogger.
 // Attributes remain structured; groups use dotted prefixes by default. This optional
-// module shares handling through fclog without importing the other logging backend.
+// module shares handling through slogbridge without importing the other logging backend.
 // See docs/cookbook/observability/log.md for setup.
 package phuslu
 
@@ -10,7 +10,7 @@ import (
 
 	plog "github.com/phuslu/log"
 
-	"github.com/fastabc/fastconf/integrations/log/internal/fclog"
+	"github.com/fastabc/fastconf/integrations/log/slogbridge"
 )
 
 // Options configures NewHandler.
@@ -29,36 +29,36 @@ type Options struct {
 // NewHandler captures the logger pointer, so later logger mutations affect records.
 // A nil logger installs a no-op handler.
 func NewHandler(l *plog.Logger, opts Options) slog.Handler {
-	var b fclog.Backend
+	var b slogbridge.Backend
 	if l != nil {
 		b = backend{l}
 	}
-	return fclog.NewHandler(b, fclog.Options(opts))
+	return slogbridge.NewHandler(b, slogbridge.Options(opts))
 }
 
 type backend struct{ l *plog.Logger }
 
-func (b backend) Enabled(lvl fclog.Level) bool {
+func (b backend) Enabled(lvl slogbridge.Level) bool {
 	return plevel(lvl) >= b.l.Level
 }
 
-func (b backend) Event(lvl fclog.Level) fclog.Event {
+func (b backend) Event(lvl slogbridge.Level) slogbridge.Event {
 	if e := b.l.WithLevel(plevel(lvl)); e != nil {
 		return event{e}
 	}
 	return nil
 }
 
-// plevel maps a fclog level into the matching phuslu/log level.
-func plevel(l fclog.Level) plog.Level {
+// plevel maps a slogbridge level into the matching phuslu/log level.
+func plevel(l slogbridge.Level) plog.Level {
 	switch l {
-	case fclog.ErrorLevel:
+	case slogbridge.ErrorLevel:
 		return plog.ErrorLevel
-	case fclog.WarnLevel:
+	case slogbridge.WarnLevel:
 		return plog.WarnLevel
-	case fclog.InfoLevel:
+	case slogbridge.InfoLevel:
 		return plog.InfoLevel
-	case fclog.DebugLevel:
+	case slogbridge.DebugLevel:
 		return plog.DebugLevel
 	default:
 		return plog.TraceLevel
