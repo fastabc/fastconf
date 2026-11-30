@@ -10,25 +10,21 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-v1.7.0 移除了 `fc:"default=…"`。缺少配置键时用 `default:"…"` 填值，计算默认值用 `Defaults()`。
-详见 [v1.7.0 版本说明](CHANGELOG.md#v170) 和
-[v1.7.0 升级说明](docs/cookbook/migration-v1.md#upgrading-from-v160-to-v170)。
-从较早版本升级，可参考 [v0.20.0 迁移对照表](docs/cookbook/migration-v1.md#constructors-and-options)
-和 [v1.5.0 至 v1.6.0 升级指南](docs/cookbook/migration-v1.md#upgrading-from-v150-to-v160)。
+版本变更见 [CHANGELOG.md](CHANGELOG.md)，升级说明见[迁移指南](docs/cookbook/migration-v1.md)。
 
 ## 为什么选择 FastConf
 
 - **一个结构体，统一多种来源。** 组合 YAML、JSON、TOML、INI、环境变量、参数和远程
   Provider，通过 Profile、region/host 分层、补丁与按键合并列表表达部署差异。
-- **配置更容易写。** v1.6.0 提供易读的 `default` 标签并保留显式零值，将 KV 字符串
+- **配置更容易写。** 提供易读的 `default` 标签并保留显式零值，将 KV 字符串
   转为强类型列表，用插值连接环境变量与配置字段。
 - **运行时变更可预览、可恢复。** `Plan` 预演、发布前校验、按子树订阅及历史回滚，
   让数据库、日志等资源按实际变化更新；重载失败继续使用旧配置。
-- **云端刷新减少应用接线。** v1.6.0 的 `WithNotifier` 托管通知消费者，
+- **云端刷新减少应用接线。** `WithNotifier` 托管通知消费者，
   `WithResync` 周期对账，为漏通知提供恢复路径。
-- **诊断中自动隐藏密钥。** v1.6.0 支持串联 Vault、age 和应用自定义 resolver，
+- **诊断中自动隐藏密钥。** 支持串联 Vault、age 和应用自定义 resolver，
   解析结果自动在 `Map`、`Dump`、`Diff`、`Explain` 中脱敏。
-- **配置类型也是文档来源。** v1.6.0 从同一结构体、默认值和字段描述生成 JSON Schema、
+- **配置类型也是文档来源。** 从同一结构体、默认值和字段描述生成 JSON Schema、
   带注释的 YAML 与 env 示例，减少配置与示例的重复维护。
 - **从开发到运维都有入口。** 来源追溯、变更审计、指标、追踪、CLI 和 Sidecar 配合使用；
   云 SDK 与遥测后端位于可选模块，按需引入。
@@ -38,7 +34,7 @@ v1.7.0 移除了 `fc:"default=…"`。缺少配置键时用 `default:"…"` 填�
 根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。
 
 ```sh
-go get github.com/fastabc/fastconf@v1.7.0
+go get github.com/fastabc/fastconf
 ```
 
 ## 快速上手
@@ -47,7 +43,7 @@ go get github.com/fastabc/fastconf@v1.7.0
 
 | 需求 | API | 指南 |
 |---|---|---|
-| 启动时读取一个必需文件 | `LoadFile[T](path)` → `*T` | [单文件加载](docs/getting-started/load.md)；v1.2.0 新增 |
+| 启动时读取一个必需文件 | `LoadFile[T](path)` → `*T` | [单文件加载](docs/getting-started/load.md) |
 | 一次加载多层配置，使用选项和诊断 | `Load[T](ctx, opts...)` → `*State[T]` | [分层示例](examples/basic/README.md) |
 | 运行时重载配置 | `New[T](ctx, opts...)` → `*Manager[T]` | [动态管理](docs/getting-started/dynamic.md) |
 
@@ -109,7 +105,7 @@ go run ./examples/reload
 
 ### 只读取一个必需文件
 
-`LoadFile` 在 v1.2.0 新增，使用上面的 `Config` 类型和 YAML：
+使用上面的 `Config` 类型和 YAML：
 
 ```go
 cfg, err := fastconf.LoadFile[Config]("conf.d/base/00-app.yaml")
@@ -128,13 +124,13 @@ log.Printf("port=%d", cfg.Server.Port)
 |---|---|---|
 | 分层与强类型加载 | 一个配置类型接入文件、env/dotenv、参数、Labels、HTTP、Vault、Consul 与 AWS/Azure/GCP 来源 | [来源配方](docs/cookbook/README.md#sources-and-layering) |
 | 部署差异覆盖 | base/overlay Profile、region/host 维度、RFC 6902 补丁、按键列表合并与生成层 | [分层](docs/cookbook/sources/layers.md)、[按键列表](docs/cookbook/processing/strategic-merge.md)、[生成器](docs/cookbook/processing/generators.md) |
-| 易读默认值与转换（v1.6.0） | `default:"5s"`、`default:"a,b"`、命名基础类型、逗号/JSON/下标 map 标量列表；Azure JSON 值可按需开启 | [字段元数据](docs/cookbook/processing/field-meta.md)、[类型钩子](docs/cookbook/processing/typed-hooks.md) |
-| 环境变量与字段插值（v1.6.0） | `${VAR:default}`、必需值检查与 `${server.base_url}` 引用，包含环检测 | [插值](docs/cookbook/processing/interpolation.md) |
+| 易读默认值与转换 | `default:"5s"`、`default:"a,b"`、命名基础类型、逗号/JSON/下标 map 标量列表；Azure JSON 值可按需开启 | [字段元数据](docs/cookbook/processing/field-meta.md)、[类型钩子](docs/cookbook/processing/typed-hooks.md) |
+| 环境变量与字段插值 | `${VAR:default}`、必需值检查与 `${server.base_url}` 引用，包含环检测 | [插值](docs/cookbook/processing/interpolation.md) |
 | 发布前校验 | 字段约束、Go validator 与策略，可选 OPA/CUE 适配器 | [校验](docs/cookbook/processing/field-meta.md)、[策略](docs/cookbook/processing/policy.md) |
 | 动态更新与恢复 | 文件/Provider 监听、子树订阅、单次覆盖、Plan 预演、历史与回滚 | [订阅](docs/cookbook/runtime/subscribe.md)、[Plan](docs/cookbook/runtime/plan.md)、[历史](docs/cookbook/runtime/introspect.md) |
-| 托管云通知（v1.6.0） | SNS/SQS、Service Bus、Pub/Sub 消费者由 Manager 托管重启、关闭和周期对账 | [云通知](docs/cookbook/sources/cloud-notifications.md) |
-| 密钥解析与脱敏（v1.6.0） | 有序 resolver、Vault KV v2 字段引用、可选 age 解密，解析结果在诊断中自动隐藏 | [密钥](docs/cookbook/processing/secrets.md) |
-| Schema 与示例生成（v1.6.0） | 从结构体标签生成 Draft 2020-12 JSON Schema、带注释的 YAML 与 env 示例 | [生成指南](docs/cookbook/processing/schema.md)、[可运行示例](examples/schema/README.md) |
+| 托管云通知 | SNS/SQS、Service Bus、Pub/Sub 消费者由 Manager 托管重启、关闭和周期对账 | [云通知](docs/cookbook/sources/cloud-notifications.md) |
+| 密钥解析与脱敏 | 有序 resolver、Vault KV v2 字段引用、可选 age 解密，解析结果在诊断中自动隐藏 | [密钥](docs/cookbook/processing/secrets.md) |
+| Schema 与示例生成 | 从结构体标签生成 Draft 2020-12 JSON Schema、带注释的 YAML 与 env 示例 | [生成指南](docs/cookbook/processing/schema.md)、[可运行示例](examples/schema/README.md) |
 | 运维与部署 | Explain 来源、脱敏 diff、Observer、指标、追踪、日志、CLI、Kubernetes Sidecar 与每租户独立 Manager | [可观测性](docs/cookbook/observability/observability.md)、[Sidecar](docs/cookbook/deployment/sidecar.md)、[多租户](docs/cookbook/deployment/tenant.md) |
 | 特性规则 | 配置驱动的目标匹配与确定性百分比灰度 | [特性开关](docs/cookbook/features/features.md) |
 
@@ -226,25 +222,25 @@ map 递归合并，标量和列表默认替换。`mergeKeys` 使用非空字符�
 |---|---|---|---|
 | `source.NewFile` | 共享文件监听 | — | 解码单文档；文件缺失贡献空层 |
 | `source.NewBytes` | — | — | 复制内存文档，显式指定 codec |
-| `source.NewFS` | — | — | 从嵌入或虚拟 `fs.FS` 读取必需文档；v1.2.0 新增 |
+| `source.NewFS` | — | — | 从嵌入或虚拟 `fs.FS` 读取必需文档 |
 | `env.New` | — | — | 进程环境变量；下划线映射路径分隔符 |
 | `dotenv.New` | 共享文件监听 | — | Dotenv 兜底，进程环境变量优先 |
 | `cliflag.New` | — | — | 显式设置的参数；可选 pflag 适配器 |
 | `labels.New` | — | — | 展开 dotted 配置标签，支持映射选项 |
 | `k8s.NewDefault` | 共享文件监听 | — | 保留命名空间下的原始 Downward API 元数据 |
 | `providers/http` | 原生轮询 | — | 远程文档、ETag / 内容哈希 |
-| `providers/vault` | 原生元数据轮询 | — | KV v2，可选认证维护；v1.6.0 支持字段 resolver |
+| `providers/vault` | 原生元数据轮询 | — | KV v2，可选认证维护，支持字段 resolver |
 | `providers/consul` | 原生 blocking query | — | KV 树或文档 |
 | [`appconfig`](providers/appconfig) | 通知 + 定期重载 | SNS → SQS | 已部署文档、会话 token、服务端轮询间隔 |
 | [`s3`](providers/s3) | 通知 + 定期重载 | SNS → SQS | ETag 条件读取，可固定 VersionID |
 | [`parameterstore`](providers/parameterstore) | 通知 + 定期重载 | EventBridge → SNS → SQS | 递归分页树、字符串值、可选 SecureString 解密 |
-| [`azappconfig`](providers/azappconfig) | 通知 + 定期重载 | Event Grid → Service Bus | 单 prefix/label、冒号分层；v1.6.0 的 `WithJSONValues()` 解码 JSON 设置 |
+| [`azappconfig`](providers/azappconfig) | 通知 + 定期重载 | Event Grid → Service Bus | 单 prefix/label、冒号分层；可选 `WithJSONValues()` 解码 JSON 设置 |
 | [`azblob`](providers/azblob) | 通知 + 定期重载 | Event Grid → Service Bus | Blob 文档、ETag 条件读取 |
 | [`secretmanager`](providers/secretmanager) | 通知 + 定期重载 | Pub/Sub | 版本或 alias 文档、CRC32C 校验 |
 | [`gcs`](providers/gcs) | 通知 + 定期重载 | Pub/Sub | 当前对象文档、generation 缓存，单次读取与 generation 一致 |
 
 “—” 表示没有自动变更检测。共享文件监听需启用 `WithWatch`；原生 Provider 监听
-由 `New` 独立启动。云 Provider 在 `Reload` 调用 `Load` 时刷新；v1.6.0 可用
+由 `New` 独立启动。云 Provider 在 `Reload` 调用 `Load` 时刷新；可用
 `WithNotifier` 注册消费者、`WithResync` 设置周期对账，由 Manager 托管这些任务。
 AppConfig 还需遵守服务端允许的下一次轮询时间。
 
@@ -254,7 +250,7 @@ AppConfig 还需遵守服务端允许的下一次轮询时间。
 | [`integrations/notify/azservicebus`](integrations/notify/azservicebus) | 通过 Service Bus PeekLock 接收 Event Grid schema；刷新成功后 Complete，失败时 Abandon |
 | [`integrations/notify/pubsub`](integrations/notify/pubsub) | 接收 GCS / Secret Manager 事件；刷新成功后 Ack，失败时 Nack |
 
-三个模块均在有界 context 内同步执行刷新回调。v1.6.0 由 Manager 对提前退出的消费者
+三个模块均在有界 context 内同步执行刷新回调。Manager 对提前退出的消费者
 执行带抖动的退避重启，退出时停止任务，并通过周期重载恢复漏通知：
 
 ```go
@@ -273,11 +269,10 @@ defer mgr.Close()
 `Load` 不启动后台任务，会忽略这些选项。SDK 客户端仍由应用持有，每个需要收到所有
 变更的独立副本应配置单独的 queue/subscription。
 接线、重试、死信与定期校准见[云通知配方](docs/cookbook/sources/cloud-notifications.md)。
-`providers/s3/s3events` 已移除，请使用 [`integrations/notify/sns`](integrations/notify/sns)
+使用 [`integrations/notify/sns`](integrations/notify/sns)
 实现“刷新成功后确认”的 S3 变更通知。
 
-加载方式与限制见[嵌入文件与云端来源](docs/cookbook/sources/cloud.md)。云 SDK 位于独立
-模块；除 S3 加载器外，表中其他云加载器和三个通知模块均在 v1.2.0 新增。
+加载方式与限制见[嵌入文件与云端来源](docs/cookbook/sources/cloud.md)。云 SDK 位于独立模块。
 
 Provider 实现 `contracts.Provider` 的 `Name` 和 `Load`。可选的 `Describe`
 提供优先级与文件路径；可选的 `contracts.Watcher` 通过 `Watch(ctx, from)` 提供
@@ -291,14 +286,14 @@ Provider，应在注册前配置完毕。Provider 层内，高优先级后覆盖
 
 ### 类型、校验与密钥
 
-以下结构体片段使用 v1.6.0 默认值标签，并需导入 `time`。
-
 文档格式与结构体解码独立：默认 JSON 桥使用 `json` 标签；
 `WithDecodeFormat(fastconf.YAML)` 改用 YAML 标签。默认类型钩子转换 duration
-字符串和来自 env/INI 的基本类型字符串。v1.6.0 还支持 KV 字符串到标量列表与命名
+字符串和来自 env/INI 的基本类型字符串，也支持 KV 字符串到标量列表与命名
 数字/布尔类型：`"a, b"` 或 `'["a","b"]'` 可填充 `[]string`，`"3"` 可填充
 `type Level int`；`{"0":"a","1":"b"}` 这样的连续下标 map 也能转换为列表。
 字节切片保留 base64 语义，自定义反序列化器保留自身输入格式。
+
+以下结构体片段需导入 `time`：
 
 ```go
 type Database struct {
@@ -310,16 +305,15 @@ type Database struct {
 }
 ```
 
-v1.6.0 的 `default:"…"` 在类型解码前只填充缺失键：`5s` 转为 `time.Duration`，
+`default:"…"` 在类型解码前只填充缺失键：`5s` 转为 `time.Duration`，
 `primary,replica` 转为列表；显式 false、0 和空字符串保留，null 视为键已存在而不注入默认值。
-`Explain` 以 `LayerDefault` 记录注入值的来源。`fc:"default=…"` 已在 v1.7.0 移除，
-残留的声明会导致构造失败；请改用 `default:"…"`，计算型默认值或需替换零值时使用 `Defaulter.Defaults`。字段约束先于 `WithValidator` 和 `WithPolicy`
+`Explain` 以 `LayerDefault` 记录注入值的来源。字面量默认值使用 `default:"…"`，计算型默认值或需替换零值时使用 `Defaulter.Defaults`。字段约束先于 `WithValidator` 和 `WithPolicy`
 执行；策略警告允许发布，错误级发现阻止发布。标签约束不遍历集合元素，
 此类检查使用自定义 validator。
 对指针字段，`required` 检查是否为 nil；`min`、`max` 和 `oneof` 检查指向的值，
 并跳过 nil 指针。
 
-v1.6.0 的插值通过以下选项加入 `Load` 或 `New`，需导入
+插值通过以下选项加入 `Load` 或 `New`，需导入
 `github.com/fastabc/fastconf/transform`：
 
 ```go
@@ -338,7 +332,7 @@ dsn: "postgres://${DB_USER:app}@${DB_HOST:localhost}/app"
 带有环与深度检查。环境变量的值不二次展开。被引用的默认值应放在 base 层，
 字面量 `default` 标签在插值与 secret 解析之后注入。
 
-v1.6.0 的 `WithSecretResolver` 按注册顺序串联 resolver，由第一个识别者处理引用；
+`WithSecretResolver` 按注册顺序串联 resolver，由第一个识别者处理引用；
 `PrefixSecretResolver` 可将应用函数包装为 `kms://` 等前缀 resolver。
 `vault.NewResolver` 提供 KV v2 字段引用，可选 `secrets/age` 模块提供 age 解密。
 解析结果自动在诊断视图中脱敏，`fc:"secret"` 与 `WithSecretPaths` 也可标记未经 resolver
@@ -347,7 +341,7 @@ v1.6.0 的 `WithSecretResolver` 按注册顺序串联 resolver，由第一个识
 [插值](docs/cookbook/processing/interpolation.md)、[策略](docs/cookbook/processing/policy.md)与
 [密钥](docs/cookbook/processing/secrets.md)。
 
-### 从配置类型生成文档（v1.6.0）
+### 从配置类型生成文档
 
 通过 `schema.JSONSchema`、`schema.ExampleYAML`、`schema.ExampleEnv`，从配置结构体生成
 Draft 2020-12 Schema、带注释的 YAML 与 env 示例。`desc`、`default`、`fc` 元数据
@@ -379,10 +373,7 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 `Plan(ctx)` 返回 `Proposed`、`Diff`、`Validators` 和 `Policies`，不发布状态。
 即使 Plan 的 err 为 nil，也要调用 `result.Err()` 检查验证失败与策略拒绝，详细报告仍保留；Reload 会重新读取来源。
 `Pause` 抑制监听触发；`Resume` 不重放忽略的事件，暂停批次完成后需显式 Reload。
-v1.6.0 中暂停也会跳过周期对账，并向通知 refresh 返回 `ErrPaused`；消费者应保留消息或 NACK，不能按成功 ACK。
-
-v1.6.0 新增特性的 API、可运行示例与验证命令，统一列在
-[examples 特性索引](examples/README.md#current-api-coverage-v160)。
+暂停也会跳过周期对账，并向通知 refresh 返回 `ErrPaused`；消费者应保留消息或 NACK，不能按成功 ACK。
 
 `Snapshot().Map/Dump/Diff/Explain` 提供脱敏诊断，来源追溯需启用 `WithProvenance`。
 明文诊断使用 `Unredacted().Map/Dump`。`History().List()` 按从旧到新返回历史快照；
@@ -426,15 +417,15 @@ fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
 
 `fastconfctl validate` 加载通用 map，不校验应用结构体标签或业务策略。
-v1.2.0 起，CLI 诊断默认遮蔽常见密钥名。应用结构体可用 `fc:"secret"` 或 `WithSecretPaths`
-标记敏感输入，v1.6.0 还会自动脱敏 resolver 的解析结果。
+CLI 诊断默认遮蔽常见密钥名。应用结构体可用 `fc:"secret"` 或 `WithSecretPaths`
+标记敏感输入，resolver 的解析结果也会自动脱敏。
 见[诊断配方](docs/cookbook/runtime/introspect.md)。
 
-v1.3.0 中，diff 的空 `-from` 仅选择 base，忽略 `APP_PROFILE` 和
+diff 的空 `-from` 仅选择 base，忽略 `APP_PROFILE` 和
 元数据默认 Profile。fastconfd 的监听地址被占用时会退出。
 
 conf.d 发现层仅接受普通文件（跟随符号链接），单文件及元数据上限均为 4 MiB；
-见[发现限制](docs/design/spec.md#discovery-limits)（v1.3.0）。
+见[发现限制](docs/design/spec.md#discovery-limits)。
 
 ## 开发与文档
 

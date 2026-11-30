@@ -11,25 +11,22 @@ Failed reloads keep the application on its last valid configuration.
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-v1.7.0 removes `fc:"default=…"`. Use `default:"…"` for absent keys or `Defaults()` for
-computed defaults. See the [release notes](CHANGELOG.md#v170)
-and the [v1.7.0 upgrade notes](docs/cookbook/migration-v1.md#upgrading-from-v160-to-v170).
-For earlier upgrades, see the [v0.20.0 migration table](docs/cookbook/migration-v1.md#constructors-and-options)
-or the [v1.5.0 to v1.6.0 guide](docs/cookbook/migration-v1.md#upgrading-from-v150-to-v160).
+See [CHANGELOG.md](CHANGELOG.md) for release notes and the
+[migration guide](docs/cookbook/migration-v1.md) for upgrade instructions.
 
 ## Why FastConf
 
 - **One struct, many sources.** Combine YAML, JSON, TOML, INI, env, flags and remote
   providers; use profiles, region/host layers, patches and keyed-list merging for deployment differences.
-- **Configuration that is easy to write.** In v1.6.0, readable `default` tags preserve
+- **Configuration that is easy to write.** Readable `default` tags preserve
   explicit zero values, KV strings become typed lists, and interpolation connects env values and config fields.
 - **Controlled runtime changes.** Preview with `Plan`, validate before publication,
   subscribe to a selected subtree, and restore a retained snapshot with history rollback.
-- **Cloud refresh with less application code.** In v1.6.0, Manager supervises notification
+- **Cloud refresh with less application code.** Manager supervises notification
   consumers and periodically reconciles sources through `WithNotifier` and `WithResync`.
-- **Secrets masked in diagnostics.** In v1.6.0, chain Vault, age and application resolvers;
+- **Secrets masked in diagnostics.** Chain Vault, age and application resolvers;
   resolved values are automatically redacted in `Map`, `Dump`, `Diff` and `Explain`.
-- **Documentation from the config type.** In v1.6.0, generate JSON Schema, annotated
+- **Documentation from the config type.** Generate JSON Schema, annotated
   YAML and env examples from the same struct, defaults and field descriptions.
 - **Visibility and deployment options.** Trace value origins, audit changes, export metrics
   and traces, or expose snapshots through the CLI/sidecar. Cloud SDKs and telemetry backends are optional modules.
@@ -40,7 +37,7 @@ The root module requires Go 1.25+. Optional modules declare their own minimum
 Go version; install only the adapters you use.
 
 ```sh
-go get github.com/fastabc/fastconf@v1.7.0
+go get github.com/fastabc/fastconf
 ```
 
 ## Quick start
@@ -49,7 +46,7 @@ Choose the entry point that matches the configuration lifecycle:
 
 | Need | API | Guide |
 |---|---|---|
-| Read exactly one required file at startup | `LoadFile[T](path)` → `*T` | [Single file](docs/getting-started/load.md); added in v1.2.0 |
+| Read exactly one required file at startup | `LoadFile[T](path)` → `*T` | [Single file](docs/getting-started/load.md) |
 | Load layers once, with options and diagnostics | `Load[T](ctx, opts...)` → `*State[T]` | [Layered example](examples/basic/README.md) |
 | Reload configuration while running | `New[T](ctx, opts...)` → `*Manager[T]` | [Dynamic guide](docs/getting-started/dynamic.md) |
 
@@ -112,7 +109,7 @@ go run ./examples/reload
 
 ### Exactly one required file
 
-`LoadFile` was added in v1.2.0. With the `Config` type and YAML above:
+With the `Config` type and YAML above:
 
 ```go
 cfg, err := fastconf.LoadFile[Config]("conf.d/base/00-app.yaml")
@@ -132,13 +129,13 @@ manager to close. See the [single-file guide](docs/getting-started/load.md).
 |---|---|---|
 | Layered, typed loading | Files, env/dotenv, flags, labels, HTTP, Vault, Consul and AWS/Azure/GCP sources behind one config type | [Sources](docs/cookbook/README.md#sources-and-layering) |
 | Deployment-specific overrides | Base/overlay profiles, region/host axes, RFC 6902 patches, keyed lists and generated layers | [Layers](docs/cookbook/sources/layers.md), [keyed lists](docs/cookbook/processing/strategic-merge.md), [generators](docs/cookbook/processing/generators.md) |
-| Readable defaults and conversion (v1.6.0) | `default:"5s"`, `default:"a,b"`, named primitives, comma-separated/JSON/indexed-map scalar lists; Azure JSON values are opt-in | [Field metadata](docs/cookbook/processing/field-meta.md), [typed hooks](docs/cookbook/processing/typed-hooks.md) |
-| Env and field interpolation (v1.6.0) | `${VAR:default}`, required values and `${server.base_url}` references with cycle detection | [Interpolation](docs/cookbook/processing/interpolation.md) |
+| Readable defaults and conversion | `default:"5s"`, `default:"a,b"`, named primitives, comma-separated/JSON/indexed-map scalar lists; Azure JSON values are opt-in | [Field metadata](docs/cookbook/processing/field-meta.md), [typed hooks](docs/cookbook/processing/typed-hooks.md) |
+| Env and field interpolation | `${VAR:default}`, required values and `${server.base_url}` references with cycle detection | [Interpolation](docs/cookbook/processing/interpolation.md) |
 | Validation before publication | Field constraints, Go validators and policies, with optional OPA/CUE adapters | [Validation](docs/cookbook/processing/field-meta.md), [policies](docs/cookbook/processing/policy.md) |
 | Live updates and recovery | File/provider watchers, subtree subscriptions, one-shot overrides, Plan previews, history and rollback | [Subscriptions](docs/cookbook/runtime/subscribe.md), [Plan](docs/cookbook/runtime/plan.md), [history](docs/cookbook/runtime/introspect.md) |
-| Managed cloud notifications (v1.6.0) | SNS/SQS, Service Bus or Pub/Sub consumers with Manager-owned restart, shutdown and periodic reconciliation | [Cloud notifications](docs/cookbook/sources/cloud-notifications.md) |
-| Secret resolution and masking (v1.6.0) | Ordered resolvers, Vault KV v2 references, optional age decryption and automatic diagnostic redaction | [Secrets](docs/cookbook/processing/secrets.md) |
-| Schema and examples (v1.6.0) | Draft 2020-12 JSON Schema, annotated YAML and env examples from struct tags | [Generation guide](docs/cookbook/processing/schema.md), [runnable example](examples/schema/README.md) |
+| Managed cloud notifications | SNS/SQS, Service Bus or Pub/Sub consumers with Manager-owned restart, shutdown and periodic reconciliation | [Cloud notifications](docs/cookbook/sources/cloud-notifications.md) |
+| Secret resolution and masking | Ordered resolvers, Vault KV v2 references, optional age decryption and automatic diagnostic redaction | [Secrets](docs/cookbook/processing/secrets.md) |
+| Schema and examples | Draft 2020-12 JSON Schema, annotated YAML and env examples from struct tags | [Generation guide](docs/cookbook/processing/schema.md), [runnable example](examples/schema/README.md) |
 | Operations and deployment | Explain origins, masked diffs, observers, metrics, traces, logging, CLI, Kubernetes sidecar and one Manager per tenant | [Observability](docs/cookbook/observability/observability.md), [sidecar](docs/cookbook/deployment/sidecar.md), [tenants](docs/cookbook/deployment/tenant.md) |
 | Feature rules | Configuration-backed targeting and deterministic percentage rollouts | [Feature flags](docs/cookbook/features/features.md) |
 
@@ -242,26 +239,26 @@ expressions. See [files, profiles and patches](docs/cookbook/sources/layers.md).
 |---|---|---|---|
 | `source.NewFile` | Shared file watcher | — | Decoded document; missing file contributes an empty layer |
 | `source.NewBytes` | — | — | Copied in-memory document with an explicit codec |
-| `source.NewFS` | — | — | Required document from embedded or virtual `fs.FS`; added in v1.2.0 |
+| `source.NewFS` | — | — | Required document from embedded or virtual `fs.FS` |
 | `env.New` | — | — | Process environment; underscores become path separators |
 | `dotenv.New` | Shared file watcher | — | Dotenv fallback; process environment wins |
 | `cliflag.New` | — | — | Explicitly changed flags; optional pflag adapter |
 | `labels.New` | — | — | Dotted configuration labels with configurable mapping |
 | `k8s.NewDefault` | Shared file watcher | — | Raw namespaced Downward API metadata |
 | `providers/http` | Native polling | — | Remote document, ETag/content hash |
-| `providers/vault` | Native metadata polling | — | KV v2, optional authentication maintenance; field resolver in v1.6.0 |
+| `providers/vault` | Native metadata polling | — | KV v2, optional authentication maintenance, field resolver |
 | `providers/consul` | Native blocking query | — | KV tree or document |
 | [`appconfig`](providers/appconfig) | Via notifier + periodic reload | SNS → SQS | Deployed document, session tokens, service-directed poll intervals |
 | [`s3`](providers/s3) | Via notifier + periodic reload | SNS → SQS | ETag conditional reads, optional fixed VersionID |
 | [`parameterstore`](providers/parameterstore) | Via notifier + periodic reload | EventBridge → SNS → SQS | Recursive paginated tree, string values, optional SecureString decryption |
-| [`azappconfig`](providers/azappconfig) | Via notifier + periodic reload | Event Grid → Service Bus | One prefix/label, colon-separated keys; `WithJSONValues()` decodes JSON settings in v1.6.0 |
+| [`azappconfig`](providers/azappconfig) | Via notifier + periodic reload | Event Grid → Service Bus | One prefix/label, colon-separated keys; optional `WithJSONValues()` JSON decoding |
 | [`azblob`](providers/azblob) | Via notifier + periodic reload | Event Grid → Service Bus | Blob document, ETag conditional reads |
 | [`secretmanager`](providers/secretmanager) | Via notifier + periodic reload | Pub/Sub | Version/alias document, CRC32C verification |
 | [`gcs`](providers/gcs) | Via notifier + periodic reload | Pub/Sub | Current object document, generation cache, generation-consistent reads |
 
 “—” means no automatic change detection. Shared file watching requires
 `WithWatch`; native provider watchers start with `New` independently of it.
-Cloud providers refresh when `Reload` calls `Load`. In v1.6.0, register a consumer
+Cloud providers refresh when `Reload` calls `Load`. Register a consumer
 with `WithNotifier` and schedule reconciliation with `WithResync`; Manager owns their
 workers. AppConfig reloads also respect the service's next allowed poll time.
 
@@ -271,7 +268,7 @@ workers. AppConfig reloads also respect the service's next allowed poll time.
 | [`integrations/notify/azservicebus`](integrations/notify/azservicebus) | Event Grid schema through Service Bus PeekLock; Complete after successful refresh, Abandon on failure |
 | [`integrations/notify/pubsub`](integrations/notify/pubsub) | GCS / Secret Manager events; Ack after successful refresh, Nack on failure |
 
-All three run a synchronous refresh callback with a bounded context. With v1.6.0,
+All three run a synchronous refresh callback with a bounded context.
 Manager restarts a stopped consumer with backoff and jitter, stops it on shutdown,
 and periodically reloads to recover missed notifications:
 
@@ -294,11 +291,10 @@ each independent replica that must receive every change.
 See [cloud notifications](docs/cookbook/sources/cloud-notifications.md) for routing,
 retries, dead letters and periodic reconciliation. Use
 [`integrations/notify/sns`](integrations/notify/sns) for refresh-before-ack S3
-notifications (`providers/s3/s3events` has been removed).
+notifications.
 
 See [embedded files and cloud sources](docs/cookbook/sources/cloud.md) for loading
-and limits. Cloud SDKs live in independent modules. Except for the S3 loader, the
-cloud loaders and all three notifier modules above were added in v1.2.0.
+and limits. Cloud SDKs live in independent modules.
 
 Providers implement `contracts.Provider` (`Name`, `Load`). Optional `Describe`
 supplies priority/file paths; optional `contracts.Watcher` supplies native events
@@ -317,12 +313,12 @@ See [generators](docs/cookbook/processing/generators.md) and [extensions](docs/g
 Document format is independent of struct decoding: the default JSON bridge uses
 `json` tags; `WithDecodeFormat(fastconf.YAML)` selects YAML tags. Default typed
 hooks convert duration strings and primitive string values from env/INI.
-In v1.6.0, KV strings also become scalar lists and named numeric/boolean types:
+KV strings also become scalar lists and named numeric/boolean types:
 `"a, b"` or `'["a","b"]'` can fill `[]string`, and `"3"` can fill `type Level int`.
 Contiguous index maps such as `{"0":"a","1":"b"}` also become lists.
 `[]byte` retains base64 semantics and custom unmarshalers retain their wire forms.
 
-The v1.6.0 type fragment below imports `time`.
+The type fragment below imports `time`.
 
 ```go
 type Database struct {
@@ -334,18 +330,17 @@ type Database struct {
 }
 ```
 
-In v1.6.0, `default:"…"` fills absent keys before typed decoding: `5s` becomes a
+`default:"…"` fills absent keys before typed decoding: `5s` becomes a
 `time.Duration`, `primary,replica` becomes a list, and explicit false, 0, empty
 strings are retained, while null counts as present. `Explain` records injected
 defaults as `LayerDefault`.
-`fc:"default=…"` was removed in v1.7.0 and now fails construction; use
-`default:"…"`, or `Defaulter.Defaults` for computed defaults and zero values. Field constraints run before `WithValidator` and
+Use `default:"…"` for literal defaults, or `Defaulter.Defaults` for computed defaults and zero values. Field constraints run before `WithValidator` and
 `WithPolicy`; policy warnings allow publication and error-severity findings reject it. Tags do not validate
 collection elements; use a validator for those checks.
 For pointers, `required` checks for nil; `min`, `max` and `oneof` check the
 pointed-to value and skip nil pointers.
 
-For interpolation in v1.6.0, add this option to `Load` or `New` (import
+For interpolation, add this option to `Load` or `New` (import
 `github.com/fastabc/fastconf/transform`):
 
 ```go
@@ -365,7 +360,7 @@ value. Field references resolve recursively with cycle/depth checks. Env values
 are not expanded twice. Put defaults needed by references in a base layer;
 literal `default` tags are injected after interpolation and secret resolution.
 
-In v1.6.0, `WithSecretResolver` chains resolvers in registration order; the first
+`WithSecretResolver` chains resolvers in registration order; the first
 recognizer handles a reference. `PrefixSecretResolver` wraps an application
 function for prefixes such as `kms://`. Use `vault.NewResolver` for KV v2 field
 references or the optional `secrets/age` adapter for age decryption. Resolved
@@ -376,7 +371,7 @@ See [field metadata](docs/cookbook/processing/field-meta.md), [typed hooks](docs
 [interpolation](docs/cookbook/processing/interpolation.md), [policies](docs/cookbook/processing/policy.md)
 and [secrets](docs/cookbook/processing/secrets.md).
 
-### Generate configuration documentation (v1.6.0)
+### Generate configuration documentation
 
 Use `schema.JSONSchema`, `schema.ExampleYAML` and `schema.ExampleEnv` to generate a
 Draft 2020-12 schema, annotated YAML and env examples from a config struct.
@@ -414,7 +409,7 @@ resource updates. An override applies to one reload and does not edit sources.
 publishing. Call `result.Err()` to check validator failures and policy denials
 even when Plan returns nil error. Reload reads inputs again. `Pause` suppresses watcher triggers;
 `Resume` does not replay ignored events, so reload explicitly after a paused batch.
-In v1.6.0, pause also skips periodic resync and returns `ErrPaused` to notifier
+Pause also skips periodic resync and returns `ErrPaused` to notifier
 refreshes; consumers must retain or negatively acknowledge those messages.
 
 `Snapshot().Map/Dump/Diff/Explain` provide masked diagnostics; enable
@@ -462,18 +457,17 @@ fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
 
 `fastconfctl validate` loads a generic map; it does not validate your application's
-struct tags or business policies. Starting in v1.2.0, CLI diagnostic
+struct tags or business policies. CLI diagnostic
 output masks common credential keys by default. For application structs, use
-`fc:"secret"` or `WithSecretPaths` for sensitive inputs; v1.6.0 also masks
-resolver-produced values automatically.
+`fc:"secret"` or `WithSecretPaths` for sensitive inputs; resolver-produced values
+are also masked automatically.
 See [diagnostics](docs/cookbook/runtime/introspect.md).
 
-In v1.3.0, an empty diff `-from` selects base only, ignoring
+An empty diff `-from` selects base only, ignoring
 `APP_PROFILE` and metadata defaults. fastconfd exits if its listen address is busy.
 
 conf.d discovery accepts regular files (following symlinks), up to 4 MiB each,
-including metadata; see [discovery limits](docs/design/spec.md#discovery-limits)
-(v1.3.0).
+including metadata; see [discovery limits](docs/design/spec.md#discovery-limits).
 
 ## Development and documentation
 
@@ -487,7 +481,7 @@ make check       # repository checks; see tools/README.md
 
 - [Documentation index](docs/README.md): guides and recipes by function.
 - [Examples](examples/README.md): complete programs, fixtures, expected output and
-  a feature-to-example map covering v1.6.0 additions.
+  a feature-to-example map.
 - [Repository tooling](tools/README.md): module checks and development commands.
 - [Architecture](docs/architecture.md): package responsibilities and dependency direction.
 - [Performance notes](docs/design/perf.md): reproducible measurements and read-path budget.

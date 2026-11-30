@@ -20,12 +20,13 @@ background work retains context values and runs until `Close` or `Shutdown`.
 `Load` shares option resolution, typed-hook setup and the initial pipeline
 with `New`, without starting background workers.
 
-The `LoadFile[T](path)` convenience entry, added in v1.2.0, reads one required
+The `LoadFile[T](path, opts...)` convenience entry reads one required regular
 file (up to 4 MiB), skips directory/profile discovery, rejects unknown fields
-and returns a caller-owned `*T`. It uses the extension's input codec and the JSON
-struct bridge, with the same typed hooks, defaults and field metadata checks.
-It starts no workers and needs no Close. Use `Load` for configurable options and
-diagnostics, or `New` for live snapshots. A missing or unreadable file wraps
+by default and returns a caller-owned `*T`. It uses the extension's input codec
+and the JSON struct bridge by default, with optional `Option` overrides (such as
+`WithDecodeFormat(YAML)`, `WithValidator` or `WithTypedHook`). It starts no
+workers and needs no Close. Use `Load` for full diagnostics, or `New` for live
+snapshots. A missing, non-regular or unreadable file wraps
 `ErrProvider` (an oversized file also `ErrTooLarge`); an unknown extension, a
 syntax error, a value that does not decode into `T` and an unknown key wrap
 `ErrDecode`, as syntax errors do in directory discovery.
@@ -270,8 +271,8 @@ for details. Warning-only findings do not reject a preview.
 Reload loads sources again, so a preview does not reserve its exact candidate.
 Plan still invokes providers, generators and user hooks, whose external effects
 are not rolled back. A proposed state retains the current generation and carries
-a cause with reason `plan`, preview time and tenant; it does not reserve a future
-generation or record provider revisions in its cause. Plan accepts PlanOption
+a cause with reason `plan`, preview time, provider revisions and tenant; it does
+not reserve a future generation. Plan accepts PlanOption
 values, not ReloadOption values such as `WithOverride`.
 
 ## Watchers and observation
@@ -287,10 +288,12 @@ Observers receive reload, stage, provider, drop and commit events. Reload
 and commit callbacks are synchronous; provider notifications may be concurrent.
 `WithObserverTimeout` cancels each callback context after 2 seconds by default;
 it cannot interrupt a callback that ignores cancellation. `observe.Async`
-provides a bounded queue with a dropped-event count. Its owner must call
-`Close()`; closing a manager does not close separately created observers.
-Async targets receive `context.Background()`, so the owner must supply their
-I/O deadlines; the manager callback timeout does not bound async delivery.
+provides a bounded queue with a dropped-event count, panic isolation via
+`observe.WithPanicHandler`, and bounded shutdown via `Shutdown(ctx)` or `Close()`.
+Closing a manager does not close separately created observers. Async targets
+receive an observer-scoped cancellable context (canceled when `Shutdown(ctx)`
+times out), so the owner should still supply per-call I/O deadlines; the manager
+callback timeout does not bound async delivery.
 Tracing exposes the reload, assemble, pipeline-stage and commit spans.
 
 Manager-owned `contracts.Notifier` workers synchronously enqueue reload requests;

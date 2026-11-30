@@ -40,8 +40,6 @@ func TestCheckFieldMeta_PointerFields(t *testing.T) {
 	}
 }
 
-
-
 type withMeta struct {
 	Mode string  `fc:"required,oneof=on|off"`
 	Pct  float64 `fc:"min=0,max=100"`

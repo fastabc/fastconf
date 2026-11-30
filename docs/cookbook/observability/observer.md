@@ -39,7 +39,7 @@ Error level and skipped; the reload and later observers are unaffected.
 |---|---|
 | `Func(fn)` | Adapt a function |
 | `Multi(obs...)` | Fan out in order |
-| `Async(obs, capacity)` | Bounded queue with one consumer goroutine |
+| `Async(obs, capacity, opts...)` | Bounded queue with one consumer goroutine, `WithPanicHandler` and `Shutdown(ctx)` |
 | `JSONLines(w)` | One audit JSON line per commit, not per failure; includes `reason` and the bounded `trigger` |
 | `Metrics(sink)` | Translate lifecycle events to metric calls |
 
@@ -72,10 +72,11 @@ if err != nil {
 defer mgr.Close() // Runs before audit.Close, so queued events can drain.
 ```
 
-`Config`, `ctx` and writer `w` are application values. Async delivery uses
-`context.Background()` for its target; the manager's callback deadline and
-shutdown cancellation are not propagated. Set a timeout inside the target and
-ensure the transport honors it. `Close` waits for queued callbacks to finish.
+`Config`, `ctx` and writer `w` are application values. Async delivery passes an
+observer-scoped cancellable context to its target (canceled when `Shutdown(ctx)`
+times out); the manager's callback deadline is not propagated. Set a timeout
+inside the target and ensure the transport honors it. `Close` waits for queued
+callbacks to finish, while `Shutdown(ctx)` bounds that wait.
 
 A full async queue drops new events and increments `Dropped()`; there is no
 retry or final-state delivery guarantee. This is separate from provider queue

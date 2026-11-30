@@ -30,7 +30,6 @@ type AuthFunc func(context.Context) (string, time.Duration, error)
 // Login implements Auth.
 func (f AuthFunc) Login(ctx context.Context) (string, time.Duration, error) { return f(ctx) }
 
-
 // AppRoleAuth posts role_id/secret_id and returns the token and lease TTL, reusing
 // Doer across renewals. A supplied Doer must prevent secret-bearing redirects.
 // Nil uses an isolated client with a 10 s timeout and redirects disabled.
@@ -169,5 +168,3 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	p.tokenTTL.Store(int64(ttl))
 	return nil
 }
-
-

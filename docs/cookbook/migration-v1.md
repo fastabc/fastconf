@@ -152,7 +152,7 @@ including file-reload backpressure, Consul retries and YAML `inline` handling.
 | `WatchOptions{Enabled: true, Coalesce: ..., CoalesceProfile: ...}` | `Watch{Quiet, MaxLag, SwapHint, Profile, Paths}`; calling `WithWatch` enables watching |
 | `WithCoalesce(CoalesceOptions{...})` | Put the timing fields in `WithWatch(Watch{...})` |
 | `WithMultiAxisOverlays(OverlayAxis{Dir, EnvVar, Priority, DefaultFromHostname})` | `WithAxes(Axis{Dir, Env, Priority, FromHostname})` |
-| `WithStrict(b)` | `WithStrictMerge(b)` |
+| `WithStrict(b)` | `WithStrictMerge()` |
 | `WithCodecBridge(BridgeJSON/BridgeYAML)` | `WithDecodeFormat(JSON/YAML)` |
 | `WithValidator[T](fn)` | `WithValidator[T](fn)` |
 | `WithStructDefaults[T]()` | Remove; use `default:"…"` tags or `Defaults()` (`fc:"default=…"` was removed in v1.7.0) |

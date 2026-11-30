@@ -32,7 +32,7 @@ The prod overlay merges `listeners` by `name` via `WithMergeKeys`: it updates
 public to 8443 while retaining admin at 8081. The subsequent
 [JSON Patch](conf.d/overlays/prod/90-pool.patch.json) replaces the pool with 24.
 `WithProvenance(ProvenanceFull)` retains origins for `state.Explain(path)`.
-`WithValidate` rejects non-positive timeouts in addition to field constraints.
+`WithValidator` rejects non-positive timeouts in addition to field constraints.
 Unknown struct fields fail with `UnknownError`. Strict raw merge is intentionally
 left at its default: enabling it would reject an env string overriding a YAML
 integer before typed hooks can convert it.

@@ -12,7 +12,7 @@ bash tools/modules.sh matrix
 ```
 
 Root tags use `vX.Y.Z`; satellite tags use `<directory>/vX.Y.Z`.
-`providers/s3/s3events` shares the S3 module's version. Logging adapters,
+Logging adapters,
 Prometheus and OpenTelemetry retain separate leaf modules.
 
 `secrets/age` is a new independent module in v1.6.0. It needs its own

@@ -6,9 +6,9 @@ The first recognizer owns each leaf. Resolved paths are automatically masked in
 `Map`, `Dump`, `Diff` and `Explain`; `Value`, `Get` and `Unredacted` expose plaintext.
 Existing secret tags and `WithSecretPaths` remain useful for unencrypted inputs.
 
-`WithSecretResolver` appends (ignoring nil); `WithSecretResolver` replaces the list.
+`WithSecretResolver` appends resolvers in registration order and rejects nil entries at construction.
 `PrefixSecretResolver` strips the prefix before calling an application decrypter;
-empty scheme/prefix and nil functions panic as programming errors.
+empty scheme/prefix or a nil resolve function returns an error.
 
 ## Path patterns
 
@@ -99,30 +99,32 @@ origins remain in the chain. Resolved paths are automatically sensitive, includi
 ## Application-owned KMS client
 
 ```go
-resolver := fastconf.PrefixSecretResolver("kms", "kms://", func(ctx context.Context, body string) (string, error) {
+resolver, err := fastconf.PrefixSecretResolver("kms", "kms://", func(ctx context.Context, body string) (string, error) {
     blob, err := base64.StdEncoding.DecodeString(body)
     if err != nil { return "", err }
     out, err := kmsClient.Decrypt(ctx, &kms.DecryptInput{CiphertextBlob: blob})
     if err != nil { return "", err }
     return string(out.Plaintext), nil
 })
+if err != nil { return err }
 mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(resolver))
 ```
 
 The application owns credentials, clients and safe error messages. Resolver
 errors should never include ciphertext, plaintext or authentication material.
 
-## Vault KV v2 and age (v1.6.0)
+## Vault KV v2 and age
 
 ```go
 vr, err := vault.NewResolver(addr, token, vault.WithMount("secret"))
 if err != nil { return err }
 dec, err := age.NewDecrypter(bytes.NewReader(identityFile))
 if err != nil { return err }
-mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(
-    fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, vr.Resolve),
-    fastconf.PrefixSecretResolver("age", age.Prefix, dec),
-))
+vaultRes, err := fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, vr.Resolve)
+if err != nil { return err }
+ageRes, err := fastconf.PrefixSecretResolver("age", age.Prefix, dec)
+if err != nil { return err }
+mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(vaultRes, ageRes))
 ```
 
 `vault` is `providers/vault`; `age` is the independent `secrets/age` module
