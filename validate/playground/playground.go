@@ -23,19 +23,8 @@ func defaultValidator() *gpv.Validate {
 
 // New returns a FastConf-compatible validator that runs Struct() against *T.
 // Any validation failure is wrapped into a single error whose message lists
-// every offending field for fast diagnosis in CI.
-func New[T any]() func(*T) error {
-	v := defaultValidator()
-	return func(t *T) error {
-		if t == nil {
-			return errors.New("playground: nil config")
-		}
-		if err := v.Struct(t); err != nil {
-			return wrap(err)
-		}
-		return nil
-	}
-}
+// every offending field while preserving the underlying ValidationErrors chain.
+func New[T any]() func(*T) error { return NewWith[T](nil) }
 
 // NewWith allows callers to pass a pre-configured *validator.Validate (with
 // custom validators / translators registered).
@@ -63,5 +52,5 @@ func wrap(err error) error {
 	for _, fe := range ves {
 		parts = append(parts, fmt.Sprintf("%s: failed %q", fe.Namespace(), fe.Tag()))
 	}
-	return fmt.Errorf("playground: %s", strings.Join(parts, "; "))
+	return fmt.Errorf("playground: %s (%w)", strings.Join(parts, "; "), err)
 }

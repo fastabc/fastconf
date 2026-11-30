@@ -123,7 +123,7 @@ func run(out io.Writer) error {
 	if _, err := fmt.Fprintf(out, "committed: port=%d generation=%d\n", mgr.Get().Port, mgr.Snapshot().Generation()); err != nil {
 		return err
 	}
-	if err := mgr.History().Rollback(initial); err != nil {
+	if err := mgr.History().Rollback(context.Background(), initial); err != nil {
 		return err
 	}
 	if _, err := fmt.Fprintf(out, "rollback: port=%d generation=%d\n", mgr.Get().Port, mgr.Snapshot().Generation()); err != nil {
@@ -155,7 +155,7 @@ func run(out io.Writer) error {
 	}
 	// A stored pointer does not pin a snapshot in the bounded history.
 	before := mgr.Snapshot()
-	if err := mgr.History().Rollback(initial); !errors.Is(err, fastconf.ErrUnknownGeneration) {
+	if err := mgr.History().Rollback(context.Background(), initial); !errors.Is(err, fastconf.ErrUnknownGeneration) {
 		return fmt.Errorf("expected expired history target, got %v", err)
 	}
 	_, err = fmt.Fprintf(out, "expired rollback: rejected=true preserved=%t\n", mgr.Snapshot() == before)

@@ -4,10 +4,8 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
-	"net"
 	"net/url"
 	"reflect"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -62,25 +60,6 @@ func (DurationHook) Convert(raw any) (any, error) {
 	}
 }
 
-// IPHook: "10.0.0.1" → canonical string accepted by net.IP JSON unmarshal.
-type IPHook struct{}
-
-var ipType = reflect.TypeOf(net.IP{})
-
-func (IPHook) Match(t reflect.Type) bool { return t == ipType }
-
-func (IPHook) Convert(raw any) (any, error) {
-	s, ok := raw.(string)
-	if !ok {
-		return raw, nil
-	}
-	ip := net.ParseIP(s)
-	if ip == nil {
-		return raw, fmt.Errorf("ip hook: cannot parse %q", s)
-	}
-	return ip.String(), nil
-}
-
 // URLHook parses a URL string into the url.URL or *url.URL destination. url.URL has no string wire
 // form, so the parsed value is assigned directly after decoding.
 type URLHook struct{}
@@ -108,24 +87,6 @@ func (URLHook) ConvertWithTarget(raw any, target reflect.Type) (any, error) {
 		return *u, nil
 	}
 	return u, nil
-}
-
-// RegexHook: validates the pattern then passes through.
-type RegexHook struct{}
-
-var regexType = reflect.TypeOf((*regexp.Regexp)(nil))
-
-func (RegexHook) Match(t reflect.Type) bool { return t == regexType }
-
-func (RegexHook) Convert(raw any) (any, error) {
-	s, ok := raw.(string)
-	if !ok {
-		return raw, nil
-	}
-	if _, err := regexp.Compile(s); err != nil {
-		return raw, fmt.Errorf("regex hook: %w", err)
-	}
-	return s, nil
 }
 
 // StringPrimitiveHook converts strings to bool, integer, unsigned or float kinds.

@@ -86,7 +86,7 @@ func TestSecretMetadataCommitLifecycle(t *testing.T) {
 	if m.Snapshot().Map()["a"] != "canary" || callbacks != 0 {
 		t.Fatal("metadata removal did not preserve value subscriber semantics")
 	}
-	if err := m.History().Rollback(masked); err != nil {
+	if err := m.History().Rollback(context.Background(), masked); err != nil {
 		t.Fatal(err)
 	}
 	rolled := m.Snapshot()

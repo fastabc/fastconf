@@ -38,7 +38,6 @@ func main() {
 		return
 	}
 	flags := f.cli
-	flags.Watch = true
 
 	if err := authGate(f.reloadToken, f.readToken); err != nil {
 		fmt.Fprintln(os.Stderr, "fastconfd: "+err.Error())
@@ -57,6 +56,7 @@ func main() {
 
 	bus := newEventBus()
 	mgr, err := cli.NewManager[map[string]any](ctx, flags,
+		fastconf.WithWatch(fastconf.Watch{}),
 		fastconf.WithLogger(log),
 		fastconf.WithObserver(bus),
 		fastconf.WithSecretPaths(f.secretPaths...),

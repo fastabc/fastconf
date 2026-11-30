@@ -34,9 +34,6 @@ func TestRegisterFlags_Defaults(t *testing.T) {
 	if f.Strict {
 		t.Error("Strict default: want false")
 	}
-	if f.Watch {
-		t.Error("Watch default: want false")
-	}
 	if len(f.Providers) != 0 {
 		t.Errorf("Providers default: want empty, got %v", f.Providers)
 	}
@@ -67,14 +64,13 @@ func TestRegisterFlags_ParseAll(t *testing.T) {
 		"-dir", "/tmp/cfg",
 		"-profile", "prod",
 		"-strict",
-		"-watch",
 		"-provider", "env=APP_",
 		"-provider", `vault={"path":"secret/db"}`,
 	}
 	if err := fs.Parse(args); err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if f.Dir != "/tmp/cfg" || f.Profile != "prod" || !f.Strict || !f.Watch {
+	if f.Dir != "/tmp/cfg" || f.Profile != "prod" || !f.Strict {
 		t.Errorf("unexpected flag values: %+v", f)
 	}
 	if len(f.Providers) != 2 {

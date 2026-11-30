@@ -54,31 +54,6 @@ func TestHasTag(t *testing.T) {
 	}
 }
 
-func TestWalkLeaves(t *testing.T) {
-	m := map[string]any{
-		"k1": "enc:a",
-		"nested": map[string]any{
-			"k2": "plain",
-			"k3": "enc:b",
-		},
-		"list": []any{"enc:c", "plain"},
-	}
-	var rewrote []string
-	secret.WalkLeaves(m, "", func(path, v string) (string, bool) {
-		if strings.HasPrefix(v, "enc:") {
-			rewrote = append(rewrote, path+"="+v)
-			return v[4:], true
-		}
-		return v, false
-	})
-	if len(rewrote) != 3 {
-		t.Fatalf("expected 3 rewrites, got %v", rewrote)
-	}
-	if m["k1"] != "a" {
-		t.Fatalf("k1 not rewritten: %v", m["k1"])
-	}
-}
-
 func TestResolverFunc_NilFn(t *testing.T) {
 	var zero secret.ResolverFunc
 	if _, ok := zero.Recognize("x"); ok {
@@ -114,15 +89,6 @@ func TestResolverFunc_PassThrough(t *testing.T) {
 	}
 	if _, err := f.Resolve(context.Background(), secret.Ref{Body: "boom"}); err == nil {
 		t.Fatal("expected error")
-	}
-}
-
-func TestWalkLeaves_NumericListPaths(t *testing.T) {
-	tree := []any{"first", map[string]any{"nested": []any{"second"}}}
-	var paths []string
-	secret.WalkLeaves(tree, "", func(path, value string) (string, bool) { paths = append(paths, path); return value, false })
-	if want := []string{"0", "1.nested.0"}; !reflect.DeepEqual(paths, want) {
-		t.Fatalf("paths = %v, want %v", paths, want)
 	}
 }
 

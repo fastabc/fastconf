@@ -1,8 +1,11 @@
 package playground_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
+
+	gpv "github.com/go-playground/validator/v10"
 
 	pg "github.com/fastabc/fastconf/validate/playground"
 )
@@ -47,5 +50,14 @@ func TestNew_NilGuard(t *testing.T) {
 	v := pg.New[cfg]()
 	if err := v(nil); err == nil {
 		t.Fatal("expected error on nil")
+	}
+}
+
+func TestNew_UnwrapsValidationErrors(t *testing.T) {
+	v := pg.New[cfg]()
+	err := v(&cfg{Name: "", Port: 0})
+	var ves gpv.ValidationErrors
+	if !errors.As(err, &ves) || len(ves) != 2 {
+		t.Fatalf("errors.As ValidationErrors failed: err=%v ves=%v", err, ves)
 	}
 }

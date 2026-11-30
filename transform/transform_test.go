@@ -13,12 +13,12 @@ func TestEnvSubst_BraceWithDefault(t *testing.T) {
 		"raw":  "$2b$10$abcdef",
 		"list": []any{"${A:-x}", "static"},
 	}
-	tr := EnvSubstWith(func(name string) string {
+	tr := Interpolate(InterpolateOptions{Lookup: func(name string) (string, bool) {
 		if name == "PORT" {
-			return "9090"
+			return "9090", true
 		}
-		return ""
-	})
+		return "", false
+	}})
 	if err := tr(root); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestEnvSubst_RequiredVariableMissing(t *testing.T) {
 	root := map[string]any{
 		"db": map[string]any{"dsn": "${DB_DSN:?database DSN is required}"},
 	}
-	tr := EnvSubstWith(func(string) string { return "" })
+	tr := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }})
 	err := tr(root)
 	if err == nil {
 		t.Fatal("expected error for missing required variable")
@@ -104,7 +104,7 @@ func TestEnvSubst_RequiredVariableMissing(t *testing.T) {
 
 func TestEnvSubst_RequiredVariableEmpty(t *testing.T) {
 	root := map[string]any{"x": "${X:?}"}
-	tr := EnvSubstWith(func(string) string { return "" })
+	tr := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }})
 	err := tr(root)
 	if err == nil {
 		t.Fatal("expected error for required-but-empty variable")
@@ -116,12 +116,12 @@ func TestEnvSubst_RequiredVariableEmpty(t *testing.T) {
 
 func TestEnvSubst_RequiredVariablePresent(t *testing.T) {
 	root := map[string]any{"x": "${X:?missing}"}
-	tr := EnvSubstWith(func(name string) string {
+	tr := Interpolate(InterpolateOptions{Lookup: func(name string) (string, bool) {
 		if name == "X" {
-			return "set"
+			return "set", true
 		}
-		return ""
-	})
+		return "", false
+	}})
 	if err := tr(root); err != nil {
 		t.Fatalf("expected no error when variable is set: %v", err)
 	}
@@ -135,7 +135,7 @@ func TestEnvSubst_RequiredFirstErrorWins(t *testing.T) {
 		"a": "${A:?first}",
 		"b": "${B:?second}",
 	}
-	err := EnvSubstWith(func(string) string { return "" })(root)
+	err := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }})(root)
 	if err == nil {
 		t.Fatal("expected error")
 	}

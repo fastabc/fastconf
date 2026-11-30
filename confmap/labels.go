@@ -14,13 +14,8 @@ type LabelOptions struct {
 	// StripPrefix removes Prefix from each key before expansion. Has no
 	// effect when Prefix is empty.
 	StripPrefix bool
-	// Separator splits a flat key into nested segments. Default ".". Use
-	// Separators (plural) when more than one delimiter is in play (e.g.
-	// K8s recommended labels with both "/" and "."). When both fields are
-	// set, Separators wins.
-	Separator string
-	// Separators splits keys left-to-right by each delimiter, overriding Separator.
-	// Empty falls back to Separator, then dot; {"/", "."} expands Kubernetes-style keys.
+	// Separators splits keys left-to-right by each delimiter. Empty falls back
+	// to dot ("."); {"/", "."} expands Kubernetes-style keys.
 	Separators []string
 	// Coerce, when true, converts "true" / "false" / int-like / float-like
 	// values into their typed forms (matching provider env coercion).
@@ -64,8 +59,7 @@ func ExpandLabels(input any, opts LabelOptions) map[string]any {
 	return out
 }
 
-// resolveSeparators returns the effective separator list, honoring Separators when non-empty, then
-// Separator (singular), then the fallback ".".
+// resolveSeparators returns the effective separator list, defaulting to ".".
 func resolveSeparators(opts LabelOptions) []string {
 	if len(opts.Separators) > 0 {
 		seps := make([]string, 0, len(opts.Separators))
@@ -77,9 +71,6 @@ func resolveSeparators(opts LabelOptions) []string {
 		if len(seps) > 0 {
 			return seps
 		}
-	}
-	if opts.Separator != "" {
-		return []string{opts.Separator}
 	}
 	return []string{"."}
 }

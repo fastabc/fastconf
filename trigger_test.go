@@ -117,7 +117,7 @@ func TestReloadTriggerSynchronousPaths(t *testing.T) {
 		t.Fatalf("plan trigger = %q; want %q", got, TriggerPlan)
 	}
 
-	if err := m.History().Rollback(target); err != nil {
+	if err := m.History().Rollback(context.Background(), target); err != nil {
 		t.Fatal(err)
 	}
 	awaitTrigger(t, causes, TriggerRollback, reasonIs("rollback"))

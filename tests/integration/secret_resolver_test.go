@@ -117,7 +117,7 @@ func TestResolvedSecrets_DiffMasksRotationAndRollback(t *testing.T) {
 	if len(diff) != 1 || diff[0].Before != "***REDACTED***" || diff[0].After != "***REDACTED***" {
 		t.Fatalf("%+v", diff)
 	}
-	if err := m.History().Rollback(before); err != nil {
+	if err := m.History().Rollback(context.Background(), before); err != nil {
 		t.Fatal(err)
 	}
 	if m.Get().DSN != "v1" || m.Snapshot().Map()["dsn"] != "***REDACTED***" {

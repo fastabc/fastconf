@@ -45,48 +45,8 @@ func (f ResolverFunc) Resolve(ctx context.Context, ref Ref) (string, error) {
 	return f.ResolveFn(ctx, ref)
 }
 
-// maxTreeDepth caps the depth WalkLeaves descends to defeat YAML anchor cycles.
+// maxTreeDepth caps the depth WalkLeafSegments descends to defeat YAML anchor cycles.
 const maxTreeDepth = 256
-
-// WalkLeaves traverses node depth-first and invokes fn on every string
-// leaf. fn returns the (possibly rewritten) value plus a bool indicating
-// whether the rewrite should be applied in place.
-func WalkLeaves(node any, prefix string, fn func(path, v string) (string, bool)) {
-	walkLeavesDepth(node, prefix, fn, 0)
-}
-
-func walkLeavesDepth(node any, prefix string, fn func(path, v string) (string, bool), depth int) {
-	if depth > maxTreeDepth {
-		return
-	}
-	switch n := node.(type) {
-	case map[string]any:
-		for k, v := range n {
-			full := k
-			if prefix != "" {
-				full = prefix + "." + k
-			}
-			if s, ok := v.(string); ok {
-				if newV, replaced := fn(full, s); replaced {
-					n[k] = newV
-				}
-				continue
-			}
-			walkLeavesDepth(v, full, fn, depth+1)
-		}
-	case []any:
-		for i, v := range n {
-			full := joinPath(prefix, strconv.Itoa(i))
-			if s, ok := v.(string); ok {
-				if newV, replaced := fn(full, s); replaced {
-					n[i] = newV
-				}
-				continue
-			}
-			walkLeavesDepth(v, full, fn, depth+1)
-		}
-	}
-}
 
 // WalkLeafSegments rewrites string leaves while preserving literal map keys.
 // fn must copy segs if it retains the path after returning.

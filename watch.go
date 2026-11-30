@@ -184,15 +184,6 @@ func (m *Manager[T]) Resume() {
 // Paused reports whether event-driven reloads are paused.
 func (m *Manager[T]) Paused() bool { return m != nil && m.eventsPaused.Load() }
 
-// jitter returns d + uniform[0, d/2) so that many replicas restarting
-// at the same moment do not all reconnect on the same tick.
-func jitter(d time.Duration) time.Duration {
-	if d <= 0 {
-		return d
-	}
-	return d + time.Duration(rand.Int64N(int64(d/2)+1))
-}
-
 // Retry timing shared by provider watches and notifier restarts. These are
 // variables only so tests can shorten them; production code never changes them.
 var (
@@ -211,16 +202,6 @@ var errResumeGap = errors.New("fastconf: provider resumed with a gap; changes ma
 // before the manager canceled it. contracts.Watcher reserves closing for
 // cancellation, so the manager resubscribes with backoff.
 var errWatchClosed = errors.New("fastconf: provider watch channel closed before cancellation")
-
-// watchRetryDelay returns the wait before resubscribing after a stream that
-// stayed open for lived. Only streams open for providerWatchHealthy reset the
-// backoff, so a Watch that keeps returning short-lived channels cannot spin.
-func watchRetryDelay(b *providerutil.Backoff, lived time.Duration) time.Duration {
-	if lived >= providerWatchHealthy {
-		b.Reset()
-	}
-	return b.Next()
-}
 
 // revisionTable tracks the last revision observed per provider; it is passed
 // back to Watcher.Watch so a provider can pick up where it left off after
@@ -284,34 +265,26 @@ func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provide
 		}
 		ch, err := m.callProviderWatch(ctx, p.Name(), watcher, m.providerRevisions.get(p.Name()))
 		if err != nil {
-			delay := backoff.Next()
-			m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch error", slog.String("provider", p.Name()), slog.Any("err", err), slog.Duration("retry_in", delay))
+			m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch error", slog.String("provider", p.Name()), slog.Any("err", err))
 			m.emit(ProviderError{Provider: p.Name(), Err: err})
-			if !sleepCtx(ctx, jitter(delay)) {
+			if !backoff.Wait(ctx, 0, 0) {
 				return
 			}
-
 			continue
 		}
 		if ch == nil {
 			// Provider explicitly opts out of watching — exit goroutine.
 			return
 		}
-		// A successful subscribe does not reset the backoff by itself: a
-		// Watch that returns a channel and closes it at once would otherwise
-		// resubscribe several times per second forever.
 		started := time.Now()
 		m.consumeProviderEvents(ctx, p, ch)
-		// consumeProviderEvents returns when ch closes or ctx is canceled;
-		// loop to resubscribe with backoff if appropriate.
 		if ctx.Err() != nil {
 			return
 		}
 		lived := time.Since(started)
-		delay := watchRetryDelay(&backoff, lived)
-		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch closed", slog.String("provider", p.Name()), slog.Duration("lived", lived), slog.Duration("retry_in", delay))
+		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch closed", slog.String("provider", p.Name()), slog.Duration("lived", lived))
 		m.emit(ProviderError{Provider: p.Name(), Err: errWatchClosed})
-		if !sleepCtx(ctx, jitter(delay)) {
+		if !backoff.Wait(ctx, lived, providerWatchHealthy) {
 			return
 		}
 	}
@@ -442,7 +415,7 @@ func (m *Manager[T]) runNotifier(ctx context.Context, n contracts.Notifier, name
 		}
 		m.emit(ProviderError{Provider: name, Err: err})
 		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf notifier stopped", slog.String("provider", name), slog.Any("err", err))
-		if !sleepCtx(ctx, jitter(watchRetryDelay(&backoff, time.Since(started)))) {
+		if !backoff.Wait(ctx, time.Since(started), providerWatchHealthy) {
 			return
 		}
 	}

@@ -493,7 +493,7 @@ func TestInterfaceResolvedSecretsStayRedacted(t *testing.T) {
 					t.Fatalf("unsafe diff: %+v", diff)
 				}
 			}
-			if err := m.History().Rollback(before); err != nil {
+			if err := m.History().Rollback(context.Background(), before); err != nil {
 				t.Fatal(err)
 			}
 			check(m.Snapshot())

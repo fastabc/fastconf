@@ -34,7 +34,6 @@ type Flags struct {
 	Profile    string
 	BaseOnly   bool
 	Strict     bool
-	Watch      bool
 	Providers  ProviderFlags
 }
 
@@ -77,7 +76,6 @@ func RegisterProfileFlag(fs *flag.FlagSet, f *Flags) {
 func RegisterSourceFlags(fs *flag.FlagSet, f *Flags) {
 	fs.StringVar(&f.Dir, "dir", fastconf.DefaultDir, "configuration root directory")
 	fs.BoolVar(&f.Strict, "strict", false, "strict overlay/merge: unknown file extensions and merge type conflicts fail (does not reject misspelled config keys)")
-	fs.BoolVar(&f.Watch, "watch", false, "enable fsnotify file-system watcher")
 	fs.BoolVar(&f.Unredacted, "unredacted", false, "show plaintext secrets in fastconfctl output")
 	fs.Var(&f.Providers, "provider", "name=value provider spec (repeatable; value may be JSON)")
 }
@@ -109,9 +107,6 @@ func (f Flags) Options(extra ...fastconf.Option) ([]fastconf.Option, error) {
 	}
 	if f.Strict {
 		opts = append(opts, fastconf.WithStrictMerge())
-	}
-	if f.Watch {
-		opts = append(opts, fastconf.WithWatch(fastconf.Watch{}))
 	}
 	if f.BaseOnly {
 		opts = append(opts, fastconf.WithBaseOnly())

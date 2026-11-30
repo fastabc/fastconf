@@ -161,7 +161,7 @@ func ExampleHistory_Rollback() {
 	}
 	liveAfterReload := mgr.Get().Server.Addr
 	history := mgr.History().List()
-	if err := mgr.History().Rollback(history[0]); err != nil {
+	if err := mgr.History().Rollback(context.Background(), history[0]); err != nil {
 		fmt.Println(err)
 		return
 	}
@@ -170,9 +170,9 @@ func ExampleHistory_Rollback() {
 	// :9090 :8080
 }
 
-// ExampleHistory_RollbackContext bounds the wait for the writer, which can be
+// ExampleHistory_Rollback_timeout bounds the wait for the writer, which can be
 // busy with an earlier reload during an incident.
-func ExampleHistory_RollbackContext() {
+func ExampleHistory_Rollback_timeout() {
 	files := fstest.MapFS{
 		"conf.d/base/00-app.yaml": &fstest.MapFile{Data: []byte("server: {addr: ':8080'}\n")},
 	}
@@ -195,7 +195,7 @@ func ExampleHistory_RollbackContext() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	history := mgr.History().List()
-	if err := mgr.History().RollbackContext(ctx, history[0]); err != nil {
+	if err := mgr.History().Rollback(ctx, history[0]); err != nil {
 		fmt.Println(err) // context.DeadlineExceeded if the writer stayed busy.
 		return
 	}

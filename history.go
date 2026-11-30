@@ -41,24 +41,15 @@ func (h *History[T]) List() []*State[T] {
 	return h.m.history.Snapshot()
 }
 
-// Rollback is RollbackContext with context.Background(): it waits for the
-// writer however long earlier queued work takes.
-func (h *History[T]) Rollback(target *State[T]) error {
-	return h.RollbackContext(context.Background(), target)
-}
-
-// RollbackContext republishes target as a new generation. target must be one of
+// Rollback republishes target as a new generation. target must be one of
 // the snapshots List returns and still be retained when the writer executes the
 // request. Concurrent commits can evict it; in that case ErrUnknownGeneration
 // is returned without publication. Rollback restores memory, not source files.
 //
 // ctx bounds the wait for the writer, which may be busy with an earlier reload
 // such as a slow provider Load. If ctx ends before the writer starts the
-// rollback, it is not applied and ctx's error is returned. Publication itself
-// is not interruptible: once it begins it completes, as for Reload, so a
-// context error that races the end of publication does not prove the rollback
-// was skipped; compare Snapshot().Generation when that matters.
-func (h *History[T]) RollbackContext(ctx context.Context, target *State[T]) error {
+// rollback, it is not applied and ctx's error is returned.
+func (h *History[T]) Rollback(ctx context.Context, target *State[T]) error {
 	if h == nil || h.m == nil {
 		return ErrHistoryDisabled
 	}

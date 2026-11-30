@@ -41,7 +41,7 @@ func TestExpandLabels_MapStringString(t *testing.T) {
 		"k8s.io/component":    "frontend",
 		"app.kubernetes/name": "web",
 	}
-	out := confmap.ExpandLabels(in, confmap.LabelOptions{Separator: "/"})
+	out := confmap.ExpandLabels(in, confmap.LabelOptions{Separators: []string{"/"}})
 	if v, _ := confmap.Get(out, "k8s.io", "component"); v != "frontend" {
 		t.Fatalf("component got %v", v)
 	}
@@ -143,7 +143,6 @@ func TestExpandLabels_MultiSeparator_K8s(t *testing.T) {
 func TestExpandLabels_SeparatorsBeatsSeparator(t *testing.T) {
 	in := []string{"a/b.c=v"}
 	out := confmap.ExpandLabels(in, confmap.LabelOptions{
-		Separator:  "X", // ignored
 		Separators: []string{"/", "."},
 	})
 	if v, _ := confmap.Get(out, "a", "b", "c"); v != "v" {
@@ -175,7 +174,7 @@ func TestExpandLabels_MultiSeparator_PrefixStrip(t *testing.T) {
 // Single-separator fallback path still works.
 func TestExpandLabels_SeparatorFallback(t *testing.T) {
 	in := []string{"a.b.c=v"}
-	out := confmap.ExpandLabels(in, confmap.LabelOptions{Separator: "."})
+	out := confmap.ExpandLabels(in, confmap.LabelOptions{Separators: []string{"."}})
 	if v, _ := confmap.Get(out, "a", "b", "c"); v != "v" {
 		t.Fatalf("got %v", v)
 	}

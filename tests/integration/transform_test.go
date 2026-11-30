@@ -40,7 +40,7 @@ db:
 		fastconf.WithFS(mfs),
 		fastconf.WithDir("conf.d"),
 		fastconf.WithTransform(
-			transform.EnvSubstWith(func(string) string { return "" }),
+			transform.Interpolate(transform.InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }}),
 			transform.Aliases(map[string]string{"db.dsn": "database.dsn"}),
 			transform.DeletePaths("server.addr"),
 		),

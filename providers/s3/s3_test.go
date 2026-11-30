@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	nethttp "net/http"
-	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -68,18 +67,17 @@ func (f *fakeAPI) GetObject(_ context.Context, in *awss3.GetObjectInput, _ ...fu
 
 func TestNew_RequiredFields(t *testing.T) {
 	cases := []struct {
-		name string
-		cfg  s3prov.Config
+		name   string
+		cfg    s3prov.Config
+		client s3prov.API
 	}{
-		{"missing region", s3prov.Config{Bucket: "b", Key: "k.yaml", AccessKey: "a", SecretKey: "s"}},
-		{"missing bucket", s3prov.Config{Region: "us-east-1", Key: "k.yaml", AccessKey: "a", SecretKey: "s"}},
-		{"missing key", s3prov.Config{Region: "us-east-1", Bucket: "b", AccessKey: "a", SecretKey: "s"}},
-		{"missing access key", s3prov.Config{Region: "us-east-1", Bucket: "b", Key: "k.yaml", SecretKey: "s"}},
-		{"missing secret key", s3prov.Config{Region: "us-east-1", Bucket: "b", Key: "k.yaml", AccessKey: "a"}},
+		{"missing client", s3prov.Config{Bucket: "b", Key: "k.yaml"}, nil},
+		{"missing bucket", s3prov.Config{Key: "k.yaml"}, &fakeAPI{}},
+		{"missing key", s3prov.Config{Bucket: "b"}, &fakeAPI{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := s3prov.New(tc.cfg); err == nil {
+			if _, err := s3prov.New(tc.cfg, tc.client); err == nil {
 				t.Errorf("expected error for %s", tc.name)
 			}
 		})
@@ -101,12 +99,9 @@ func TestNew_CodecInferenceFromExt(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.key, func(t *testing.T) {
 			_, err := s3prov.New(s3prov.Config{
-				Region:    "us-east-1",
-				Bucket:    "b",
-				Key:       tc.key,
-				AccessKey: "AKIA",
-				SecretKey: "secret",
-			})
+				Bucket: "b",
+				Key:    tc.key,
+			}, &fakeAPI{})
 			if tc.want && err != nil {
 				t.Errorf("expected success, got %v", err)
 			}
@@ -119,13 +114,10 @@ func TestNew_CodecInferenceFromExt(t *testing.T) {
 
 func TestNew_ExplicitCodecOverridesExt(t *testing.T) {
 	_, err := s3prov.New(s3prov.Config{
-		Region:    "us-east-1",
-		Bucket:    "b",
-		Key:       "configs/latest",
-		AccessKey: "AKIA",
-		SecretKey: "secret",
-		Codec:     "yaml",
-	})
+		Bucket: "b",
+		Key:    "configs/latest",
+		Codec:  "yaml",
+	}, &fakeAPI{})
 	if err != nil {
 		t.Fatalf("expected success, got %v", err)
 	}
@@ -137,7 +129,7 @@ func TestProvider_LoadDecodesYAML(t *testing.T) {
 			"my-bucket/prod/app.yaml": {Body: []byte("server:\n  addr: :8080\n")},
 		},
 	}
-	p, err := s3prov.NewWithClient(s3prov.Config{Bucket: "my-bucket", Key: "prod/app.yaml"}, api)
+	p, err := s3prov.New(s3prov.Config{Bucket: "my-bucket", Key: "prod/app.yaml"}, api)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -159,7 +151,7 @@ func TestProvider_LoadDecodesYAML(t *testing.T) {
 
 func TestProvider_LoadDecodesJSON(t *testing.T) {
 	api := &fakeAPI{objects: map[string]fakeObject{"b/k.json": {Body: []byte(`{"k":"v"}`)}}}
-	p, err := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.json"}, api)
+	p, err := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.json"}, api)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -174,7 +166,7 @@ func TestProvider_LoadDecodesJSON(t *testing.T) {
 
 func TestProvider_LoadPropagatesGetError(t *testing.T) {
 	api := &fakeAPI{err: errors.New("AccessDenied")}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
 	_, err := p.Load(context.Background())
 	if !errors.Is(err, api.err) {
 		t.Fatalf("expected AccessDenied error, got %v", err)
@@ -184,7 +176,7 @@ func TestProvider_LoadPropagatesGetError(t *testing.T) {
 func TestProvider_LoadRejectsOversizedBody(t *testing.T) {
 	big := make([]byte, 10*1024*1024+1)
 	api := &fakeAPI{objects: map[string]fakeObject{"b/k.yaml": {Body: big}}}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
 	_, err := p.Load(context.Background())
 	if !errors.Is(err, contracts.ErrTooLarge) {
 		t.Fatalf("expected errors.Is(err, contracts.ErrTooLarge), got %v", err)
@@ -192,7 +184,7 @@ func TestProvider_LoadRejectsOversizedBody(t *testing.T) {
 }
 
 func TestProvider_MaxBodyBytes(t *testing.T) {
-	const defaultLimit = 10 << 20
+	const defaultLimit = 4 << 20
 	for _, tc := range []struct {
 		name     string
 		limit    int64
@@ -210,7 +202,7 @@ func TestProvider_MaxBodyBytes(t *testing.T) {
 			// Trailing JSON whitespace reaches the limit without a huge decoded value.
 			body := []byte(`{"k":"v"}` + strings.Repeat(" ", tc.size-9))
 			api := &fakeAPI{objects: map[string]fakeObject{"b/k.json": {Body: body, ETag: "v1"}}}
-			p, err := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.json"}, api,
+			p, err := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.json"}, api,
 				s3prov.WithMaxBodyBytes(1), s3prov.WithMaxBodyBytes(tc.limit))
 			if err != nil {
 				t.Fatal(err)
@@ -236,7 +228,7 @@ func TestProvider_MaxBodyBytes(t *testing.T) {
 
 func TestProvider_LoadDecodeError(t *testing.T) {
 	api := &fakeAPI{objects: map[string]fakeObject{"b/k.json": {Body: []byte("not-json")}}}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.json"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.json"}, api)
 	if _, err := p.Load(context.Background()); err == nil || !strings.Contains(err.Error(), "decode") {
 		t.Fatalf("expected decode error, got %v", err)
 	}
@@ -253,7 +245,7 @@ func TestProvider_ETagShortCircuit(t *testing.T) {
 			"b/cfg.yaml": {Body: []byte("k: v1"), ETag: `"abc"`},
 		},
 	}
-	p, err := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
+	p, err := s3prov.New(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +286,7 @@ func TestProvider_ETagRefresh(t *testing.T) {
 			"b/cfg.yaml": {Body: []byte("k: v1"), ETag: `"v1"`},
 		},
 	}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
 	if _, err := p.Load(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -316,7 +308,7 @@ func TestProvider_LoadReturnsFreshMap(t *testing.T) {
 			"b/cfg.yaml": {Body: []byte("k: v\nnested: {key: value}"), ETag: `"e"`},
 		},
 	}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "cfg.yaml"}, api)
 	m1, _ := p.Load(context.Background())
 	m1.Map["k"] = "MUTATED"
 	m1.Map["nested"].(map[string]any)["key"] = "MUTATED"
@@ -335,7 +327,7 @@ func TestProvider_VersionIDPassedThrough(t *testing.T) {
 			"b/cfg.yaml": {Body: []byte("k: v"), Version: "v42"},
 		},
 	}
-	p, err := s3prov.NewWithClient(s3prov.Config{
+	p, err := s3prov.New(s3prov.Config{
 		Bucket:    "b",
 		Key:       "cfg.yaml",
 		VersionID: "v42",
@@ -353,7 +345,7 @@ func TestProvider_VersionIDPassedThrough(t *testing.T) {
 
 func TestProvider_NameAndPriority(t *testing.T) {
 	api := &fakeAPI{}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "my-bucket", Key: "prod/app.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "my-bucket", Key: "prod/app.yaml"}, api)
 	if p.Name() != "s3://my-bucket/prod/app.yaml" {
 		t.Errorf("Name: %s", p.Name())
 	}
@@ -361,7 +353,7 @@ func TestProvider_NameAndPriority(t *testing.T) {
 		t.Errorf("Priority: %d", p.Describe().Priority)
 	}
 
-	p2, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.yaml", Priority: 99}, api)
+	p2, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.yaml", Priority: 99}, api)
 	if p2.Describe().Priority != 99 {
 		t.Errorf("custom priority: %d", p2.Describe().Priority)
 	}
@@ -369,120 +361,9 @@ func TestProvider_NameAndPriority(t *testing.T) {
 
 func TestProvider_LoadOnly(t *testing.T) {
 	api := &fakeAPI{}
-	p, _ := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
+	p, _ := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.yaml"}, api)
 	if _, ok := any(p).(contracts.Watcher); ok {
 		t.Fatal("load-only provider unexpectedly implements Watcher")
-	}
-}
-
-func TestNew_BuildsRealClient(t *testing.T) {
-	srv := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
-		_, _ = io.WriteString(w, "k: value")
-	}))
-	defer srv.Close()
-	p, err := s3prov.New(s3prov.Config{
-		Region:    "us-east-1",
-		Bucket:    "b",
-		Key:       "k.yaml",
-		AccessKey: "AKIA",
-		SecretKey: "secret",
-		Endpoint:  srv.URL,
-		PathStyle: true,
-	}, s3prov.WithMaxBodyBytes(4))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p.Name() != "s3://b/k.yaml" {
-		t.Errorf("Name: %s", p.Name())
-	}
-	if _, err := p.Load(context.Background()); !errors.Is(err, contracts.ErrTooLarge) {
-		t.Fatalf("New did not apply body limit: %v", err)
-	}
-}
-
-func TestFromURL_Happy(t *testing.T) {
-	cfg, err := s3prov.FromURL(
-		"s3://my-configs/prod/app.yaml?region=us-east-1",
-		s3prov.Credentials{AccessKey: "AKIA", SecretKey: "secret"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Bucket != "my-configs" || cfg.Key != "prod/app.yaml" {
-		t.Errorf("bucket/key: %+v", cfg)
-	}
-	if cfg.Region != "us-east-1" {
-		t.Errorf("region: %q", cfg.Region)
-	}
-	if cfg.AccessKey != "AKIA" || cfg.SecretKey != "secret" {
-		t.Errorf("creds: %+v", cfg)
-	}
-}
-
-func TestFromURL_AllQueryParams(t *testing.T) {
-	cfg, err := s3prov.FromURL(
-		"s3://b/path/to/cfg.json?region=eu-west-1&codec=yaml&endpoint=http://minio:9000&path_style=true&version_id=v42&priority=33",
-		s3prov.Credentials{AccessKey: "k", SecretKey: "s", Token: "t"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Codec != "yaml" {
-		t.Errorf("codec: %q", cfg.Codec)
-	}
-	if cfg.Endpoint != "http://minio:9000" {
-		t.Errorf("endpoint: %q", cfg.Endpoint)
-	}
-	if !cfg.PathStyle {
-		t.Errorf("path_style not parsed")
-	}
-	if cfg.VersionID != "v42" {
-		t.Errorf("version_id: %q", cfg.VersionID)
-	}
-	if cfg.Priority != 33 {
-		t.Errorf("priority: %d", cfg.Priority)
-	}
-	if cfg.Token != "t" {
-		t.Errorf("token not threaded: %q", cfg.Token)
-	}
-}
-
-func TestFromURL_Errors(t *testing.T) {
-	cases := []struct {
-		name string
-		url  string
-	}{
-		{"wrong scheme", "https://bucket/key"},
-		{"no host", "s3:///key"},
-		{"no key", "s3://bucket"},
-		{"bad path_style", "s3://b/k.yaml?path_style=maybe"},
-		{"bad priority", "s3://b/k.yaml?priority=high"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			if _, err := s3prov.FromURL(tc.url, s3prov.Credentials{}); err == nil {
-				t.Errorf("expected error for %s", tc.url)
-			}
-		})
-	}
-}
-
-func TestFromURL_RoundTripWithNew(t *testing.T) {
-	// FromURL → New end-to-end happy path: ensures the parsed Config is
-	// directly usable by New() (which fans out to the real AWS client).
-	cfg, err := s3prov.FromURL(
-		"s3://b/k.yaml?region=us-east-1",
-		s3prov.Credentials{AccessKey: "AKIA", SecretKey: "secret"},
-	)
-	if err != nil {
-		t.Fatal(err)
-	}
-	p, err := s3prov.New(cfg)
-	if err != nil {
-		t.Fatalf("New from URL-derived cfg: %v", err)
-	}
-	if p.Name() != "s3://b/k.yaml" {
-		t.Errorf("Name: %s", p.Name())
 	}
 }
 
@@ -496,7 +377,7 @@ func TestLoadErrorsHideDocumentAndTransportDetails(t *testing.T) {
 		{"transport", &fakeAPI{err: transport}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p, err := s3prov.NewWithClient(s3prov.Config{Bucket: "b", Key: "app.yaml"}, tc.client)
+			p, err := s3prov.New(s3prov.Config{Bucket: "b", Key: "app.yaml"}, tc.client)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore/runtime"
 	sdk "github.com/Azure/azure-sdk-for-go/sdk/data/azappconfig"
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 )
 
@@ -163,8 +164,8 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 				return contracts.Snapshot{}, errors.New("fastconf/azappconfig: invalid JSON value")
 			}
 		}
-		if err := insert(data, strings.Split(strings.TrimPrefix(key, p.cfg.Prefix), ":"), leaf); err != nil {
-			return contracts.Snapshot{}, err
+		if err := confmap.SetStrict(data, strings.Split(strings.TrimPrefix(key, p.cfg.Prefix), ":"), leaf); err != nil {
+			return contracts.Snapshot{}, fmt.Errorf("fastconf/azappconfig: %w", err)
 		}
 		etag := ""
 		if setting.ETag != nil {
@@ -186,31 +187,6 @@ func value(s *string) string {
 	return *s
 }
 
-func insert(root map[string]any, keys []string, value any) error {
-	for i, key := range keys {
-		if key == "" {
-			return errors.New("fastconf/azappconfig: empty key segment")
-		}
-		if i == len(keys)-1 {
-			if _, exists := root[key]; exists {
-				return errors.New("fastconf/azappconfig: conflicting key")
-			}
-			root[key] = value
-			return nil
-		}
-		next, exists := root[key]
-		if !exists {
-			next = map[string]any{}
-			root[key] = next
-		}
-		branch, ok := next.(map[string]any)
-		if !ok {
-			return errors.New("fastconf/azappconfig: conflicting leaf and branch")
-		}
-		root = branch
-	}
-	return nil
-}
 
 var _ contracts.Provider = (*Provider)(nil)
 var _ contracts.Describer = (*Provider)(nil)

@@ -39,7 +39,7 @@ func TestQueuedCanceledRequestsSkipErrors(t *testing.T) {
 					_, err := m.Plan(ctx)
 					result <- err
 				case "rollback":
-					result <- m.History().RollbackContext(ctx, target)
+					result <- m.History().Rollback(ctx, target)
 				}
 			}()
 			select {

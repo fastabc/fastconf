@@ -183,7 +183,7 @@ func TestInputFingerprint_RollbackInvalidates(t *testing.T) {
 	if err := m.Reload(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.History().Rollback(m.History().List()[0]); err != nil {
+	if err := m.History().Rollback(context.Background(), m.History().List()[0]); err != nil {
 		t.Fatal(err)
 	}
 	if m.Get().Name != "a" {

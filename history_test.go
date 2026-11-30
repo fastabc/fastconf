@@ -27,10 +27,10 @@ func TestHistory_RejectsUnknownSnapshot(t *testing.T) {
 
 	// Rollback to a fake snapshot with a generation that doesn't exist.
 	fake := &State[snapshotConfig]{generation: 999}
-	if err := mgr.History().Rollback(fake); !errors.Is(err, ErrUnknownGeneration) {
+	if err := mgr.History().Rollback(context.Background(), fake); !errors.Is(err, ErrUnknownGeneration) {
 		t.Fatalf("rollback unknown gen err=%v", err)
 	}
-	if err := mgr.History().Rollback(nil); !errors.Is(err, ErrUnknownGeneration) {
+	if err := mgr.History().Rollback(context.Background(), nil); !errors.Is(err, ErrUnknownGeneration) {
 		t.Fatalf("rollback nil err=%v want ErrUnknownGeneration", err)
 	}
 }
@@ -75,7 +75,7 @@ func TestHistory_RollbackPublishesFanoutAndCanRollForward(t *testing.T) {
 	}
 
 	rollbackStarted := time.Now()
-	if err := mgr.History().Rollback(beta); err != nil {
+	if err := mgr.History().Rollback(context.Background(), beta); err != nil {
 		t.Fatalf("rollback beta: %v", err)
 	}
 	rolled := mgr.Snapshot()
@@ -105,7 +105,7 @@ func TestHistory_RollbackPublishesFanoutAndCanRollForward(t *testing.T) {
 	if gamma == nil {
 		t.Fatalf("history missing rolled-back gamma snapshot: %+v", mgr.History().List())
 	}
-	if err := mgr.History().Rollback(gamma); err != nil {
+	if err := mgr.History().Rollback(context.Background(), gamma); err != nil {
 		t.Fatalf("roll-forward gamma: %v", err)
 	}
 	if got := mgr.Snapshot().Value().Name; got != "gamma" {
@@ -128,11 +128,8 @@ func TestHistory_Disabled(t *testing.T) {
 		t.Fatalf("History().List() = %v; want nil when history disabled", hist)
 	}
 	fake := &State[snapshotConfig]{generation: 1}
-	if err := mgr.History().Rollback(fake); !errors.Is(err, ErrHistoryDisabled) {
+	if err := mgr.History().Rollback(context.Background(), fake); !errors.Is(err, ErrHistoryDisabled) {
 		t.Fatalf("Rollback() err=%v want ErrHistoryDisabled", err)
-	}
-	if err := mgr.History().RollbackContext(context.Background(), fake); !errors.Is(err, ErrHistoryDisabled) {
-		t.Fatalf("RollbackContext() err=%v want ErrHistoryDisabled", err)
 	}
 }
 
@@ -167,7 +164,7 @@ func TestRollbackRechecksRetentionOnWriter(t *testing.T) {
 	reloaded := make(chan error, 1)
 	m.reloadCh <- reloadRequest{reason: "manual", doneCh: reloaded}
 	rolledBack := make(chan error, 1)
-	go func() { rolledBack <- m.History().Rollback(target) }()
+	go func() { rolledBack <- m.History().Rollback(context.Background(), target) }()
 	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 	for len(m.reloadCh) != 2 {
@@ -251,7 +248,7 @@ func TestRollbackContextCanceledBeforeCall(t *testing.T) {
 	before := m.Snapshot()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := m.History().RollbackContext(ctx, target); !errors.Is(err, context.Canceled) {
+	if err := m.History().Rollback(ctx, target); !errors.Is(err, context.Canceled) {
 		t.Fatalf("RollbackContext with canceled ctx = %v; want context.Canceled", err)
 	}
 	drainWriter(t, m)
@@ -265,7 +262,7 @@ func TestRollbackContextSucceedsWithinDeadline(t *testing.T) {
 	before := m.Snapshot()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := m.History().RollbackContext(ctx, target); err != nil {
+	if err := m.History().Rollback(ctx, target); err != nil {
 		t.Fatalf("RollbackContext: %v", err)
 	}
 	got := m.Snapshot()

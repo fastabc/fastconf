@@ -11,31 +11,8 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
 	"github.com/fastabc/fastconf/internal/testutil"
 )
-
-func TestWatchRetryDelay(t *testing.T) {
-	b := providerutil.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
-	short := time.Millisecond
-	for i, want := range []time.Duration{250 * time.Millisecond, 500 * time.Millisecond, time.Second, 2 * time.Second} {
-		if got := watchRetryDelay(&b, short); got != want {
-			t.Fatalf("short-lived stream #%d: delay %v; want %v", i, got, want)
-		}
-	}
-	for range 10 {
-		watchRetryDelay(&b, short)
-	}
-	if got := watchRetryDelay(&b, short); got != providerWatchMaxDelay {
-		t.Fatalf("repeated short-lived streams: delay %v; want cap %v", got, providerWatchMaxDelay)
-	}
-	if got := watchRetryDelay(&b, providerWatchHealthy); got != providerWatchMinDelay {
-		t.Fatalf("healthy stream end: delay %v; want reset to %v", got, providerWatchMinDelay)
-	}
-	if got := watchRetryDelay(&b, short); got != 2*providerWatchMinDelay {
-		t.Fatalf("short-lived stream after reset: delay %v; want %v", got, 2*providerWatchMinDelay)
-	}
-}
 
 // closingWatcher returns an already-closed channel from every Watch call.
 type closingWatcher struct {

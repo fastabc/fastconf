@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 )
 
@@ -140,38 +141,12 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	data := map[string]any{}
 	for _, name := range names {
 		item := values[name]
-		if err := insert(data, strings.Split(name, "/"), item.value); err != nil {
+		if err := confmap.SetStrict(data, strings.Split(name, "/"), item.value); err != nil {
 			return contracts.Snapshot{}, fmt.Errorf("%s: parameter %q: %w", p.Name(), name, err)
 		}
 		_, _ = fmt.Fprintf(hash, "%q:%q:%d;", name, item.value, item.version)
 	}
 	return contracts.Snapshot{Map: data, Revision: fmt.Sprintf("%x", hash.Sum(nil)), Owned: true}, nil
-}
-
-func insert(root map[string]any, keys []string, value string) error {
-	for i, key := range keys {
-		if key == "" || key == "." || key == ".." {
-			return errors.New("invalid key segment")
-		}
-		if i == len(keys)-1 {
-			if _, exists := root[key]; exists {
-				return errors.New("conflicting key")
-			}
-			root[key] = value
-			return nil
-		}
-		next, exists := root[key]
-		if !exists {
-			next = map[string]any{}
-			root[key] = next
-		}
-		branch, ok := next.(map[string]any)
-		if !ok {
-			return errors.New("conflicting leaf and branch")
-		}
-		root = branch
-	}
-	return nil
 }
 
 var _ contracts.Provider = (*Provider)(nil)

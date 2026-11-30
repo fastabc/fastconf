@@ -2,6 +2,7 @@ package transform
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -18,7 +19,13 @@ type InterpolateOptions struct {
 	Refs   bool
 }
 
+var errRequired = errors.New("transform: required variable unset or empty")
+
 var interpolatePattern = regexp.MustCompile(`\$\$\{|\$\{([A-Za-z_][A-Za-z0-9_.]*)(?::([-?]?)([^}]*))?\}`)
+
+// Env expands process environment variables (${VAR}, ${VAR:-default},
+// ${VAR:?msg}, $${ escape) without enabling cross-field references.
+func Env() Func { return Interpolate(InterpolateOptions{}) }
 
 // Interpolate expands environment variables and, optionally, dotted scalar
 // references. Lookup results are literal and never expanded a second time.

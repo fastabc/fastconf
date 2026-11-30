@@ -40,9 +40,9 @@ func main() {
 	})
 
 	// Keep client construction separate from selecting and decoding the object.
-	provider, err := s3.NewWithClient(s3.Config{
+	provider, err := s3.New(s3.Config{
 		Bucket: "example", Key: "config.yaml",
-	}, client, s3.WithMaxBodyBytes(4<<20)) // Use a 4 MiB limit instead of the 10 MiB default.
+	}, client)
 	if err != nil {
 		panic(err)
 	}
