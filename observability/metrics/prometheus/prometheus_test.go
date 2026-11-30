@@ -14,7 +14,6 @@ func TestSink_RecordsAllSeries(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := New(reg)
 
-	s.ReloadStarted()
 	s.ReloadFinished(true, 5*time.Millisecond)
 	s.ReloadFinished(false, 1*time.Millisecond)
 	s.StateGeneration(7)

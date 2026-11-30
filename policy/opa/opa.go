@@ -3,6 +3,7 @@
 package opa
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -28,12 +29,11 @@ func New[T any](name, module string) (*Policy[T], error) {
 	return NewWithQuery[T](name, module, "data.fastconf.deny")
 }
 
-// NewWithQuery compiles Rego with v0 syntax compatibility. The query must yield
+// NewWithQuery compiles Rego using OPA v1 syntax. The query must yield
 // a string or array of strings; each element becomes one Violation.
 func NewWithQuery[T any](name, module, query string) (*Policy[T], error) {
 	q, err := rego.New(
-		// Preserve the grammar used by the former opa/rego compatibility package.
-		rego.SetRegoVersion(ast.RegoV0),
+		rego.SetRegoVersion(ast.RegoV1),
 		rego.Query(query),
 		rego.Module("policy.rego", module),
 	).PrepareForEval(context.Background())
@@ -51,7 +51,9 @@ func (p *Policy[T]) Evaluate(ctx context.Context, in policy.Input[T]) ([]policy.
 		return nil, fmt.Errorf("opa: marshal config: %w", err)
 	}
 	var cfg any
-	if err := json.Unmarshal(raw, &cfg); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&cfg); err != nil {
 		return nil, fmt.Errorf("opa: unmarshal config: %w", err)
 	}
 	rs, err := p.query.Eval(ctx, rego.EvalInput(map[string]any{

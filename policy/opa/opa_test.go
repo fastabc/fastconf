@@ -17,7 +17,7 @@ type cfg struct {
 
 func TestPolicy_Evaluate(t *testing.T) {
 	module := `package fastconf
- deny[msg] { input.config.debug == true; input.config.profile == "prod"; msg := "no debug in prod" }`
+deny contains msg if { input.config.debug == true; input.config.profile == "prod"; msg := "no debug in prod" }`
 	p, err := opa.New[cfg]("no-debug", module)
 	if err != nil {
 		t.Fatal(err)

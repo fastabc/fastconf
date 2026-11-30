@@ -22,36 +22,27 @@ func runDump(args []string) error {
 	if err != nil {
 		return err
 	}
-	dump := st.Dump
-	if f.Unredacted {
-		dump = st.Unredacted().Dump
-	}
 	switch strings.ToLower(strings.TrimSpace(*format)) {
 	case "yaml":
-		b, err := dump(fastconf.YAML)
+		b, err := st.Dump(fastconf.YAML)
 		if err != nil {
 			return err
 		}
 		_, err = os.Stdout.Write(b)
 		return err
 	case "toml":
-		b, err := dump(fastconf.TOML)
+		b, err := st.Dump(fastconf.TOML)
 		if err != nil {
 			return err
 		}
 		_, err = os.Stdout.Write(b)
 		return err
 	case "json":
-		view := st.Map
-		if f.Unredacted {
-			view = st.Unredacted().Map
-		}
-		m := view()
 		enc := json.NewEncoder(os.Stdout)
 		if *pretty {
 			enc.SetIndent("", "  ")
 		}
-		return enc.Encode(m)
+		return enc.Encode(st.Map())
 	default:
 		return fmt.Errorf("unsupported format %q (want json, yaml, or toml)", *format)
 	}

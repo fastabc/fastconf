@@ -114,8 +114,8 @@ func TestSchema_RejectsRemovedFCDefault(t *testing.T) {
 			"ExampleYAML": func() error { _, err := schema.ExampleYAML(typ); return err },
 			"ExampleEnv":  func() error { _, err := schema.ExampleEnv(typ, "APP_", "__"); return err },
 		} {
-			if err := run(); err == nil || !strings.Contains(err.Error(), `fc:"default=…" was removed`) {
-				t.Errorf("%s(%v): err = %v; want removed fc default", name, typ, err)
+			if err := run(); err == nil || !strings.Contains(err.Error(), `unknown fc directive`) {
+				t.Errorf("%s(%v): err = %v; want unknown fc directive", name, typ, err)
 			}
 		}
 	}

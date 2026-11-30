@@ -65,8 +65,7 @@ type Backend interface {
 	Event(lvl Level) Event
 }
 
-// Options configures NewHandler. The adapter packages declare identical
-// public structs and convert them to this type.
+// Options configures NewHandler. Adapter packages type-alias this struct.
 type Options struct {
 	Level          slog.Leveler
 	AddSource      bool

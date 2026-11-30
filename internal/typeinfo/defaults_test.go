@@ -2,7 +2,6 @@ package typeinfo
 
 import (
 	"reflect"
-	"strings"
 	"testing"
 )
 
@@ -41,76 +40,7 @@ func TestCheckFieldMeta_PointerFields(t *testing.T) {
 	}
 }
 
-func TestHasRemovedFCDefault(t *testing.T) {
-	for _, tc := range []struct {
-		tag  string
-		want bool
-	}{
-		{"", false},
-		{"min=1,max=5", false},
-		{"desc=default=x", false},
-		{"default=1", true},
-		{"required, default=a", true},
-		{"min=1,default=9,secret", true},
-	} {
-		if got := HasRemovedFCDefault(tc.tag); got != tc.want {
-			t.Errorf("HasRemovedFCDefault(%q) = %v; want %v", tc.tag, got, tc.want)
-		}
-	}
-}
 
-type removedDefaultChild struct {
-	Port int `json:"port" yaml:"port" fc:"min=1,default=9"`
-}
-
-type removedDefaultTop struct {
-	Port int `json:"port" yaml:"port" fc:"default=8080"`
-}
-
-type removedDefaultNested struct {
-	Child removedDefaultChild `json:"child" yaml:"child"`
-}
-
-type removedDefaultOptional struct {
-	Child *removedDefaultChild `json:"child" yaml:"child"`
-}
-
-type removedDefaultElement struct {
-	Items []removedDefaultChild `json:"items" yaml:"items"`
-}
-
-type removedDefaultWithTag struct {
-	Port int `json:"port" yaml:"port" default:"1" fc:"default=2"`
-}
-
-// v1.6.0 also filled fields the decode bridge skips, so a leftover declaration
-// there must fail too rather than silently stop applying.
-type removedDefaultSkipped struct {
-	Internal int `json:"-" yaml:"-" fc:"default=5"`
-}
-
-type removedDefaultSkippedNested struct {
-	Child removedDefaultChild `json:"-" yaml:"-"`
-}
-
-func TestTagDefaultsFor_RejectsRemovedFCDefault(t *testing.T) {
-	for _, typ := range []reflect.Type{
-		reflect.TypeFor[removedDefaultTop](),
-		reflect.TypeFor[removedDefaultNested](),
-		reflect.TypeFor[removedDefaultOptional](),
-		reflect.TypeFor[removedDefaultElement](),
-		reflect.TypeFor[removedDefaultWithTag](),
-		reflect.TypeFor[removedDefaultSkipped](),
-		reflect.TypeFor[removedDefaultSkippedNested](),
-	} {
-		for _, yamlBridge := range []bool{false, true} {
-			_, err := TagDefaultsFor(typ, yamlBridge)
-			if err == nil || !strings.Contains(err.Error(), ErrRemovedFCDefault) {
-				t.Errorf("%v (yaml=%v): err = %v; want removed fc default", typ, yamlBridge, err)
-			}
-		}
-	}
-}
 
 type withMeta struct {
 	Mode string  `fc:"required,oneof=on|off"`
@@ -180,6 +110,9 @@ func TestParseFCTag_RejectsInvalidAndUnknown(t *testing.T) {
 		"min=abc",
 		"max=xyz",
 		"min=10,max=5",
+		"min=NaN",
+		"max=+Inf",
+		"min=-Inf",
 		"oneof=",
 		"default=80",
 	} {

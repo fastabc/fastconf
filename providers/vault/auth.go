@@ -30,13 +30,6 @@ type AuthFunc func(context.Context) (string, time.Duration, error)
 // Login implements Auth.
 func (f AuthFunc) Login(ctx context.Context) (string, time.Duration, error) { return f(ctx) }
 
-// TokenAuth is a degenerate Auth that always returns the same static token and a zero TTL. It
-// exists for parity with the New() signature and for non-renewing service tokens.
-func TokenAuth(token string) Auth {
-	return AuthFunc(func(_ context.Context) (string, time.Duration, error) {
-		return token, 0, nil
-	})
-}
 
 // AppRoleAuth posts role_id/secret_id and returns the token and lease TTL, reusing
 // Doer across renewals. A supplied Doer must prevent secret-bearing redirects.
@@ -182,4 +175,4 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	return nil
 }
 
-// (Auth fields are stored on Provider directly.)
+

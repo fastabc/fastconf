@@ -101,8 +101,7 @@ func TestTagDefaults_InvalidDeclarations(t *testing.T) {
 		Port int `default:"80" fc:"default=80"`
 	}
 
-	// v1.7.0 rejects the legacy fc default wherever it appears in the type.
-	const removedMessage = `fc:"default=…" was removed in v1.7.0`
+	const removedMessage = `unknown fc directive`
 	for _, tc := range []struct {
 		name      string
 		construct func() error

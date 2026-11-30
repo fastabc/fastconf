@@ -63,8 +63,6 @@ func ParseFCTag(tag string) (FCTag, error) {
 				return out, fmt.Errorf("empty fc oneof directive")
 			}
 			out.OneOf = strings.Split(body, "|")
-		case strings.HasPrefix(tok, "default="):
-			return out, fmt.Errorf("%s", ErrRemovedFCDefault)
 		default:
 			return out, fmt.Errorf("unknown fc directive %q", tok)
 		}

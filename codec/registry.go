@@ -23,14 +23,18 @@ var (
 func Generation() uint64 { return generation.Load() }
 
 // Register installs c under the given name (case-insensitive). It is safe for concurrent use.
-// Registering nil panics; that signals a bug at init time and we prefer to fail loudly rather than
-// silently dropping the codec on first use. Re-registering an existing name overwrites it, which
-// makes test helpers and feature toggles ergonomic.
+// Registering an empty name or nil codec panics; that signals a bug at init time and we prefer to
+// fail loudly rather than silently dropping the codec on first use. Re-registering an existing
+// name overwrites it, which makes test helpers and feature toggles ergonomic.
 func Register(name string, c contracts.Decoder) {
+	name = strings.ToLower(strings.TrimSpace(name))
+	if name == "" {
+		panic("codec.Register: empty codec name")
+	}
 	if c == nil {
 		panic("codec.Register: nil codec for " + name)
 	}
-	registry.Store(strings.ToLower(name), c)
+	registry.Store(name, c)
 	generation.Add(1)
 }
 
@@ -38,8 +42,11 @@ func Register(name string, c contracts.Decoder) {
 // name. It does NOT register the codec itself — the caller should also call Register if the codec
 // is custom.
 func RegisterExt(ext, codec string) {
-	ext = strings.TrimPrefix(strings.ToLower(ext), ".")
-	name := strings.ToLower(codec)
+	ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(ext)), ".")
+	name := strings.ToLower(strings.TrimSpace(codec))
+	if ext == "" || name == "" {
+		panic("codec.RegisterExt: extension and codec name must not be empty")
+	}
 	previous, loaded := extMap.Swap(ext, name)
 	if !loaded || previous != name {
 		generation.Add(1)

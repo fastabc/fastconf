@@ -65,10 +65,6 @@ func New(reg prometheus.Registerer) *Sink {
 	return s
 }
 
-// ReloadStarted is a no-op kept for callers of earlier Sink versions.
-// observe.MetricsSink does not include it, and observe.Metrics never calls it.
-func (s *Sink) ReloadStarted() {}
-
 // ReloadFinished is called by observe.Metrics.
 func (s *Sink) ReloadFinished(ok bool, dur time.Duration) {
 	label := "ok"

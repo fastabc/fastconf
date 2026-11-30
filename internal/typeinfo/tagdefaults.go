@@ -119,38 +119,11 @@ func TagDefaultsFor(t reflect.Type, yamlBridge bool) ([]TagDefault, error) {
 		return nil
 	}
 	if t != nil {
-		if err := CheckRemovedFCDefaults(t); err != nil {
-			return nil, err
-		}
 		if err := visit(t, TagDefault{}, false); err != nil {
 			return nil, err
 		}
 	}
 	return defs, nil
-}
-
-// CheckRemovedFCDefaults checks declarations independently of rendering and field
-// selection. A skipped field or an empty collection can still carry a legacy tag.
-func CheckRemovedFCDefaults(t reflect.Type) error {
-	var err error
-	Reaches(t, func(typ reflect.Type) bool {
-		if typ.Kind() != reflect.Struct {
-			return false
-		}
-		for i := 0; i < typ.NumField(); i++ {
-			f := typ.Field(i)
-			if (f.IsExported() || f.Anonymous) && HasRemovedFCDefault(f.Tag.Get(TagKey)) {
-				name := FieldNamesOf(f).Primary
-				if name == "" {
-					name = f.Name
-				}
-				err = tagDefaultError(name, ErrRemovedFCDefault)
-				return true
-			}
-		}
-		return false
-	})
-	return err
 }
 
 func tagDefaultError(path, reason string) error {

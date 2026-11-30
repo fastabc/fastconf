@@ -75,14 +75,6 @@ func TestAppRoleAuth_LoginAndRenew(t *testing.T) {
 	}
 }
 
-func TestTokenAuth_NoRenew(t *testing.T) {
-	a := TokenAuth("static")
-	tok, ttl, err := a.Login(context.Background())
-	if err != nil || tok != "static" || ttl != 0 {
-		t.Fatalf("got %q %v %v", tok, ttl, err)
-	}
-}
-
 func TestWithRenewBeforeZeroDisablesSession(t *testing.T) {
 	var calls atomic.Int32
 	p, err := New("http://vault.invalid", "app", "", WithAuth(AuthFunc(func(context.Context) (string, time.Duration, error) {
@@ -175,7 +167,7 @@ func TestRenewFailurePreservesTTLAndRetries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p.tokenTTL.Store(2)
+	p.tokenTTL.Store(int64(2 * time.Second))
 	ctx, cancel := context.WithCancel(context.Background())
 	out := make(chan contracts.Event, 1)
 	done := make(chan struct{})
@@ -198,14 +190,14 @@ func TestRenewFailurePreservesTTLAndRetries(t *testing.T) {
 	}
 	// Entering the second Login proves the failure branch finished. Hold its
 	// result until the TTL assertion, so success cannot race this read.
-	if got := p.tokenTTL.Load(); got != 2 {
-		t.Fatalf("failed renewal changed TTL to %d", got)
+	if got := time.Duration(p.tokenTTL.Load()); got != 2*time.Second {
+		t.Fatalf("failed renewal changed TTL to %v", got)
 	}
 	close(resume)
 	select {
 	case <-out:
-		if got := p.tokenTTL.Load(); got != 20 || p.loadToken() != "replacement" {
-			t.Fatalf("successful retry did not update token and TTL: %d", got)
+		if got := time.Duration(p.tokenTTL.Load()); got != 20*time.Second || p.loadToken() != "replacement" {
+			t.Fatalf("successful retry did not update token and TTL: %v", got)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("renewal did not retry")
