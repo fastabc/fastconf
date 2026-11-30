@@ -75,8 +75,9 @@ type Manager[T any] struct {
 	// lastUnknownField is the last unknown-key message logged under
 	// UnknownWarn, so a persistent typo logs once rather than every reload.
 	lastUnknownField atomic.Value
-	// Custom encoders/decoders may consult external state on each reload.
+	// Custom encoders/decoders and Defaulter may consult external state on each reload.
 	customEncoding bool
+	hasDefaulter   bool
 }
 
 // New registers file watches before loading synchronously, then starts the writer.
@@ -181,6 +182,7 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 		tagDefaults:       defs,
 		redactionPlan:     secret.Compile(reflect.TypeFor[T](), o.secretPaths),
 		customEncoding:    hasCustomEncoding(reflect.TypeFor[T]()),
+		hasDefaulter:      reflect.TypeFor[*T]().Implements(reflect.TypeFor[Defaulter]()),
 	}, nil
 }
 

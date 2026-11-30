@@ -162,13 +162,15 @@ func collectProfileOverlays(fsys fs.FS, root string, opt Options) ([]Layer, erro
 	}
 	slices.SortStableFunc(entries, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	active := NewProfileSet(opt.Profiles...)
-	var globalExpr string
+	var globalFn func(ProfileSet) bool
 	if strings.TrimSpace(opt.GlobalMatch) != "" {
-		// Validate eagerly so a typo fails the scan, not the first overlay hit.
-		if _, err := Eval(opt.GlobalMatch, active); err != nil {
+		// Compile once eagerly so syntax errors fail up front and per-overlay
+		// checks avoid re-parsing the expression.
+		var err error
+		globalFn, err = Compile(opt.GlobalMatch)
+		if err != nil {
 			return nil, fmt.Errorf("scan: GlobalMatch: %w", err)
 		}
-		globalExpr = opt.GlobalMatch
 	}
 	var out []Layer
 	priorityBase := BandFileOverlay
@@ -188,15 +190,11 @@ func collectProfileOverlays(fsys fs.FS, root string, opt Options) ([]Layer, erro
 		if !matched {
 			continue
 		}
-		if globalExpr != "" {
+		if globalFn != nil {
 			// Include the overlay name so the global filter can exclude that directory.
 			scoped := NewProfileSet(opt.Profiles...)
 			scoped[e.Name()] = struct{}{}
-			ok, err := Eval(globalExpr, scoped)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
+			if !globalFn(scoped) {
 				continue
 			}
 		}

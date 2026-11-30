@@ -18,6 +18,8 @@ import (
 // ErrChecksum means a payload failed the service-provided CRC32C check.
 var ErrChecksum = errors.New("fastconf/secretmanager: payload checksum mismatch")
 
+var crc32cTable = crc32.MakeTable(crc32.Castagnoli)
+
 // API is implemented by *secretmanager.Client. The application owns the client.
 type API interface {
 	AccessSecretVersion(context.Context, *secretmanagerpb.AccessSecretVersionRequest, ...gax.CallOption) (*secretmanagerpb.AccessSecretVersionResponse, error)
@@ -119,7 +121,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if int64(len(data)) > p.maxBytes {
 		return contracts.Snapshot{}, contracts.ErrTooLarge
 	}
-	if out.Payload.DataCrc32C != nil && int64(crc32.Checksum(data, crc32.MakeTable(crc32.Castagnoli))) != *out.Payload.DataCrc32C {
+	if out.Payload.DataCrc32C != nil && int64(crc32.Checksum(data, crc32cTable)) != *out.Payload.DataCrc32C {
 		return contracts.Snapshot{}, ErrChecksum
 	}
 

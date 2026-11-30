@@ -281,9 +281,13 @@ func appendDiffs(out []segmentedDiff, prefix []string, a, b map[string]any) []se
 // encodings retain the original JSON comparison, including marshal failures.
 func jsonEqual(a, b any) bool {
 	switch a := a.(type) {
-	case nil, bool, json.Number:
+	case nil, json.Number:
 		if a == b {
 			return true
+		}
+	case bool:
+		if b, ok := b.(bool); ok {
+			return a == b
 		}
 	case string:
 		if b, ok := b.(string); ok && utf8.ValidString(a) && utf8.ValidString(b) {

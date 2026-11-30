@@ -9,7 +9,6 @@ import (
 	"net/http"
 
 	"github.com/fastabc/fastconf"
-	"github.com/fastabc/fastconf/confmap"
 )
 
 func (s *server) authorizedRead(r *http.Request) bool {
@@ -77,21 +76,31 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	view := st.Map
-	if plain {
-		view = st.Unredacted().Map
-	}
-	tree := view()
 	if path := r.URL.Query().Get("path"); path != "" {
-		v, ok := confmap.GetDotted(tree, path)
+		rawPath := st.RawPath
+		if plain {
+			rawPath = st.Unredacted().RawPath
+		}
+		raw, ok, err := rawPath(path)
+		if err != nil {
+			s.log.LogAttrs(r.Context(), slog.LevelWarn, "fastconfd rawpath failed", slog.String("path", path), slog.Any("err", err))
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 		if !ok {
 			http.Error(w, "not found", http.StatusNotFound)
 			return
 		}
-		writeJSON(w, http.StatusOK, v)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(raw)
 		return
 	}
-	writeJSON(w, http.StatusOK, tree)
+	view := st.Map
+	if plain {
+		view = st.Unredacted().Map
+	}
+	writeJSON(w, http.StatusOK, view())
 }
 
 // handleDump returns the current merged state as YAML (default) or JSON

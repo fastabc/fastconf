@@ -53,7 +53,12 @@ func (r Rule) Evaluate(ctx EvalContext) any {
 			return t.Value
 		}
 	}
-	var cursor int
+	var (
+		cursor     int
+		lastKey    string
+		lastBucket int
+		hasBucket  bool
+	)
 	for _, ro := range r.Rollouts {
 		if ro.HashKey == "" || ro.Percent <= 0 {
 			continue
@@ -63,7 +68,13 @@ func (r Rule) Evaluate(ctx EvalContext) any {
 			continue
 		}
 		next := min(cursor+ro.Percent, 100)
-		b := bucketOf(r.Key, anchor)
+		var b int
+		if hasBucket && ro.HashKey == lastKey {
+			b = lastBucket
+		} else {
+			b = bucketOf(r.Key, anchor)
+			lastKey, lastBucket, hasBucket = ro.HashKey, b, true
+		}
 		if b >= cursor && b < next {
 			return ro.Value
 		}
@@ -91,14 +102,30 @@ func matches(want, have EvalContext) bool {
 // bucketOf hashes (ruleKey, anchor) into [0, 99]. Salting with ruleKey ensures
 // distinct feature flags roll out to independent cohorts.
 func bucketOf(ruleKey, anchor string) int {
-	h := sha256.New()
+	need := len(anchor)
 	if ruleKey != "" {
-		_, _ = h.Write([]byte(ruleKey))
-		_, _ = h.Write([]byte{0})
+		need += len(ruleKey) + 1
 	}
-	_, _ = h.Write([]byte(anchor))
 	var sum [sha256.Size]byte
-	h.Sum(sum[:0])
+	if need <= 256 {
+		var buf [256]byte
+		n := 0
+		if ruleKey != "" {
+			n += copy(buf[n:], ruleKey)
+			buf[n] = 0
+			n++
+		}
+		n += copy(buf[n:], anchor)
+		sum = sha256.Sum256(buf[:n])
+	} else {
+		h := sha256.New()
+		if ruleKey != "" {
+			_, _ = h.Write([]byte(ruleKey))
+			_, _ = h.Write([]byte{0})
+		}
+		_, _ = h.Write([]byte(anchor))
+		h.Sum(sum[:0])
+	}
 	return int(binary.BigEndian.Uint64(sum[:8]) % 100)
 }
 

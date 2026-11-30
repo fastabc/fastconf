@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"strings"
 )
 
 // errRequired marks an unset ${VAR:?} reference.
@@ -27,14 +28,35 @@ var envPattern = regexp.MustCompile(`\$\{([A-Za-z_][A-Za-z0-9_]*)(?::([-?])([^}]
 func EnvSubst() Func { return EnvSubstWith(os.Getenv) }
 
 // EnvSubstWith substitutes variables using lookup instead of os.Getenv.
+// Passing nil falls back to os.Getenv.
 // See docs/cookbook/sources/env-replacer.md for environment and dotenv composition.
 func EnvSubstWith(lookup func(string) string) Func {
+	if lookup == nil {
+		lookup = os.Getenv
+	}
 	return func(root map[string]any) error {
 		var firstErr error
 		walkStrings(root, func(s string) string {
-			return envPattern.ReplaceAllStringFunc(s, func(match string) string {
-				m := envPattern.FindStringSubmatch(match)
-				name, op, body := m[1], m[2], m[3]
+			if !strings.Contains(s, "${") {
+				return s
+			}
+			matches := envPattern.FindAllStringSubmatchIndex(s, -1)
+			if len(matches) == 0 {
+				return s
+			}
+			var b strings.Builder
+			b.Grow(len(s))
+			last := 0
+			for _, idx := range matches {
+				b.WriteString(s[last:idx[0]])
+				name := s[idx[2]:idx[3]]
+				var op, body string
+				if idx[4] >= 0 {
+					op = s[idx[4]:idx[5]]
+				}
+				if idx[6] >= 0 {
+					body = s[idx[6]:idx[7]]
+				}
 				v := lookup(name)
 				switch op {
 				case "?":
@@ -45,16 +67,20 @@ func EnvSubstWith(lookup func(string) string) Func {
 						}
 						firstErr = fmt.Errorf("%w: ${%s:?}: %s", errRequired, name, msg)
 					}
-					return v
+					b.WriteString(v)
 				case "-":
 					if v != "" {
-						return v
+						b.WriteString(v)
+					} else {
+						b.WriteString(body)
 					}
-					return body
 				default:
-					return v
+					b.WriteString(v)
 				}
-			})
+				last = idx[1]
+			}
+			b.WriteString(s[last:])
+			return b.String()
 		})
 		return firstErr
 	}

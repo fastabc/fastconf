@@ -528,7 +528,7 @@ func (m *Manager[T]) inputFingerprint(staged []stagedLayer, metaSum [32]byte, ge
 		len(o.validators) > 0 || len(o.policies) > 0 || m.hasStageDependentObserver() {
 		return [32]byte{}
 	}
-	if _, ok := any(new(T)).(Defaulter); ok || m.customEncoding {
+	if m.hasDefaulter || m.customEncoding {
 		return [32]byte{}
 	}
 	for _, l := range staged {

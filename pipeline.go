@@ -460,9 +460,7 @@ func (e bridgeInput) decode(target any, strict bool) error {
 		}
 		return nil
 	}
-	// Reset only the reader position; retries reuse the same encoded bytes.
-	*e.buffer = *bytes.NewBuffer(e.data)
-	dec := json.NewDecoder(e.buffer)
+	dec := json.NewDecoder(bytes.NewReader(e.data))
 	dec.UseNumber()
 	if strict {
 		dec.DisallowUnknownFields()
