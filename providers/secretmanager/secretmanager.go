@@ -127,7 +127,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, contracts.SafeError("fastconf/secretmanager: "+"decode"+" failed", err)
 	}
-	return contracts.Snapshot{Map: tree, Revision: out.Name}, nil
+	return contracts.Snapshot{Map: tree, Revision: out.Name, Owned: true}, nil
 }
 
 var _ contracts.Provider = (*Provider)(nil)

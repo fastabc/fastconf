@@ -172,7 +172,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		}
 		_, _ = fmt.Fprintf(hash, "%q:%q:%q:%q;", key, p.cfg.Label, etag, *setting.Value)
 	}
-	return contracts.Snapshot{Map: data, Revision: fmt.Sprintf("%x", hash.Sum(nil))}, nil
+	return contracts.Snapshot{Map: data, Revision: fmt.Sprintf("%x", hash.Sum(nil)), Owned: true}, nil
 }
 
 func escape(s string) string {

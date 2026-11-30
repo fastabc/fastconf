@@ -141,7 +141,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		var response *azcore.ResponseError
 		if p.data != nil && errors.As(err, &response) && response.StatusCode == http.StatusNotModified {
-			return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: string(p.etag)}, nil
+			return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: string(p.etag), Owned: true}, nil
 		}
 		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": download failed", err)
 	}
@@ -150,7 +150,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if out.Body == nil {
 		if out.ErrorCode != nil {
 			if options.AccessConditions != nil {
-				return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: string(p.etag)}, nil
+				return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: string(p.etag), Owned: true}, nil
 			}
 			return contracts.Snapshot{}, fmt.Errorf("%s: download: %w", p.Name(), &azcore.ResponseError{StatusCode: http.StatusNotModified, ErrorCode: *out.ErrorCode})
 		}
@@ -173,7 +173,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		p.etag = *out.ETag
 	}
 	p.data = data
-	return contracts.Snapshot{Map: confmap.DeepClone(data), Revision: string(p.etag)}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(data), Revision: string(p.etag), Owned: true}, nil
 }
 
 // SDK transport errors can contain SAS URLs; decoder errors can contain data.

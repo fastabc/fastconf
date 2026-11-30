@@ -87,14 +87,14 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 func (p *Provider) Load(context.Context) (contracts.Snapshot, error) {
 	if p.opts.Routing != nil {
 		m, err := p.loadRouting()
-		return contracts.Snapshot{Map: m}, err
+		return contracts.Snapshot{Map: m, Owned: true}, err
 	}
 	return contracts.Snapshot{Map: confmap.ExpandLabels(p.labels, confmap.LabelOptions{
 		Prefix:      p.opts.Prefix,
 		StripPrefix: p.opts.StripPrefix,
 		Separators:  p.opts.Separators,
 		Coerce:      p.opts.Coerce,
-	})}, nil
+	}), Owned: true}, nil
 }
 
 func (p *Provider) loadRouting() (map[string]any, error) {

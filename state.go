@@ -103,19 +103,17 @@ func (s *State[T]) rawPath(dottedPath string, redactor secret.Redactor) (json.Ra
 	if s == nil || dottedPath == "" {
 		return nil, false, nil
 	}
-	var tree map[string]any
-	var err error
-	if redactor == nil {
-		tree, err = s.cachedJSONTree()
-	} else {
-		tree, err = s.viewTree(redactor)
-	}
+	tree, err := s.cachedJSONTree()
 	if err != nil {
 		return nil, false, err
 	}
-	v, ok := confmap.GetDotted(tree, dottedPath)
+	segs := confmap.Split(dottedPath)
+	v, ok := confmap.Get(tree, segs...)
 	if !ok {
 		return nil, false, nil
+	}
+	if redactor != nil && s.value != nil {
+		v = s.secretPlan().RedactPath(segs, v, redactor)
 	}
 	b, err := json.Marshal(v)
 	if err != nil {

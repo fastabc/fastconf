@@ -1,14 +1,15 @@
 package fastconf
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
-	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/fastabc/fastconf/confmap"
+	"github.com/fastabc/fastconf/internal/secret"
 )
 
 // DiffChange classifies one DiffEntry as an add, removal, or in-place
@@ -62,18 +63,16 @@ func diffMaps(prefix []string, a, b map[string]any) []segmentedDiff {
 }
 
 func appendDiffs(out []segmentedDiff, prefix []string, a, b map[string]any) []segmentedDiff {
-	keys := make(map[string]struct{}, len(a)+len(b))
+	ordered := make([]string, 0, len(a)+len(b))
 	for k := range a {
-		keys[k] = struct{}{}
-	}
-	for k := range b {
-		keys[k] = struct{}{}
-	}
-	ordered := make([]string, 0, len(keys))
-	for k := range keys {
 		ordered = append(ordered, k)
 	}
-	sort.Strings(ordered)
+	for k := range b {
+		if _, ok := a[k]; !ok {
+			ordered = append(ordered, k)
+		}
+	}
+	slices.Sort(ordered)
 	for _, k := range ordered {
 		path := append(prefix, k)
 		va, oka := a[k]
@@ -115,7 +114,7 @@ func jsonEqual(a, b any) bool {
 	}
 	ja, _ := json.Marshal(a)
 	jb, _ := json.Marshal(b)
-	return string(ja) == string(jb)
+	return bytes.Equal(ja, jb)
 }
 
 // FormatDiff renders human-readable lines. Rendering is outside the SemVer
@@ -155,12 +154,32 @@ func diagnosticDiff[T any](before, after *State[T]) ([]DiffEntry, error) {
 	if len(entries) == 0 {
 		return nil, nil
 	}
-	a, b = before.Map(), after.Map()
+	beforeRedactor := before.displayRedactor()
+	afterRedactor := after.displayRedactor()
+	var beforePlan, afterPlan *secret.Plan
+	if before != nil && before.value != nil {
+		beforePlan = before.secretPlan()
+	}
+	if after != nil && after.value != nil {
+		afterPlan = after.secretPlan()
+	}
 	out := make([]DiffEntry, len(entries))
 	for i, e := range entries {
 		out[i] = e.DiffEntry
-		out[i].Before, _ = confmap.Get(a, e.segs...)
-		out[i].After, _ = confmap.Get(b, e.segs...)
+		if e.Before != nil {
+			if beforePlan != nil {
+				out[i].Before = beforePlan.RedactPath(e.segs, e.Before, beforeRedactor)
+			} else {
+				out[i].Before = confmap.CloneValue(e.Before)
+			}
+		}
+		if e.After != nil {
+			if afterPlan != nil {
+				out[i].After = afterPlan.RedactPath(e.segs, e.After, afterRedactor)
+			} else {
+				out[i].After = confmap.CloneValue(e.After)
+			}
+		}
 	}
 	return out, nil
 }

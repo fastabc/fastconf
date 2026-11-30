@@ -145,7 +145,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		}
 		_, _ = fmt.Fprintf(hash, "%q:%q:%d;", name, item.value, item.version)
 	}
-	return contracts.Snapshot{Map: data, Revision: fmt.Sprintf("%x", hash.Sum(nil))}, nil
+	return contracts.Snapshot{Map: data, Revision: fmt.Sprintf("%x", hash.Sum(nil)), Owned: true}, nil
 }
 
 func insert(root map[string]any, keys []string, value string) error {

@@ -4,7 +4,6 @@ import (
 	"encoding"
 	"encoding/json"
 	"fmt"
-	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,13 +13,34 @@ import (
 const DefaultTagKey = "default"
 
 // TagDefault is an immutable path plan for one absent-key default.
+type fieldFoldIndex struct {
+	exact  map[string]struct{}
+	folded map[string]string // strings.ToLower(name) -> winning canonical JSON field name
+}
+
+func buildFieldFoldIndex(fields []JSONField) *fieldFoldIndex {
+	exact := make(map[string]struct{}, len(fields))
+	folded := make(map[string]string, len(fields))
+	winIdx := make(map[string][]int, len(fields))
+	for i := range fields {
+		f := &fields[i]
+		exact[f.Name] = struct{}{}
+		low := strings.ToLower(f.Name)
+		if prev, ok := winIdx[low]; !ok || slices.Compare(f.Field.Index, prev) < 0 {
+			folded[low] = f.Name
+			winIdx[low] = f.Field.Index
+		}
+	}
+	return &fieldFoldIndex{exact: exact, folded: folded}
+}
+
 type TagDefault struct {
 	Path       string
 	Keys       []string
 	Optional   []bool
 	Raw        string
 	foldNames  bool
-	jsonFields [][]JSONField
+	foldIndex  []*fieldFoldIndex
 }
 
 // TagDefaultsFor validates declarations and selects paths using the decode bridge's fields.
@@ -63,11 +83,17 @@ func TagDefaultsFor(t reflect.Type, yamlBridge bool) ([]TagDefault, error) {
 			} else {
 				fields = JSONFields(t)
 			}
+			var idx *fieldFoldIndex
+			if !yamlBridge {
+				idx = buildFieldFoldIndex(fields)
+			}
 			for _, field := range fields {
 				f, name := field.Field, field.Name
 				optional := f.Type.Kind() == reflect.Pointer
 				path := TagDefault{Keys: append(append([]string(nil), parent.Keys...), name), Optional: append(append([]bool(nil), parent.Optional...), optional)}
-				path.jsonFields = append(append([][]JSONField(nil), parent.jsonFields...), fields)
+				if idx != nil {
+					path.foldIndex = append(append([]*fieldFoldIndex(nil), parent.foldIndex...), idx)
+				}
 				path.Path = strings.Join(path.Keys, ".")
 				path.foldNames = !yamlBridge
 				raw, has := f.Tag.Lookup(DefaultTagKey)
@@ -148,13 +174,24 @@ func InjectTagDefaults(root map[string]any, defs []TagDefault, force bool, recor
 		for i, key := range d.Keys[:len(d.Keys)-1] {
 			var values []any
 			for _, node := range nodes {
-				// JSON decodes these maps in lexical key order. Several aliases
-				// may contribute to the same object; inspect them all before
-				// adding a default that could overwrite an explicit child.
-				for _, actual := range slices.Sorted(maps.Keys(node)) {
-					if actual == key || d.matchesFolded(i, actual) {
-						values = append(values, node[actual])
+				if !d.foldNames {
+					if v, ok := node[key]; ok {
+						values = append(values, v)
 					}
+					continue
+				}
+				// Fast path: collect matching aliases first without sorting the entire map.
+				var matched []string
+				for actual := range node {
+					if actual == key || d.matchesFolded(i, actual) {
+						matched = append(matched, actual)
+					}
+				}
+				if len(matched) > 1 {
+					slices.Sort(matched)
+				}
+				for _, actual := range matched {
+					values = append(values, node[actual])
 				}
 			}
 			node := nodes[len(nodes)-1]
@@ -212,24 +249,16 @@ func (d *TagDefault) leafPresent(nodes []map[string]any) bool {
 }
 
 func (d *TagDefault) matchesFolded(i int, actual string) bool {
+	if !d.foldNames || i >= len(d.foldIndex) || d.foldIndex[i] == nil {
+		return false
+	}
 	key := d.Keys[i]
-	return d.foldNames && strings.EqualFold(actual, key) && defaultJSONName(d.jsonFields[i], actual) == key
-}
-
-// JSON prefers an exact field name, then the first declared folded match.
-func defaultJSONName(fields []JSONField, key string) string {
-	var matched *JSONField
-	for i := range fields {
-		f := &fields[i]
-		if f.Name == key {
-			return f.Name
-		}
-		if strings.EqualFold(f.Name, key) && (matched == nil || slices.Compare(f.Field.Index, matched.Field.Index) < 0) {
-			matched = f
-		}
+	if !strings.EqualFold(actual, key) {
+		return false
 	}
-	if matched != nil {
-		return matched.Name
+	idx := d.foldIndex[i]
+	if _, exact := idx.exact[actual]; exact {
+		return actual == key
 	}
-	return ""
+	return idx.folded[strings.ToLower(actual)] == key
 }

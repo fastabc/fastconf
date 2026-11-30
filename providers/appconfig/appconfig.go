@@ -197,7 +197,7 @@ func (p *Provider) snapshot() (contracts.Snapshot, error) {
 	if !p.loaded {
 		return contracts.Snapshot{}, errors.New("fastconf/appconfig: no configuration received")
 	}
-	return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: p.revision}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: p.revision, Owned: true}, nil
 }
 
 func (p *Provider) fail(operation string, err error) (contracts.Snapshot, error) {

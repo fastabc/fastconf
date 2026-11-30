@@ -12,6 +12,7 @@ import (
 	"io"
 	nethttp "net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -199,7 +200,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 			cursor = max(cursor, idx)
 			loaded = idx
 		}
-		_, newIdx, err := p.fetch(ctx, cursor)
+		newIdx, err := p.watchIndex(ctx, cursor)
 		if err != nil {
 			if ctx.Err() != nil {
 				return
@@ -300,13 +301,46 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 	return pairs, parseIndex(resp.Header.Get("X-Consul-Index")), nil
 }
 
+// watchIndex issues a lightweight keys-only blocking query so Watch observes
+// X-Consul-Index changes without downloading and JSON-decoding full KV payloads.
+func (p *Provider) watchIndex(ctx context.Context, index uint64) (uint64, error) {
+	prefix := p.prefix
+	if prefix != "" && p.mode == ModeKV {
+		prefix += "/"
+	}
+	u := fmt.Sprintf("%s/v1/kv/%s?recurse=true&keys=true", p.addr, prefix)
+	if index > 0 {
+		u += fmt.Sprintf("&index=%d&wait=%s", index, p.wait.String())
+	}
+	if p.dc != "" {
+		u += "&dc=" + url.QueryEscape(p.dc)
+	}
+	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, u, nil)
+	if err != nil {
+		return 0, err
+	}
+	if p.token != "" {
+		req.Header.Set("X-Consul-Token", p.token)
+	}
+	resp, err := p.client.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case nethttp.StatusOK, nethttp.StatusNotFound:
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, p.maxBodyBytes))
+		return parseIndex(resp.Header.Get("X-Consul-Index")), nil
+	default:
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return 0, fmt.Errorf("consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+}
+
 func parseIndex(s string) uint64 {
-	var v uint64
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			return 0
-		}
-		v = v*10 + uint64(r-'0')
+	v, err := strconv.ParseUint(strings.TrimSpace(s), 10, 64)
+	if err != nil {
+		return 0
 	}
 	return v
 }

@@ -76,5 +76,5 @@ type decodedFile struct {
 func (f decodedFile) Name() string { return f.name }
 
 func (f decodedFile) Load(context.Context) (contracts.Snapshot, error) {
-	return contracts.Snapshot{Map: f.tree}, nil
+	return contracts.Snapshot{Map: f.tree, Owned: true}, nil
 }

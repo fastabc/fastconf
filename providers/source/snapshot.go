@@ -14,7 +14,7 @@ func snapshotFrom(name string, data []byte, ct, rev string, err error) (contract
 		return contracts.Snapshot{}, err
 	}
 	if len(data) == 0 {
-		return contracts.Snapshot{Map: map[string]any{}, Revision: rev}, nil
+		return contracts.Snapshot{Map: map[string]any{}, Revision: rev, Owned: true}, nil
 	}
 	c, ok := codec.ByContentType(ct)
 	if !ok {
@@ -24,5 +24,5 @@ func snapshotFrom(name string, data []byte, ct, rev string, err error) (contract
 	if err != nil {
 		return contracts.Snapshot{}, err
 	}
-	return contracts.Snapshot{Map: m, Revision: rev}, nil
+	return contracts.Snapshot{Map: m, Revision: rev, Owned: true}, nil
 }

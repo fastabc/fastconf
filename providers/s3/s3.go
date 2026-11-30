@@ -211,7 +211,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		if isNotModified(err) {
 			p.mu.Lock()
 			defer p.mu.Unlock()
-			return contracts.Snapshot{Map: confmap.DeepClone(p.lastBody), Revision: p.etag}, nil
+			return contracts.Snapshot{Map: confmap.DeepClone(p.lastBody), Revision: p.etag, Owned: true}, nil
 		}
 		return contracts.Snapshot{}, contracts.SafeError("fastconf/s3: get "+p.name+" failed", err)
 	}
@@ -232,7 +232,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	p.lastBody = m
 	p.loaded = true
 	p.mu.Unlock()
-	return contracts.Snapshot{Map: confmap.DeepClone(m), Revision: aws.ToString(out.ETag)}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(m), Revision: aws.ToString(out.ETag), Owned: true}, nil
 }
 
 // isNotModified recognizes conditional-GetObject 304 responses through the SDK's

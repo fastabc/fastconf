@@ -123,7 +123,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": metadata failed", err)
 	}
 	if p.data != nil && attrs.Generation == p.generation {
-		return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: strconv.FormatInt(p.generation, 10)}, nil
+		return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: strconv.FormatInt(p.generation, 10), Owned: true}, nil
 	}
 
 	reader, err := object.Generation(attrs.Generation).NewReader(ctx)
@@ -142,7 +142,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	}
 
 	p.generation, p.data = attrs.Generation, data
-	return contracts.Snapshot{Map: confmap.DeepClone(data), Revision: strconv.FormatInt(p.generation, 10)}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(data), Revision: strconv.FormatInt(p.generation, 10), Owned: true}, nil
 }
 
 // Decoder and transport errors may include document values or credentials.
