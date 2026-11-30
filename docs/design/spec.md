@@ -97,10 +97,10 @@ match: prod & !dev
 
 Root `apiVersion` and `kind` are reserved fields; the current loader does not
 validate them or reject unknown metadata fields. `spec.strict: true` enables
-strict merging even with `WithStrictMerge(false)`. Explicit merge keys from
+strict merging just like `WithStrictMerge()`. Explicit merge keys from
 `WithMergeKeys` override metadata entries for the same path. A zero `Profile`
-still consults the environment and metadata defaults; it does not force base-only
-loading. See `Profile` for the selection order.
+still consults the environment and metadata defaults; use `WithBaseOnly()` to
+force base-only loading. See `Profile` for the selection order.
 
 `contracts.Provider` defines `Name` and `Load(ctx) (Snapshot, error)`.
 Providers can also implement `contracts.Watcher` with `Watch(ctx, from)` for
@@ -139,12 +139,13 @@ Ownership is constructor-specific: `source.NewBytes` copies its bytes, whereas
 | Option behavior | Examples |
 |---|---|
 | Last call replaces the setting | `WithDir`, `WithProfile`, `WithDecodeFormat` |
-| Calls accumulate in order | `WithProvider`, `WithGenerator`, `WithTransform`, `WithValidate` |
+| Calls accumulate in order | `WithProvider`, `WithGenerator`, `WithTransform`, `WithValidator` |
 | Entries merge by key; the last value wins | `WithMergeKeys` |
 
-`WithProvider`, `WithTypedHook` and `WithValidate` ignore nil entries.
-`WithTransform` rejects nil functions at construction; `WithLogger` and
-`WithTracer` reject nil values. These contracts are specific to each option.
+Nil `Option` values passed to `New` or `Load` are ignored. List-taking options
+(`WithProvider`, `WithGenerator`, `WithTypedHook`, `WithTransform`,
+`WithValidator`, `WithPolicy`, `WithSecretResolver`, `WithObserver`) as well as
+`WithLogger` and `WithTracer` reject nil entries at construction.
 
 ## Decoding
 
@@ -300,11 +301,11 @@ Both belong to the manager lifetime and are ignored by Load.
 
 ## Diagnostic views
 
-`State.Map`, `Dump`, `Diff`, `Explain` and plan/observer diffs mask
+`State.Map`, `Dump`, `Diff`, `RawPath`, `Explain` and plan/observer diffs mask
 `fc:"secret"` fields, `WithSecretPaths` matches and resolver-produced values. A provenance container
 with secret descendants is masked as a whole, including historical values
 absent from the final snapshot. Secret changes are detected before masking.
-`Unredacted().Map/Dump` are the explicit plaintext views. `Value` and `Get`
+`Unredacted().Map/Dump/RawPath` are the explicit plaintext views. `Value` and `Get`
 also expose the typed plaintext configuration for business code.
 
 Returned diagnostic containers, source slices and cause revision maps are

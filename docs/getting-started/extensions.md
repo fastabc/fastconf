@@ -47,7 +47,7 @@ Extensions in the root module need no separate installation. Choose by use case:
 | Custom sources | `contracts.Provider`, optional `contracts.Watcher` / `Describer` | [Custom providers](../cookbook/sources/custom-provider.md), including v1.3.0 helpers |
 | Encoded document generation | `contracts.Generator` / `WithGenerator` | [Generators](../cookbook/processing/generators.md) |
 | Post-merge transformations | `transform` / `WithTransform` | Environment substitution, field aliases, deletion and schema migration chains |
-| Type conversion and business validation | `codec` / `WithTypedHook`, `WithValidate`, `policy.Func` | [Conversion and validation recipes](../cookbook/README.md#merge-conversion-and-validation) |
+| Type conversion and business validation | `codec` / `WithTypedHook`, `WithValidator`, `policy.Func` | [Conversion and validation recipes](../cookbook/README.md#merge-conversion-and-validation) |
 | File output | `integrations/render` | Generate configuration for file-based daemons; see below |
 
 ## Optional modules
@@ -64,7 +64,7 @@ not apply to every adapter.
 
 | Capability | Module / manifest |
 |---|---|
-| S3 objects | [`providers/s3`](../../providers/s3/go.mod); `s3events` is deprecated in v1.3.0; use [`notify/sns`](../../integrations/notify/sns/go.mod) for notifications |
+| S3 objects | [`providers/s3`](../../providers/s3/go.mod); use [`notify/sns`](../../integrations/notify/sns/go.mod) for notifications (`s3events` has been removed) |
 | AWS Parameter Store | [`providers/parameterstore`](../../providers/parameterstore/go.mod); added in v1.2.0 |
 | Google Cloud Storage | [`providers/gcs`](../../providers/gcs/go.mod); added in v1.2.0 |
 | Azure Blob Storage | [`providers/azblob`](../../providers/azblob/go.mod); added in v1.2.0 |

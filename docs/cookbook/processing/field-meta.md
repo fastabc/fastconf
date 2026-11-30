@@ -65,7 +65,7 @@ and the default `conf.d` directory behavior. Missing `level` receives `info`;
 On reload, a rejected candidate leaves the previous snapshot active.
 
 Execution order is absent-key default injection → typed hooks → decode →
-`Defaulter.Defaults()` → field-tag validation → `WithValidate` callbacks.
+`Defaulter.Defaults()` → field-tag validation → `WithValidator` callbacks.
 Consequently, `default:"8080" fc:"required"` accepts an absent integer field after
 injecting it; it does not require the caller to supply that key. Directive order
 within a tag does not change these stages.
@@ -207,7 +207,7 @@ pointers, but do not traverse slice, array, or map elements. A tag on the
 collection field itself still applies to that field. For example, `Items []Item`
 does not apply `Item.Port`'s `fc:"required"` tag to each item, and a
 `default:"…"` tag on an element field fails construction. Implement a `Defaulter`
-for element defaults and `WithValidate` for element checks. Secret redaction uses
+for element defaults and `WithValidator` for element checks. Secret redaction uses
 a separate walker and is unaffected by this limitation.
 
 ## Plan dry-run collects every violation
@@ -217,9 +217,9 @@ In a normal reload, any field metadata violations reject the candidate with
 rejecting the preview; inspect each report's `Err` before approving it. See the
 [runnable reload example](../../../examples/reload/README.md).
 
-## Pairing with WithValidate
+## Pairing with WithValidator
 
-Tag-based checks are best for static constraints (non-empty / range / enum). Use `WithValidate(func(*T) error)` for **cross-field** logic the tag cannot express.
+Tag-based checks are best for static constraints (non-empty / range / enum). Use `WithValidator(func(*T) error)` for **cross-field** logic the tag cannot express.
 
 ## Why not `validate:"…"`?
 

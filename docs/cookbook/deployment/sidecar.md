@@ -46,7 +46,7 @@ fastconfd ... -secret-path 'db.dsn' -secret-path '**.credentials'
 | GET    | `/config?path=db.host`        | Dotted-path lookup (masked)        |
 | GET    | `/config?unredacted=true`     | Plaintext; also needs `X-Unredacted-Token` (`-unredacted-token`) |
 | GET    | `/dump`                       | Deterministic YAML rendering, secrets masked, `X-Config-Token` required |
-| GET    | `/dump?format=json`           | Same content as JSON |
+| GET    | `/dump?format=json`           | Same content as JSON (`format=toml` also supported) |
 | POST   | `/reload`                     | `X-Reload-Token: <secret>` required |
 | GET    | `/events`                     | Server-Sent Events, `X-Config-Token` required |
 

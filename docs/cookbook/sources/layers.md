@@ -74,7 +74,7 @@ spec:
     listeners: name
 ```
 
-`WithStrictMerge(true)` rejects raw type conflicts, unknown file extensions and
+`WithStrictMerge()` rejects raw type conflicts, unknown file extensions and
 a missing base directory. It does not reject unknown struct fields; use
 `WithUnknownFields(UnknownError)` for that. Metadata `spec.strict: true` also
 enables strict handling. Explicit `WithMergeKeys` entries override metadata.

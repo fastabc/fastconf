@@ -41,10 +41,12 @@ pipeline stage. Files are still read on each reload:
 neither size nor mtime determines freshness.
 
 The shortcut is disabled by providers, generators, overrides, transforms,
-secret resolvers, custom typed hooks, validators, policies, observers,
-`Defaulter`, or custom JSON/YAML/text encoding methods anywhere in `T`.
-These hooks may depend on external state. Rollback clears the fingerprint;
-failed reloads do not update it. Plans always execute their pipeline.
+secret resolvers, custom typed hooks, validators, policies,
+`StageDependentObserver` implementations that return `true` from
+`RequireFullPipeline()`, `Defaulter`, or custom JSON/YAML/text encoding methods
+anywhere in `T`. Passive observers (metrics, audit logs, event buses) preserve
+the shortcut. Rollback clears the fingerprint; failed reloads do not update it.
+Plans always execute their pipeline.
 
 ## Retained memory
 

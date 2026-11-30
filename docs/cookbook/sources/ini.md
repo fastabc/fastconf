@@ -52,7 +52,7 @@ default; `WithDecodeFormat(YAML)` selects `yaml` tags instead. There is no
 INI can overlay YAML, JSON and TOML. With normal merging, an INI string can
 replace a numeric value and then be converted to the target type.
 
-`WithStrictMerge(true)` checks the raw tree **before** typed hooks. A YAML
+`WithStrictMerge()` checks the raw tree **before** typed hooks. A YAML
 integer `port: 80` and INI string `port=8080` therefore conflict with `ErrMerge`.
 For strict mixed-format merging, use matching raw types, such as YAML
 `port: "80"`; alternatively keep those fields in INI layers throughout.

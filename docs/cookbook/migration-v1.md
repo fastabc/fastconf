@@ -129,7 +129,7 @@ Review these behavior changes before upgrading:
   resolves conflicts in lexical key order. Later entries win in those orders.
 - `transform.CurrentVersion` accepts decimal string versions, including INI
   input. Playground validation errors omit field values and retain field/rule names.
-- `providers/s3/s3events` is deprecated. Use `integrations/notify/sns` for
+- `providers/s3/s3events` has been removed. Use `integrations/notify/sns` for
   refresh-before-ack delivery.
 
 See the [v1.3.0 changelog](../../CHANGELOG.md#v130) for the complete fixes,
@@ -154,7 +154,7 @@ including file-reload backpressure, Consul retries and YAML `inline` handling.
 | `WithMultiAxisOverlays(OverlayAxis{Dir, EnvVar, Priority, DefaultFromHostname})` | `WithAxes(Axis{Dir, Env, Priority, FromHostname})` |
 | `WithStrict(b)` | `WithStrictMerge(b)` |
 | `WithCodecBridge(BridgeJSON/BridgeYAML)` | `WithDecodeFormat(JSON/YAML)` |
-| `WithValidator[T](fn)` | `WithValidate[T](fn)` |
+| `WithValidator[T](fn)` | `WithValidator[T](fn)` |
 | `WithStructDefaults[T]()` | Remove; use `default:"…"` tags or `Defaults()` (`fc:"default=…"` was removed in v1.7.0) |
 | `WithDefaults[T](fn)` | Implement `Defaults()` on `*T` (`Defaulter`) |
 | `WithSecretRedactor(r)` | `WithRedactor(r)` |
@@ -164,7 +164,7 @@ including file-reload backpressure, Consul retries and YAML `inline` handling.
 | `PresetK8s`, `PresetSidecar`, `PresetTesting`, `PresetHierarchical` | Register explicit directory, profile, watcher, history, FS and axis options |
 | Provider registry/factory APIs and `WithProviderByName` | Construct providers in the application and pass them to `WithProvider` |
 
-`WithProvider`, `WithGenerator`, `WithTypedHook`, `WithValidate` and `WithPolicy`
+`WithProvider`, `WithGenerator`, `WithTypedHook`, `WithValidator` and `WithPolicy`
 accept multiple values. Axis priorities are relative to other axes: replace
 3000/3100/3200 with 0/100/200. Providers always override directory and generator
 layers; a numeric priority only orders providers against each other.
@@ -176,7 +176,7 @@ mgr, err := fastconf.New[Config](ctx,
     fastconf.WithDir("/etc/config"),
     fastconf.WithProfile(fastconf.Profile{Env: "APP_PROFILE", Default: "default"}),
     fastconf.WithWatch(fastconf.Watch{}),
-    fastconf.WithStrictMerge(true),
+    fastconf.WithStrictMerge(),
 )
 if err != nil {
     return err
@@ -260,7 +260,7 @@ a nil error is not an acceptance decision. See [Plan](runtime/plan.md).
 `Map`, `Dump`, `Diff` and `Explain` now mask tagged/path-matched secrets by default.
 Unknown struct keys warn by default; choose `WithUnknownFields(UnknownError)` to
 reject them or `UnknownIgnore` to keep the v0.20.0 silent-drop behavior. Defaults
-and constraints on collection element fields require `Defaulter` / `WithValidate`.
+and constraints on collection element fields require `Defaulter` / `WithValidator`.
 Sidecar `/config` and `/dump` require `X-Config-Token`. Plaintext additionally
 requires `?unredacted=true` and a matching `X-Unredacted-Token`. Publication times
 in `/version.loaded_at` and SSE causes are RFC 3339 strings rather than numbers.

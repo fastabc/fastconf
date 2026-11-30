@@ -38,14 +38,13 @@ The [extensions guide](getting-started/extensions.md) lists optional adapters;
 
 | Concern | Source entry points |
 |---|---|
-| Public entry points and options | [`load_file.go`](../load_file.go), [`manager.go`](../manager.go), [`options.go`](../options.go), [`options_resolve.go`](../options_resolve.go) |
-| File discovery and source assembly | [`assemble.go`](../assemble.go), [`internal/scan/`](../internal/scan) |
-| Caching and unchanged-input detection | [`layer_cache.go`](../layer_cache.go), [`input_fingerprint.go`](../input_fingerprint.go) |
-| Writer, reload and pipeline | [`reload_queue.go`](../reload_queue.go), [`reload.go`](../reload.go), [`pipeline.go`](../pipeline.go), [`stages.go`](../stages.go) |
-| Publication, snapshots and diagnostics | [`commit.go`](../commit.go), [`state.go`](../state.go), [`dump.go`](../dump.go), [`diff.go`](../diff.go), [`provenance.go`](../provenance.go) |
+| Public entry points and options | [`manager.go`](../manager.go), [`options.go`](../options.go), [`errors.go`](../errors.go) |
+| File discovery, source assembly and caching | [`assemble.go`](../assemble.go), [`internal/scan/`](../internal/scan) |
+| Writer, reload, pipeline and decoding | [`reload.go`](../reload.go), [`pipeline.go`](../pipeline.go) |
+| Snapshots, provenance and diagnostics | [`state.go`](../state.go), [`diagnostics.go`](../diagnostics.go) |
 | Preview, recovery and callbacks | [`plan.go`](../plan.go), [`history.go`](../history.go), [`subscribe.go`](../subscribe.go) |
-| File/provider triggers and lifecycle events | [`file_watch.go`](../file_watch.go), [`provider_watch.go`](../provider_watch.go), [`observe.go`](../observe.go) |
-| Managed notification consumers and periodic reconciliation | [`notify.go`](../notify.go) |
+| File/provider watches, notifiers and reconciliation | [`watch.go`](../watch.go) |
+| Lifecycle events and tracing | [`observe.go`](../observe.go) |
 
 Initialization loads synchronously. Only `New` starts the writer, configured
 watchers, notifiers and periodic reconciliation; later reloads, plans and

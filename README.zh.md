@@ -273,9 +273,8 @@ defer mgr.Close()
 `Load` 不启动后台任务，会忽略这些选项。SDK 客户端仍由应用持有，每个需要收到所有
 变更的独立副本应配置单独的 queue/subscription。
 接线、重试、死信与定期校准见[云通知配方](docs/cookbook/sources/cloud-notifications.md)。
-`s3events` 在 v1.3.0 中弃用，请迁移至
-[`integrations/notify/sns`](integrations/notify/sns)。原 Watch 是 EventBridge → SQS 的尽力通知，在 Manager 重载完成前确认
-消息；需要“刷新成功后确认”的场景应使用新增消费者。
+`providers/s3/s3events` 已移除，请使用 [`integrations/notify/sns`](integrations/notify/sns)
+实现“刷新成功后确认”的 S3 变更通知。
 
 加载方式与限制见[嵌入文件与云端来源](docs/cookbook/sources/cloud.md)。云 SDK 位于独立
 模块；除 S3 加载器外，表中其他云加载器和三个通知模块均在 v1.2.0 新增。
@@ -314,7 +313,7 @@ type Database struct {
 v1.6.0 的 `default:"…"` 在类型解码前只填充缺失键：`5s` 转为 `time.Duration`，
 `primary,replica` 转为列表；显式 false、0 和空字符串保留，null 视为键已存在而不注入默认值。
 `Explain` 以 `LayerDefault` 记录注入值的来源。`fc:"default=…"` 已在 v1.7.0 移除，
-残留的声明会导致构造失败；请改用 `default:"…"`，计算型默认值或需替换零值时使用 `Defaulter.Defaults`。字段约束先于 `WithValidate` 和 `WithPolicy`
+残留的声明会导致构造失败；请改用 `default:"…"`，计算型默认值或需替换零值时使用 `Defaulter.Defaults`。字段约束先于 `WithValidator` 和 `WithPolicy`
 执行；策略警告允许发布，错误级发现阻止发布。标签约束不遍历集合元素，
 此类检查使用自定义 validator。
 对指针字段，`required` 检查是否为 nil；`min`、`max` 和 `oneof` 检查指向的值，

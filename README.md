@@ -292,10 +292,9 @@ import `time` for the interval. `Load` starts no workers and ignores these optio
 The application owns SDK clients and provisions a separate queue/subscription for
 each independent replica that must receive every change.
 See [cloud notifications](docs/cookbook/sources/cloud-notifications.md) for routing,
-retries, dead letters and periodic reconciliation. `s3events` is deprecated in v1.3.0; use
-[`integrations/notify/sns`](integrations/notify/sns). Its existing Watch
-uses best-effort EventBridge → SQS notification and acknowledges before Manager
-reload completes; use the new consumer for refresh-before-ack behavior.
+retries, dead letters and periodic reconciliation. Use
+[`integrations/notify/sns`](integrations/notify/sns) for refresh-before-ack S3
+notifications (`providers/s3/s3events` has been removed).
 
 See [embedded files and cloud sources](docs/cookbook/sources/cloud.md) for loading
 and limits. Cloud SDKs live in independent modules. Except for the S3 loader, the
@@ -340,7 +339,7 @@ In v1.6.0, `default:"…"` fills absent keys before typed decoding: `5s` becomes
 strings are retained, while null counts as present. `Explain` records injected
 defaults as `LayerDefault`.
 `fc:"default=…"` was removed in v1.7.0 and now fails construction; use
-`default:"…"`, or `Defaulter.Defaults` for computed defaults and zero values. Field constraints run before `WithValidate` and
+`default:"…"`, or `Defaulter.Defaults` for computed defaults and zero values. Field constraints run before `WithValidator` and
 `WithPolicy`; policy warnings allow publication and error-severity findings reject it. Tags do not validate
 collection elements; use a validator for those checks.
 For pointers, `required` checks for nil; `min`, `max` and `oneof` check the

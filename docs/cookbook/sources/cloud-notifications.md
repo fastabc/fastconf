@@ -117,7 +117,7 @@ refreshes are not deleted; settlement failures, including batch `Failed` entries
 are reported. SDK HTTP timeouts must cover long polling. Settlement has a separate
 5-second timeout, leaving another 5 seconds for transport overhead.
 
-`providers/s3/s3events` has been deprecated since v1.3.0 and remains until v2.
+`providers/s3/s3events` has been removed; use `integrations/notify/sns` instead.
 Its asynchronous Watch can delete events before a reload completes. Retain the
 S3 loader and migrate notification handling to this synchronous SNS consumer.
 Do not run both consumers against the same queue; retain periodic reloads during
