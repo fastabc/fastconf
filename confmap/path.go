@@ -71,8 +71,11 @@ func SetDotted(root map[string]any, dotted string, v any) {
 }
 
 // SetStrict writes value at keys without overwriting existing leaves or
-// conflicting leaf/branch nodes, rejecting empty key segments.
+// conflicting leaf/branch nodes, rejecting a nil root or empty key segments.
 func SetStrict(root map[string]any, keys []string, value any) error {
+	if root == nil {
+		return errors.New("nil root map")
+	}
 	for i, key := range keys {
 		if key == "" {
 			return errors.New("empty key segment")

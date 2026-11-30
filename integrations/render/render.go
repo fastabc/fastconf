@@ -47,8 +47,8 @@ type Options struct {
 	FileMode os.FileMode
 	// HookTimeout caps each hook invocation (default 5s).
 	HookTimeout time.Duration
-	// OnError, when non-nil, receives every render/write/hook failure
-	// in addition to the slog logger (the manager's default).
+	// OnError, when non-nil, receives every render/write/hook failure.
+	// When nil, failures are silently ignored.
 	OnError func(err error)
 	// SkipFirstHook, when true, writes the file once on Wire() but does
 	// NOT fire hooks for that initial render. Use when downstream

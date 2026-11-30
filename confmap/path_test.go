@@ -69,3 +69,32 @@ func TestPath_MissingAndEmpty(t *testing.T) {
 		t.Fatalf("Split = %v", parts)
 	}
 }
+
+func TestSetStrict(t *testing.T) {
+	if err := confmap.SetStrict(nil, []string{"a"}, 1); err == nil {
+		t.Fatal("expected error for nil root map")
+	}
+	root := map[string]any{}
+	if err := confmap.SetStrict(root, []string{"db", "host"}, "localhost"); err != nil {
+		t.Fatalf("SetStrict nested: %v", err)
+	}
+	if err := confmap.SetStrict(root, []string{"db", "port"}, 5432); err != nil {
+		t.Fatalf("SetStrict sibling: %v", err)
+	}
+	if err := confmap.SetStrict(root, []string{"db", ""}, "bad"); err == nil {
+		t.Fatal("expected error for empty key segment")
+	}
+	if err := confmap.SetStrict(root, []string{"db", "host"}, "dup"); err == nil {
+		t.Fatal("expected error for conflicting key")
+	}
+	if err := confmap.SetStrict(root, []string{"db", "host", "sub"}, "leaf-branch"); err == nil {
+		t.Fatal("expected error for conflicting leaf and branch")
+	}
+	if err := confmap.SetStrict(root, []string{"db"}, "branch-leaf"); err == nil {
+		t.Fatal("expected error when overwriting branch with leaf")
+	}
+	want := map[string]any{"db": map[string]any{"host": "localhost", "port": 5432}}
+	if !reflect.DeepEqual(root, want) {
+		t.Fatalf("root = %#v; want %#v", root, want)
+	}
+}

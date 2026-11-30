@@ -453,7 +453,7 @@ type options struct {
 	historyCap     int
 	secretRedactor secret.Redactor
 	secretPaths    []string
-	// YAMLBridge decodes *T through yaml instead of the default json bridge.
+	// yamlBridge decodes *T through yaml instead of the default json bridge.
 	yamlBridge      bool
 	unknownFields   UnknownFields
 	tracer          obs.Tracer

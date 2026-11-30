@@ -14,7 +14,11 @@ func NewLoadGate() LoadGate {
 }
 
 // Acquire blocks until the gate is acquired or ctx is canceled.
+// LoadGate must be created with NewLoadGate.
 func (g LoadGate) Acquire(ctx context.Context) error {
+	if g.ch == nil {
+		panic("contracts: uninitialized LoadGate; use NewLoadGate")
+	}
 	select {
 	case g.ch <- struct{}{}:
 	case <-ctx.Done():
@@ -30,5 +34,8 @@ func (g LoadGate) Acquire(ctx context.Context) error {
 
 // Release frees the gate acquired by a prior Acquire call.
 func (g LoadGate) Release() {
+	if g.ch == nil {
+		panic("contracts: uninitialized LoadGate; use NewLoadGate")
+	}
 	<-g.ch
 }
