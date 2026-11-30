@@ -1,7 +1,7 @@
 # Extensions: add a source or policy
 
 Start with [one-shot loading](load.md) or [dynamic management](dynamic.md), then
-add the extensions your application needs. The local provider and `policy.Func`
+add the extensions your application needs. The local provider and `policy.NewFunc`
 examples below ship with the root module, require Go 1.25+, and need no external
 services.
 
@@ -26,7 +26,7 @@ selection variables so strict decoding does not treat them as unknown fields.
 
 Complete program: [examples/reload](../../examples/reload/README.md).
 Import `github.com/fastabc/fastconf/policy` and add business rules with
-`WithPolicy(policy.Func[Config]{...})`. Run `go run ./examples/reload` to see field
+`WithPolicy(policy.NewFunc[Config](...))`. Run `go run ./examples/reload` to see field
 validation rejection, policy rejection, policy warnings, a successful commit,
 rollback, and source-file repair.
 
@@ -47,7 +47,7 @@ Extensions in the root module need no separate installation. Choose by use case:
 | Custom sources | `contracts.Provider`, optional `contracts.Watcher` / `Describer` | [Custom providers](../cookbook/sources/custom-provider.md), including v1.3.0 helpers |
 | Encoded document generation | `contracts.Generator` / `WithGenerator` | [Generators](../cookbook/processing/generators.md) |
 | Post-merge transformations | `transform` / `WithTransform` | Environment substitution, field aliases, deletion and schema migration chains |
-| Type conversion and business validation | `codec` / `WithTypedHook`, `WithValidator`, `policy.Func` | [Conversion and validation recipes](../cookbook/README.md#merge-conversion-and-validation) |
+| Type conversion and business validation | `codec` / `WithTypedHook`, `WithValidator`, `policy.NewFunc` | [Conversion and validation recipes](../cookbook/README.md#merge-conversion-and-validation) |
 | File output | `integrations/render` | Generate configuration for file-based daemons; see below |
 
 ## Optional modules
@@ -105,9 +105,11 @@ identical bytes skip the write. Render or write failures preserve the existing
 file. A post-write hook failure does not roll back the file or configuration
 snapshot.
 
-The renderer, write and subsequent hooks run synchronously and can delay the
-writer; bound external operations. Handle failures through `Options.OnError`.
-Initial rendering failures also use that callback and may not be returned by
-`Wire`. Call the returned cancel function to unsubscribe, and close the Manager
-when the service exits. Full interfaces and contract tests are in
+The renderer, write and subsequent hooks run synchronously by default and can
+delay the writer; set `Options.Async = true` to run post-initial updates
+asynchronously, and bound external operations. Initial render or write failures
+are returned directly by `Wire` (which also cleans up the subscription);
+subsequent failures are reported through `Options.OnError`. Call the returned
+cancel function to unsubscribe, and close the Manager when the service exits.
+Full interfaces and contract tests are in
 [`integrations/render`](../../integrations/render).

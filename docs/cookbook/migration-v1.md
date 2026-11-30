@@ -326,3 +326,17 @@ as well, since they can replace zero values. See
 [the missing/zero/null matrix](processing/field-meta.md#missing-zero-and-null).
 Use UnknownError for new struct configurations, or supply WithLogger explicitly
 when retaining UnknownWarn during a migration.
+
+## Upgrading from v1.7.0 to v1.8.0
+
+v1.8.0 cleans up deprecated shims, unifies extension signatures, and tightens runtime safety:
+
+- **`History.Rollback(ctx, target)`**: `RollbackContext` has been merged into `Rollback(ctx, target)` so every rollback call accepts a `context.Context`.
+- **`WithSecretResolver(r ...SecretResolver)`**: `WithSecretResolvers` was merged into variadic `WithSecretResolver`. Pass resolvers obtained from `PrefixSecretResolver(name, prefix, fn)` (which returns `(SecretResolver, error)`).
+- **`codec.TypedHook`**: Unified to `Convert(raw any, target reflect.Type) (any, error)` and removed `TypedHookWithTarget`. `DefaultTypedHooks()` now includes `URLHook` and `NamedPrimitiveHook`; user hooks registered via `WithTypedHook` take precedence over defaults. Unused `IPHook` and `RegexHook` were removed.
+- **`policy.NewFunc[T](name, fn)`**: Replaces the exported `policy.Func[T]{N, Fn}` struct literal and validates non-empty names and non-nil functions.
+- **`observe.MetricsSink`**: `ReloadFinished(trigger, dur, ok)` and `StageDuration(stage, trigger, dur, ok)` now include the bounded `trigger` label (propagated to `observability/metrics/prometheus`).
+- **`transform.Env()`**: Replaces `transform.EnvSubst` / `transform.EnvSubstWith` (use `transform.Interpolate` for full `${VAR:default}` and cross-field expansion).
+- **`providers/s3.New(cfg, client, opts...)`**: Unified constructor requiring an application-owned S3 client; removed static `Credentials`, `NewWithClient`, and `FromURL`.
+- **Naming alignments**: `ReloadCause.Key` → `ReloadCause.WatchDir`; `dotenv.AutoDotEnvPaths` → `dotenv.AutoPaths`; `k8s.DownwardProvider` → `k8s.Provider`; `cliflag.New(data, opts...)` now deep-clones `data` and accepts `cliflag.WithPriority`.
+- **`integrations/render.Wire`**: Now returns initial render/write errors synchronously (and cleans up subscriptions on failure); use `Options.Async = true` for asynchronous post-initial updates.

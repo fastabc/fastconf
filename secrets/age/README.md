@@ -11,9 +11,9 @@ the repository's temporary workspace.
 ```go
 dec, err := age.NewDecrypter(bytes.NewReader(identityFile))
 if err != nil { return err }
-mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolvers(
-    fastconf.PrefixSecretResolver("age", age.Prefix, dec),
-))
+resolver, err := fastconf.PrefixSecretResolver("age", age.Prefix, dec)
+if err != nil { return err }
+mgr, err := fastconf.New[Config](ctx, fastconf.WithSecretResolver(resolver))
 if err != nil { return err }
 defer mgr.Close()
 // Keep the manager alive while the application uses its configuration.

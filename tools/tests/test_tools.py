@@ -44,13 +44,35 @@ class LocalLinksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "docs").mkdir()
-            (root / "a b.md").touch()
+            (root / "a b.md").write_text("# Heading\n")
             (root / "docs/page.md").write_text(
+                "# Heading\n\n"
                 "[relative](../a%20b.md#heading) [root](/a%20b.md) "
                 "[anchor](#heading) [broken](missing.md) [url](https://example.test/no)"
             )
             self.assertEqual(list(links.missing_links(root, ["docs/page.md", "deleted.md"])),
                              ["docs/page.md: missing missing.md"])
+
+    def test_missing_and_duplicate_anchors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "target.md").write_text(
+                "# Intro\n\n## Section\n\n## Section\n\n## Upgrading from v1.7.0 to v1.8.0\n"
+            )
+            (root / "page.md").write_text(
+                "[ok1](target.md#section) "
+                "[ok2](target.md#section-1) "
+                "[ok3](target.md#upgrading-from-v170-to-v180) "
+                "[bad-cross](target.md#missing-section) "
+                "[bad-local](#nonexistent)\n"
+            )
+            self.assertEqual(
+                list(links.missing_links(root, ["page.md"])),
+                [
+                    "page.md: missing anchor target.md#missing-section",
+                    "page.md: missing anchor #nonexistent",
+                ],
+            )
 
 
 class ReleaseNotesTest(unittest.TestCase):

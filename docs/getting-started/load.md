@@ -59,8 +59,9 @@ go run ./examples/single-file
 
 ## 需要更多控制时
 
-`LoadFile` 不接受选项。已有的 `Load[T](ctx, opts...)` 返回 `*State[T]`，
-适合多源合并、诊断、自定义校验或只有 YAML 标签的结构体。例如：
+`LoadFile[T](path, opts...)` 支持传入 `WithFS`、`WithDecodeFormat`、`WithUnknownFields`、
+`WithTypedHook`、`WithValidator`、`WithPolicy`、`WithTransform` 等加载选项。若需要多源合并、
+快照诊断或运行期热更新，请使用返回 `*State[T]` 的 `Load[T](ctx, opts...)`：
 
 ```go
 state, err := fastconf.Load[Config](ctx,

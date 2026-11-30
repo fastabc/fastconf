@@ -66,5 +66,6 @@ go run ./examples/features
 ```
 
 The `feature` package is a local rule evaluator. It does not implement an
-OpenFeature SDK provider. Hashing uses the anchor alone; separate flag cohorts
-need a flag namespace in the supplied anchor.
+OpenFeature SDK provider. Rollout hashing automatically salts the anchor with
+the rule's key (`Rule.Key`), so different flags with the same `hashKey` get
+independent cohorts without needing manual namespacing.
