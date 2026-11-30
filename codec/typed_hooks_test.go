@@ -49,7 +49,7 @@ func TestApply_NilPlanIsNoop(t *testing.T) {
 }
 
 func TestDurationHook_NumericPassthrough(t *testing.T) {
-	got, err := codec.DurationHook{}.Convert(int64(1000))
+	got, err := codec.DurationHook{}.Convert(int64(1000), nil)
 	if err != nil || got != int64(1000) {
 		t.Errorf("numeric should pass through: got=%v err=%v", got, err)
 	}

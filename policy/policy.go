@@ -2,7 +2,11 @@
 // preserve the old snapshot. Heavy backends live in github.com/fastabc/fastconf/policy/opa and github.com/fastabc/fastconf/cue/policy.
 package policy
 
-import "context"
+import (
+	"context"
+	"errors"
+	"strings"
+)
 
 // Severity classifies a Violation. Manager treats Error as a hard reload failure; Warning is
 // recorded (Plan reports it) but does not block the swap.
@@ -43,16 +47,22 @@ type Policy[T any] interface {
 	Evaluate(ctx context.Context, in Input[T]) ([]Violation, error)
 }
 
-// Func adapts a free function into a Policy.
-type Func[T any] struct {
-	N  string
-	Fn func(context.Context, Input[T]) ([]Violation, error)
+type funcPolicy[T any] struct {
+	name string
+	fn   func(context.Context, Input[T]) ([]Violation, error)
 }
 
-// Name implements Policy.
-func (f Func[T]) Name() string { return f.N }
+func (p *funcPolicy[T]) Name() string { return p.name }
 
-// Evaluate implements Policy.
-func (f Func[T]) Evaluate(ctx context.Context, in Input[T]) ([]Violation, error) {
-	return f.Fn(ctx, in)
+func (p *funcPolicy[T]) Evaluate(ctx context.Context, in Input[T]) ([]Violation, error) {
+	return p.fn(ctx, in)
+}
+
+// NewFunc adapts a free function into a named Policy, rejecting empty names or
+// nil evaluation functions at construction time.
+func NewFunc[T any](name string, fn func(context.Context, Input[T]) ([]Violation, error)) (Policy[T], error) {
+	if strings.TrimSpace(name) == "" || fn == nil {
+		return nil, errors.New("policy: name and evaluation function are required")
+	}
+	return &funcPolicy[T]{name: name, fn: fn}, nil
 }

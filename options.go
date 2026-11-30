@@ -543,15 +543,12 @@ func checkTypedOptions[T any](o *options) error {
 }
 
 func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
-	// Build the typed hook plan once. Defaults are included unless
-	// WithoutDefaultTypedHooks was set.
-	hooks := []codec.TypedHook{}
-	if !o.disableDefaultHooks {
-		hooks = append(hooks, codec.DefaultTypedHooks()...)
-	}
+	// User hooks registered via WithTypedHook have highest precedence so they
+	// can override built-in conversions (such as time.Duration or primitives).
+	hooks := make([]codec.TypedHook, 0, len(o.typedHooks)+4)
 	hooks = append(hooks, o.typedHooks...)
 	if !o.disableDefaultHooks {
-		hooks = append(hooks, codec.NamedPrimitiveHook{})
+		hooks = append(hooks, codec.DefaultTypedHooks()...)
 	}
 	if len(hooks) == 0 {
 		return nil

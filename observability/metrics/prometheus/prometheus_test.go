@@ -14,18 +14,18 @@ func TestSink_RecordsAllSeries(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := New(reg)
 
-	s.ReloadFinished(true, 5*time.Millisecond)
-	s.ReloadFinished(false, 1*time.Millisecond)
+	s.ReloadFinished("manual", 5*time.Millisecond, true)
+	s.ReloadFinished("manual", 1*time.Millisecond, false)
 	s.StateGeneration(7)
 	s.LayersTotal(4)
 	s.ProviderError("vault")
 	s.EventDropped("consul")
 
-	if got := testutil.ToFloat64(s.reloadTotal.WithLabelValues("ok")); got != 1 {
-		t.Fatalf("reload_total{ok}=%v want 1", got)
+	if got := testutil.ToFloat64(s.reloadTotal.WithLabelValues("manual", "ok")); got != 1 {
+		t.Fatalf("reload_total{manual,ok}=%v want 1", got)
 	}
-	if got := testutil.ToFloat64(s.reloadTotal.WithLabelValues("error")); got != 1 {
-		t.Fatalf("reload_total{error}=%v want 1", got)
+	if got := testutil.ToFloat64(s.reloadTotal.WithLabelValues("manual", "error")); got != 1 {
+		t.Fatalf("reload_total{manual,error}=%v want 1", got)
 	}
 	if got := testutil.ToFloat64(s.gen); got != 7 {
 		t.Fatalf("state_generation=%v want 7", got)
@@ -64,9 +64,9 @@ func TestSink_StageDuration(t *testing.T) {
 	reg := prometheus.NewRegistry()
 	s := New(reg)
 
-	s.StageDuration("merge", 250*time.Microsecond, true)
-	s.StageDuration("merge", 1*time.Millisecond, true)
-	s.StageDuration("validate", 5*time.Millisecond, false)
+	s.StageDuration("merge", "manual", 250*time.Microsecond, true)
+	s.StageDuration("merge", "manual", 1*time.Millisecond, true)
+	s.StageDuration("validate", "plan", 5*time.Millisecond, false)
 
 	mfs, err := reg.Gather()
 	if err != nil {

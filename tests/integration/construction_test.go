@@ -175,10 +175,13 @@ func TestDefaultsAreStable(t *testing.T) {
 
 func TestWithTenant_TagsCauseAndPolicy(t *testing.T) {
 	var seen []string
-	pol := policy.Func[appCfg]{N: "tenant", Fn: func(_ context.Context, in policy.Input[appCfg]) ([]policy.Violation, error) {
+	pol, err := policy.NewFunc[appCfg]("tenant", func(_ context.Context, in policy.Input[appCfg]) ([]policy.Violation, error) {
 		seen = append(seen, in.Tenant)
 		return nil, nil
-	}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	mgr, err := fastconf.New[appCfg](context.Background(), fastconf.WithFS(newFS(nil)), fastconf.WithTenant("acme"), fastconf.WithPolicy(pol))
 	if err != nil {
 		t.Fatal(err)

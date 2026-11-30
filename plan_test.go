@@ -234,12 +234,16 @@ func TestPlanPreservesEveryReport(t *testing.T) {
 						return nil
 					}))
 				}
-				opts = append(opts, WithPolicy(policy.Func[config]{N: "rules", Fn: func(_ context.Context, in policy.Input[config]) ([]policy.Violation, error) {
+				pol, err := policy.NewFunc[config]("rules", func(_ context.Context, in policy.Input[config]) ([]policy.Violation, error) {
 					if in.Config.Port != 0 {
 						return nil, nil
 					}
 					return []policy.Violation{{Path: "port", Rule: "warning", Severity: policy.SeverityWarning}, {Path: "count", Rule: "error", Severity: policy.SeverityError}}, nil
-				}}))
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				opts = append(opts, WithPolicy(pol))
 			}
 			m, err := New[config](context.Background(), opts...)
 			if err != nil {

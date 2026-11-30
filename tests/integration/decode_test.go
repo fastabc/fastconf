@@ -192,7 +192,7 @@ func (moodHook) Match(t reflect.Type) bool {
 	return t == reflect.TypeFor[Mood]()
 }
 
-func (moodHook) Convert(raw any) (any, error) {
+func (moodHook) Convert(raw any, _ reflect.Type) (any, error) {
 	switch v := raw.(type) {
 	case string:
 		switch v {
@@ -657,7 +657,7 @@ type kvLevel int
 type kvLevelHook struct{}
 
 func (kvLevelHook) Match(t reflect.Type) bool { return t == reflect.TypeFor[kvLevel]() }
-func (kvLevelHook) Convert(any) (any, error)  { return int64(7), nil }
+func (kvLevelHook) Convert(any, reflect.Type) (any, error) { return int64(7), nil }
 func TestKVStringLeaves_UserHookWinsOverNamedPrimitive(t *testing.T) {
 	type C struct {
 		Level kvLevel `json:"level"`

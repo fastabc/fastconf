@@ -3,8 +3,15 @@ package cliflag
 import (
 	"context"
 
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 )
+
+// Option configures a cliflag Provider during construction.
+type Option func(*Provider)
+
+// WithPriority overrides the default priority (contracts.PriorityCLI).
+func WithPriority(prio int) Option { return func(p *Provider) { p.priority = prio } }
 
 // Provider exposes explicitly set flags at PriorityCLI. Exclude parser defaults so they cannot
 // override configured file or environment values.
@@ -13,17 +20,21 @@ type Provider struct {
 	priority int
 }
 
-// New wraps explicitly set flags at [contracts.PriorityCLI]. Use [FromStdFlag] or
-// integrations/cli/pflag.FromChanged to exclude parser defaults.
-func New(data map[string]any) *Provider {
-	if data == nil {
-		data = map[string]any{}
+// New deep-clones data and wraps explicitly set flags at [contracts.PriorityCLI].
+// Use [FromStdFlag] or integrations/cli/pflag.FromChanged to exclude parser defaults.
+func New(data map[string]any, opts ...Option) *Provider {
+	cloned := confmap.DeepClone(data)
+	if cloned == nil {
+		cloned = map[string]any{}
 	}
-	return &Provider{data: data, priority: contracts.PriorityCLI}
+	p := &Provider{data: cloned, priority: contracts.PriorityCLI}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(p)
+		}
+	}
+	return p
 }
-
-// WithPriority overrides the default priority.
-func (p *Provider) WithPriority(prio int) *Provider { p.priority = prio; return p }
 
 // Name implements Provider.
 func (p *Provider) Name() string { return "cli" }
@@ -34,9 +45,6 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 }
 
 // Load implements contracts.Provider.
-func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
-	m, err := p.loadMap(ctx)
-	return contracts.Snapshot{Map: m}, err
+func (p *Provider) Load(_ context.Context) (contracts.Snapshot, error) {
+	return contracts.Snapshot{Map: confmap.DeepClone(p.data), Owned: true}, nil
 }
-
-func (p *Provider) loadMap(_ context.Context) (map[string]any, error) { return p.data, nil }

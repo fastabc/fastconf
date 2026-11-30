@@ -202,7 +202,7 @@ func TestReloadTriggerBackgroundPaths(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := awaitTrigger(t, causes, TriggerFile, reasonPrefix("fs:"))
-		if c.Key == "" {
+		if c.WatchDir == "" {
 			t.Fatalf("file commit has no Key: %+v", c)
 		}
 	})

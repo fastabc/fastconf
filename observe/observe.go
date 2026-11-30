@@ -192,17 +192,17 @@ func (a *AsyncObserver) Shutdown(ctx context.Context) error {
 // MetricsSink is the method set of the prometheus satellite's Sink
 // (observability/metrics/prometheus); Metrics adapts any value with it.
 type MetricsSink interface {
-	ReloadFinished(ok bool, dur time.Duration)
+	ReloadFinished(trigger string, dur time.Duration, ok bool)
+	StageDuration(stage, trigger string, dur time.Duration, ok bool)
 	StateGeneration(gen uint64)
 	LayersTotal(n int)
 	ProviderError(provider string)
 	EventDropped(source string)
-	StageDuration(stage string, dur time.Duration, ok bool)
 }
 
 // Metrics translates events into sink calls: reload results and stage
-// timings, the committed generation and layer count, provider errors and
-// dropped events.
+// timings (both tagged with the bounded ReloadTrigger), the committed
+// generation and layer count, provider errors and dropped events.
 func Metrics(sink MetricsSink) fastconf.Observer {
 	if sink == nil {
 		return Func(func(context.Context, fastconf.Event) {})
@@ -210,9 +210,9 @@ func Metrics(sink MetricsSink) fastconf.Observer {
 	return Func(func(_ context.Context, e fastconf.Event) {
 		switch ev := e.(type) {
 		case fastconf.ReloadFinished:
-			sink.ReloadFinished(ev.Err == nil, ev.Dur)
+			sink.ReloadFinished(string(ev.Trigger), ev.Dur, ev.Err == nil)
 		case fastconf.StageFinished:
-			sink.StageDuration(ev.Stage, ev.Dur, ev.Err == nil)
+			sink.StageDuration(ev.Stage, string(ev.Trigger), ev.Dur, ev.Err == nil)
 		case fastconf.Committed:
 			sink.StateGeneration(ev.Next)
 			sink.LayersTotal(ev.Layers)

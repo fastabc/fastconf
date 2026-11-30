@@ -120,7 +120,7 @@ func (m *Manager[T]) reload(ctx context.Context, trigger ReloadTrigger, reason, 
 		onDir = func(dir string) { m.watchSourceDir(ctx, dir) }
 	}
 	_, err := m.runTimedStage(ctx, trigger, "fastconf.assemble", func(ctx context.Context, sp Span) (err error) {
-		assembly, err = m.assembleSources(ctx, "", onDir, m.publishedFingerprint, extra...)
+		assembly, err = m.assembleForReload(ctx, "", onDir, m.publishedFingerprint, extra...)
 		if err == nil {
 			sp.SetAttribute("layers", int64(len(assembly.staged)))
 		}
@@ -396,7 +396,7 @@ func (m *Manager[T]) newCommittedState(pipeline *pipelineState[T], hash [32]byte
 		At:        now,
 		Revisions: collectProviderRevisions(pipeline.sources),
 		Tenant:    m.tenant,
-		Key:       key,
+		WatchDir:  key,
 	}
 	return m.newState(pipeline, hash, gen, cause)
 }
@@ -478,12 +478,12 @@ type ReloadCause struct {
 	Revisions map[string]string
 	// Tenant is the WithTenant id; empty unless the manager was tagged.
 	Tenant string
-	// Key, when non-empty, identifies the watched parent directory whose
+	// WatchDir, when non-empty, identifies the watched parent directory whose
 	// fsnotify event burst triggered this reload. Populated only for
 	// file-system driven reloads (the coalescer keys bursts by parent
 	// dir); empty for watcher errors ("fs-error:..."), manual,
 	// provider-driven, initial and rollback commits.
-	Key string
+	WatchDir string
 }
 
 // collectProviderRevisions extracts the per-provider revision map from sources;

@@ -17,9 +17,12 @@ type policyConfig struct {
 }
 
 func TestPolicy_RejectsInitialConfig(t *testing.T) {
-	deny := policy.Func[policyConfig]{N: "deny", Fn: func(context.Context, policy.Input[policyConfig]) ([]policy.Violation, error) {
+	deny, err := policy.NewFunc[policyConfig]("deny", func(context.Context, policy.Input[policyConfig]) ([]policy.Violation, error) {
 		return []policy.Violation{{Message: "denied", Severity: policy.SeverityError}}, nil
-	}}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
 	snapshot, err := fastconf.Load[policyConfig](context.Background(), fastconf.WithFS(fstest.MapFS{"conf.d/base/app.yaml": {Data: []byte("debug: true")}}), fastconf.WithPolicy(deny))
 	var denied *fastconf.PolicyError
 	if snapshot != nil || !errors.Is(err, fastconf.ErrInvalid) || !errors.As(err, &denied) {
@@ -45,12 +48,15 @@ func TestPolicy_PreviewAndPublication(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			fs := fstest.MapFS{"conf.d/base/app.yaml": {Data: []byte("debug: false")}}
-			p := policy.Func[policyConfig]{N: "guard", Fn: func(_ context.Context, in policy.Input[policyConfig]) ([]policy.Violation, error) {
+			p, err := policy.NewFunc[policyConfig]("guard", func(_ context.Context, in policy.Input[policyConfig]) ([]policy.Violation, error) {
 				if !in.Config.Debug {
 					return nil, nil
 				}
 				return tc.findings, tc.evaluationErr
-			}}
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 			m, err := fastconf.New[policyConfig](context.Background(), fastconf.WithFS(fs), fastconf.WithPolicy(p))
 			if err != nil {
 				t.Fatal(err)
@@ -113,11 +119,15 @@ func TestPolicy_PreviewAndPublication(t *testing.T) {
 
 func TestWithPolicy_RegistrationOrder(t *testing.T) {
 	var ran []string
-	p := func(name string) policy.Func[policyConfig] {
-		return policy.Func[policyConfig]{N: name, Fn: func(context.Context, policy.Input[policyConfig]) ([]policy.Violation, error) {
+	p := func(name string) policy.Policy[policyConfig] {
+		pol, err := policy.NewFunc[policyConfig](name, func(context.Context, policy.Input[policyConfig]) ([]policy.Violation, error) {
 			ran = append(ran, name)
 			return nil, nil
-		}}
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return pol
 	}
 	_, err := fastconf.Load[policyConfig](context.Background(), fastconf.WithFS(fstest.MapFS{"conf.d/base/app.yaml": {Data: []byte("debug: false")}}), fastconf.WithPolicy(p("a")), fastconf.WithPolicy(p("b"), p("c")))
 	if err != nil {

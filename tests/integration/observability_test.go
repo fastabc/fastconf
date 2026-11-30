@@ -319,7 +319,7 @@ type promLike struct {
 	stages   map[string]bool
 }
 
-func (p *promLike) ReloadFinished(ok bool, _ time.Duration) {
+func (p *promLike) ReloadFinished(_ string, _ time.Duration, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if ok {
@@ -337,7 +337,7 @@ func (p *promLike) ProviderError(string) {}
 
 func (p *promLike) EventDropped(string) {}
 
-func (p *promLike) StageDuration(stage string, _ time.Duration, ok bool) {
+func (p *promLike) StageDuration(stage, _ string, _ time.Duration, ok bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.stages[stage] = ok

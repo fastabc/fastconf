@@ -86,12 +86,12 @@ func TestNamedPrimitiveHook(t *testing.T) {
 		if !h.Match(tc.typ) {
 			t.Fatal(tc.typ)
 		}
-		got, err := h.ConvertWithTarget(tc.in, tc.typ)
+		got, err := h.Convert(tc.in, tc.typ)
 		if err != nil || got != tc.want {
 			t.Fatalf("%v %v", got, err)
 		}
 	}
-	if _, err := h.ConvertWithTarget("x", reflect.TypeFor[Level]()); err == nil {
+	if _, err := h.Convert("x", reflect.TypeFor[Level]()); err == nil {
 		t.Fatal("accepted invalid int")
 	}
 	if !h.Match(reflect.TypeFor[time.Duration]()) {

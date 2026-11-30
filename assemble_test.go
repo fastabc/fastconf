@@ -35,7 +35,7 @@ func TestAssemble_RegistersDirectoriesBeforeFailure(t *testing.T) {
 			}
 			defer m.lifetimeCancel()
 			var registered []string
-			_, err = m.assembleSources(context.Background(), "", func(dir string) {
+			_, err = m.assembleForReload(context.Background(), "", func(dir string) {
 				registered = append(registered, dir)
 			}, [32]byte{})
 			if !errors.Is(err, tc.want) {
@@ -86,7 +86,7 @@ func TestAssemble_CtxCanceled_NoProviderCalled(t *testing.T) {
 	canceledCtx, cancel := context.WithCancel(context.Background())
 	cancel()
 
-	_, err = m.assemble(canceledCtx, "")
+	_, err = m.assembleForPlan(canceledCtx, "")
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("assemble(canceledCtx) err = %v, want context.Canceled", err)
 	}

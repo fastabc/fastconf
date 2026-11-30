@@ -144,7 +144,7 @@ func ExampleEnv(t reflect.Type, prefix, sep string) ([]byte, error) {
 			if meta.HasDefault {
 				v, err := defaultValue(ft, meta.Default)
 				if err != nil {
-					return nilEnvError(f.Name, err)
+					return envDefaultError(f.Name, err)
 				}
 				if list, ok := v.([]any); ok {
 					parts := make([]string, len(list))
@@ -157,7 +157,7 @@ func ExampleEnv(t reflect.Type, prefix, sep string) ([]byte, error) {
 					if needsJSON || strings.HasPrefix(value, "[") {
 						encoded, err := json.Marshal(list)
 						if err != nil {
-							return nilEnvError(f.Name, err)
+							return envDefaultError(f.Name, err)
 						}
 						value = string(encoded)
 					}
@@ -177,6 +177,6 @@ func ExampleEnv(t reflect.Type, prefix, sep string) ([]byte, error) {
 	}
 	return []byte(b.String()), nil
 }
-func nilEnvError(name string, err error) error {
+func envDefaultError(name string, err error) error {
 	return fmt.Errorf("schema: %s default: %w", name, err)
 }

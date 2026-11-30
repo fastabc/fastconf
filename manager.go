@@ -3,6 +3,7 @@ package fastconf
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/fcerr"
+	"github.com/fastabc/fastconf/internal/scan"
 	"github.com/fastabc/fastconf/internal/secret"
 	"github.com/fastabc/fastconf/internal/typeinfo"
 	"github.com/fastabc/fastconf/internal/watcher"
@@ -120,46 +122,55 @@ func (m *Manager[T]) load(ctx context.Context) (*State[T], error) {
 	return m.Snapshot(), nil
 }
 
-// newManager resolves options and prepares shared state without loading sources
-// or starting workers. New and Load differ only in their lifecycle ownership.
-func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err error) {
-	o, err := resolveOptions(opts)
+// prepareEvalEngine resolves options, validates struct metadata/defaults, and
+// builds the typed hook plan shared by LoadFile, Load and Manager.
+func prepareEvalEngine[T any](ctx context.Context, opts []Option) (o options, hookPlan *codec.TypedHookPlan, defs []typeinfo.TagDefault, err error) {
+	o, err = resolveOptions(opts)
 	if err != nil {
-		return nil, err
+		return o, nil, nil, err
 	}
-	if err := checkTypedOptions[T](&o); err != nil {
-		return nil, err
+	if err = checkTypedOptions[T](&o); err != nil {
+		return o, nil, nil, err
 	}
 	if !o.yamlBridge {
 		warnIfYAMLOnlyTags[T](ctx, o.logger)
 	} else if path, pkg, ok := typeinfo.ForeignYAMLNodeHook(reflect.TypeFor[T]()); ok {
-		// The bridge would skip the hook and decode field by field without error.
-		return nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
+		return o, nil, nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
 			fcerr.ErrFastConf, path, pkg, typeinfo.BridgeYAMLPkg)
 	}
-	if err := typeinfo.ValidateFCTags(reflect.TypeFor[T]()); err != nil {
-		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
+	if err = typeinfo.ValidateFCTags(reflect.TypeFor[T]()); err != nil {
+		return o, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
 	}
-	defs, err := typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.yamlBridge)
+	defs, err = typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.yamlBridge)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
+		return o, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
 	}
 	defer recoverPanic(ctx, o.logger, "default-tag", &err)
-	hookPlan := buildTypedHookPlan[T](&o)
+	hookPlan = buildTypedHookPlan[T](&o)
 	if len(defs) > 0 {
 		tree := map[string]any{}
 		typeinfo.InjectTagDefaults(tree, defs, true, nil)
-		if err := hookPlan.Apply(tree); err != nil {
-			return nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+		if err = hookPlan.Apply(tree); err != nil {
+			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
 		}
-		input, err := encodeBridgeInput(tree, o.yamlBridge)
-		if err != nil {
-			return nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+		input, encErr := encodeBridgeInput(tree, o.yamlBridge)
+		if encErr != nil {
+			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, encErr)
 		}
 		defer input.release()
-		if err := input.decode(new(T), false); err != nil {
-			return nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+		if decErr := input.decode(new(T), false); decErr != nil {
+			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, decErr)
 		}
+	}
+	return o, hookPlan, defs, nil
+}
+
+// newManager resolves options and prepares shared state without loading sources
+// or starting workers. New and Load differ only in their lifecycle ownership.
+func newManager[T any](ctx context.Context, opts []Option) (*Manager[T], error) {
+	o, hookPlan, defs, err := prepareEvalEngine[T](ctx, opts)
+	if err != nil {
+		return nil, err
 	}
 	// ctx bounds initialisation only: background work keeps its values
 	// (trace ids, loggers) but ends solely via Close/Shutdown.
@@ -285,14 +296,59 @@ func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 		WithUnknownFields(UnknownError),
 	)
 	baseOpts = append(baseOpts, opts...)
-	m, err := newManager[T](ctx, baseOpts)
+	eng, err := newEvalEngine[T](ctx, baseOpts)
 	if err != nil {
 		return nil, err
 	}
-	defer m.lifetimeCancel()
-	defer recoverPanic(ctx, m.opts.logger, "assemble", &err)
+	defer recoverPanic(ctx, eng.opts.logger, "assemble", &err)
 
-	file, err := os.Open(path)
+	tree, err := readAndDecodeSingleFile(eng.opts.fsys, path)
+	if err != nil {
+		return nil, err
+	}
+	p := &pipelineState[T]{
+		trigger: TriggerInitial,
+		reason:  "load-file",
+		staged: []stagedLayer{{
+			src:  SourceRef{Path: path, Kind: LayerMerge, Priority: scan.BandFileBase},
+			data: tree,
+		}},
+		strict:    eng.opts.strict,
+		mergeKeys: eng.opts.mergeKeys,
+	}
+	if err := eng.runStages(ctx, p); err != nil {
+		return nil, err
+	}
+	return p.target, nil
+}
+
+// newEvalEngine prepares a lightweight stateless Manager shell for single-file
+// loading without allocating channels, watchers, history rings or redaction plans.
+func newEvalEngine[T any](ctx context.Context, opts []Option) (*Manager[T], error) {
+	o, hookPlan, defs, err := prepareEvalEngine[T](ctx, opts)
+	if err != nil {
+		return nil, err
+	}
+	return &Manager[T]{
+		opts:          o,
+		stages:        defaultStages[T](),
+		typedHookPlan: hookPlan,
+		tagDefaults:   defs,
+		tenant:        o.tenant,
+		lifetime:      ctx,
+	}, nil
+}
+
+func readAndDecodeSingleFile(fsys fs.FS, path string) (map[string]any, error) {
+	var (
+		file fs.File
+		err  error
+	)
+	if fsys != nil {
+		file, err = fsys.Open(path)
+	} else {
+		file, err = os.Open(path)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrProvider, err)
 	}
@@ -323,24 +379,5 @@ func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 			tree = decoded
 		}
 	}
-	m.opts.addProvider(decodedFile{name: path, tree: tree})
-	state, err := m.load(ctx)
-	if err != nil {
-		return nil, err
-	}
-	return state.Value(), nil
-}
-
-// decodedFile is LoadFile's already-decoded document. Decoding before Load keeps
-// syntax errors classified as ErrDecode, as in directory discovery, rather than
-// as provider failures.
-type decodedFile struct {
-	name string
-	tree map[string]any
-}
-
-func (f decodedFile) Name() string { return f.name }
-
-func (f decodedFile) Load(context.Context) (contracts.Snapshot, error) {
-	return contracts.Snapshot{Map: f.tree, Owned: true}, nil
+	return tree, nil
 }

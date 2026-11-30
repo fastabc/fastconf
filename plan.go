@@ -114,7 +114,7 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 
 	var assembly assemblyResult
 	_, err := m.runTimedStage(ctx, TriggerPlan, "fastconf.assemble", func(ctx context.Context, sp Span) (err error) {
-		assembly, err = m.assemble(ctx, hostname)
+		assembly, err = m.assembleForPlan(ctx, hostname)
 		if err == nil {
 			sp.SetAttribute("layers", int64(len(assembly.staged)))
 		}
@@ -150,7 +150,7 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 	return &PlanResult[T]{
 		Proposed:   proposed,
 		Diff:       diff,
-		Validators: pipeline.reports,
+		Validators: pipeline.validatorReports,
 		Policies:   pipeline.policyViolations,
 	}, nil
 }

@@ -245,11 +245,11 @@ func TestMergeKeysCachedPerMeta(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = m.Close() }()
-	first, err := m.assemble(context.Background(), "")
+	first, err := m.assembleForPlan(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := m.assemble(context.Background(), "")
+	second, err := m.assembleForPlan(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestMergeKeysCachedPerMeta(t *testing.T) {
 		t.Fatal("mergeKeys rebuilt although _meta.yaml did not change")
 	}
 	fs["conf.d/_meta.yaml"] = &fstest.MapFile{Data: []byte("spec:\n  mergeKeys:\n    containers: id\n")}
-	third, err := m.assemble(context.Background(), "")
+	third, err := m.assembleForPlan(context.Background(), "")
 	if err != nil {
 		t.Fatal(err)
 	}

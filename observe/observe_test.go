@@ -84,7 +84,7 @@ func TestAsync_ConcurrentCloseAccountsForEveryEvent(t *testing.T) {
 
 type metricSink struct{ calls []string }
 
-func (s *metricSink) ReloadFinished(ok bool, _ time.Duration) {
+func (s *metricSink) ReloadFinished(trigger string, _ time.Duration, ok bool) {
 	if ok {
 		s.calls = append(s.calls, "reload-ok")
 	} else {
@@ -100,7 +100,7 @@ func (s *metricSink) ProviderError(string) { s.calls = append(s.calls, "provider
 
 func (s *metricSink) EventDropped(string) { s.calls = append(s.calls, "dropped") }
 
-func (s *metricSink) StageDuration(_ string, _ time.Duration, ok bool) {
+func (s *metricSink) StageDuration(_, trigger string, _ time.Duration, ok bool) {
 	if !ok {
 		s.calls = append(s.calls, "stage-error")
 	}

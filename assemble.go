@@ -92,14 +92,14 @@ type rootMetaSettings struct {
 // A preview may add decoded layers to the writer-owned cache but never evicts
 // entries: its hypothetical hostname or inputs can select different files, and
 // the live reload set must stay cached.
-func (m *Manager[T]) assemble(ctx context.Context, hostnameOverride string, extra ...stagedLayer) (assemblyResult, error) {
+func (m *Manager[T]) assembleForPlan(ctx context.Context, hostnameOverride string, extra ...stagedLayer) (assemblyResult, error) {
 	return m.assembleInputs(ctx, hostnameOverride, nil, [32]byte{}, true, extra...)
 }
 
-// assembleSources assembles a live reload. onDir subscribes discovered
+// assembleForReload assembles a live reload. onDir subscribes discovered
 // directories; unchanged permits the live-input shortcut, and a zero
 // fingerprint forces decoding. The layer cache is trimmed to this reload's files.
-func (m *Manager[T]) assembleSources(ctx context.Context, hostnameOverride string, onDir func(string), unchanged [32]byte, extra ...stagedLayer) (assemblyResult, error) {
+func (m *Manager[T]) assembleForReload(ctx context.Context, hostnameOverride string, onDir func(string), unchanged [32]byte, extra ...stagedLayer) (assemblyResult, error) {
 	return m.assembleInputs(ctx, hostnameOverride, onDir, unchanged, false, extra...)
 }
 

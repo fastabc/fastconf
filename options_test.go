@@ -292,7 +292,11 @@ func TestMismatchedValidatorFailsConstruction(t *testing.T) {
 
 func TestMismatchedPolicyFailsConstruction(t *testing.T) {
 	type other struct{ X int }
-	assertMismatchedOption(t, WithPolicy(policy.Func[other]{N: "test", Fn: func(context.Context, policy.Input[other]) ([]policy.Violation, error) { return nil, nil }}))
+	pol, err := policy.NewFunc[other]("test", func(context.Context, policy.Input[other]) ([]policy.Violation, error) { return nil, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMismatchedOption(t, WithPolicy(pol))
 }
 
 func assertMismatchedOption(t *testing.T, opt Option) {

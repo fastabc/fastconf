@@ -14,7 +14,7 @@ import (
 )
 
 // NamedPrimitiveHook is a fallback for named numeric and boolean types without
-// their own unmarshaler. Register it after application hooks.
+// their own unmarshaler.
 type NamedPrimitiveHook struct{ StringPrimitiveHook }
 
 func (NamedPrimitiveHook) Match(t reflect.Type) bool {
@@ -32,11 +32,14 @@ func (NamedPrimitiveHook) Match(t reflect.Type) bool {
 	return false
 }
 
-// defaultTypedHooks returns the hook slice used by DefaultTypedHooks. Keeping the constructor
-// private lets the public API delegate cleanly while keeping the implementation next to the hook
-// types.
+// defaultTypedHooks returns the built-in fallback hook chain.
 func defaultTypedHooks() []TypedHook {
-	return []TypedHook{DurationHook{}, StringPrimitiveHook{}}
+	return []TypedHook{
+		DurationHook{},
+		URLHook{},
+		StringPrimitiveHook{},
+		NamedPrimitiveHook{},
+	}
 }
 
 // DurationHook: "30s" → time.Duration(30 * time.Second). Both decode bridges accept the result:
@@ -47,7 +50,7 @@ var durationType = reflect.TypeOf(time.Duration(0))
 
 func (DurationHook) Match(t reflect.Type) bool { return t == durationType }
 
-func (DurationHook) Convert(raw any) (any, error) {
+func (DurationHook) Convert(raw any, _ reflect.Type) (any, error) {
 	switch v := raw.(type) {
 	case string:
 		d, err := time.ParseDuration(v)
@@ -71,10 +74,7 @@ var (
 
 func (URLHook) Match(t reflect.Type) bool { return t == urlType || t == urlValType }
 
-// Convert returns a *url.URL; ConvertWithTarget picks the value form for url.URL fields.
-func (h URLHook) Convert(raw any) (any, error) { return h.ConvertWithTarget(raw, urlType) }
-
-func (URLHook) ConvertWithTarget(raw any, target reflect.Type) (any, error) {
+func (URLHook) Convert(raw any, target reflect.Type) (any, error) {
 	s, ok := raw.(string)
 	if !ok {
 		return raw, nil
@@ -91,16 +91,12 @@ func (URLHook) ConvertWithTarget(raw any, target reflect.Type) (any, error) {
 
 // StringPrimitiveHook converts strings to bool, integer, unsigned or float kinds.
 // Named primitives are left to dedicated hooks; non-string inputs pass through.
-// It is included in DefaultTypedHooks.
 type StringPrimitiveHook struct{}
 
 // Match accepts unnamed (builtin) primitive numeric / bool types. Named types (PkgPath != "") are
 // excluded so DurationHook and similar keep their precedence.
 func (StringPrimitiveHook) Match(t reflect.Type) bool {
-	if t == nil {
-		return false
-	}
-	if t.PkgPath() != "" {
+	if t == nil || t.PkgPath() != "" {
 		return false
 	}
 	switch t.Kind() {
@@ -113,13 +109,11 @@ func (StringPrimitiveHook) Match(t reflect.Type) bool {
 	return false
 }
 
-// Convert without a target type cannot pick a parse strategy, so it returns raw untouched. The
-// walker uses ConvertWithTarget when the plan node records a target type.
-func (StringPrimitiveHook) Convert(raw any) (any, error) { return raw, nil }
-
-// ConvertWithTarget parses the string into the requested kind. Non-string raw values pass through
-// unchanged.
-func (StringPrimitiveHook) ConvertWithTarget(raw any, target reflect.Type) (any, error) {
+// Convert parses the string into the requested kind. Non-string raw values pass through unchanged.
+func (StringPrimitiveHook) Convert(raw any, target reflect.Type) (any, error) {
+	if target == nil {
+		return raw, nil
+	}
 	s, ok := raw.(string)
 	if !ok {
 		return raw, nil

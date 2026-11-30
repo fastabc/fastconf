@@ -14,31 +14,39 @@ import (
 )
 
 // TypedHook converts a raw value into the typed representation that the decode bridge expects for
-// a specific field type.
+// a specific destination field type target.
 type TypedHook interface {
 	// Match reports whether this hook applies to the given destination
 	// field type. The walker calls Match once per leaf, cached by type.
-	Match(t reflect.Type) bool
+	Match(target reflect.Type) bool
 	// Convert turns the raw value (usually string) into a value the
-	// decoder can natively assign to the target type. Returning (raw, nil)
-	// leaves the value untouched. Returning a value whose type is the
-	// destination type itself (e.g. *url.URL for a *url.URL field) assigns
-	// it directly after decoding, for types with no string wire form.
-	Convert(raw any) (any, error)
+	// decoder can natively assign to target. Returning (raw, nil) leaves
+	// the value untouched. Returning a value whose type is target itself
+	// (e.g. *url.URL for a *url.URL field) assigns it directly after
+	// decoding, for types with no string wire form.
+	Convert(raw any, target reflect.Type) (any, error)
 }
 
-// TypedHookWithTarget is an optional extension to TypedHook. When a hook implements this
-// interface, the walker calls ConvertWithTarget(raw, target) instead of Convert(raw), passing the
-// destination field's reflect.Type. This is required for hooks that handle a family of kinds (e.g.
-// StringPrimitiveHook) and need the target type to pick the right parse strategy.
-type TypedHookWithTarget interface {
-	TypedHook
-	ConvertWithTarget(raw any, target reflect.Type) (any, error)
+// TypedHookFunc adapts a pair of functions into a TypedHook.
+type TypedHookFunc struct {
+	MatchFn   func(reflect.Type) bool
+	ConvertFn func(raw any, target reflect.Type) (any, error)
 }
 
-// DefaultTypedHooks returns the built-in hook set. Hook implementations and ordering are defined
-// in typed_hooks_defaults.go. DurationHook is registered first so named primitive types win
-// dispatch over the generic StringPrimitiveHook. Install additional hooks via WithTypedHook.
+// Match implements TypedHook.
+func (f TypedHookFunc) Match(t reflect.Type) bool { return f.MatchFn != nil && f.MatchFn(t) }
+
+// Convert implements TypedHook.
+func (f TypedHookFunc) Convert(raw any, t reflect.Type) (any, error) {
+	if f.ConvertFn == nil {
+		return raw, nil
+	}
+	return f.ConvertFn(raw, t)
+}
+
+// DefaultTypedHooks returns the complete built-in fallback hook chain
+// (DurationHook, URLHook, StringPrimitiveHook, NamedPrimitiveHook).
+// User hooks registered via WithTypedHook take precedence over defaults.
 func DefaultTypedHooks() []TypedHook {
 	return defaultTypedHooks()
 }
@@ -252,13 +260,7 @@ func (p *TypedHookPlan) Apply(merged map[string]any) error {
 // apply returns v rewritten in place where possible; the caller stores the result.
 func (tp *typePlan) apply(v any) (any, error) {
 	if tp.hook != nil {
-		var converted any
-		var err error
-		if hwt, ok := tp.hook.(TypedHookWithTarget); ok && tp.target != nil {
-			converted, err = hwt.ConvertWithTarget(v, tp.target)
-		} else {
-			converted, err = tp.hook.Convert(v)
-		}
+		converted, err := tp.hook.Convert(v, tp.target)
 		if tp.direct && err == nil && converted != nil && reflect.TypeOf(converted) == tp.target {
 			converted = assignedValue{converted}
 		}

@@ -42,21 +42,24 @@ func run(out io.Writer) error {
 		return err
 	}
 
-	// No automatic watcher: each change is inspected before manual publication.
+	portPolicy, err := policy.NewFunc[Config]("port-policy", func(_ context.Context, in policy.Input[Config]) ([]policy.Violation, error) {
+		if in.Config.Port == 7070 {
+			return []policy.Violation{{Rule: "reserved-port", Path: "port", Severity: policy.SeverityError}}, nil
+		}
+		if in.Config.Port == 9090 {
+			return []policy.Violation{{Rule: "review-port", Path: "port", Severity: policy.SeverityWarning}}, nil
+		}
+		return nil, nil
+	})
+	if err != nil {
+		return err
+	}
 	mgr, err := fastconf.New[Config](ctx,
 		fastconf.WithDir(dir),
 		fastconf.WithProvider(source.NewFile(path)),
 		fastconf.WithHistory(2),
 		fastconf.WithUnknownFields(fastconf.UnknownError),
-		fastconf.WithPolicy(policy.Func[Config]{N: "port-policy", Fn: func(_ context.Context, in policy.Input[Config]) ([]policy.Violation, error) {
-			if in.Config.Port == 7070 {
-				return []policy.Violation{{Rule: "reserved-port", Path: "port", Severity: policy.SeverityError}}, nil
-			}
-			if in.Config.Port == 9090 {
-				return []policy.Violation{{Rule: "review-port", Path: "port", Severity: policy.SeverityWarning}}, nil
-			}
-			return nil, nil
-		}}),
+		fastconf.WithPolicy(portPolicy),
 	)
 	if err != nil {
 		return err

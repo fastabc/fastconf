@@ -32,8 +32,8 @@ func New(reg prometheus.Registerer) *Sink {
 	s := &Sink{
 		reloadTotal: prometheus.NewCounterVec(prometheus.CounterOpts{
 			Name: "fastconf_reload_total",
-			Help: "Total fastconf reloads, partitioned by result (ok|error).",
-		}, []string{"result"}),
+			Help: "Total fastconf reloads, partitioned by trigger and result (ok|error).",
+		}, []string{"trigger", "result"}),
 		reloadDur: prometheus.NewHistogram(prometheus.HistogramOpts{
 			Name:    "fastconf_reload_duration_seconds",
 			Help:    "Wall-clock time of a fastconf reload pipeline.",
@@ -59,19 +59,19 @@ func New(reg prometheus.Registerer) *Sink {
 			Name:    "fastconf_stage_duration_seconds",
 			Help:    "Per-stage reload pipeline latency (assemble, merge, transform, secret, defaults, typed-hooks, decode, field-meta, validate, policy, commit).",
 			Buckets: []float64{0.0001, 0.0005, 0.001, 0.005, 0.01, 0.05, 0.1, 0.5, 1, 5},
-		}, []string{"stage", "result"}),
+		}, []string{"stage", "trigger", "result"}),
 	}
 	reg.MustRegister(s.reloadTotal, s.reloadDur, s.gen, s.layers, s.provError, s.eventDropped, s.stageDur)
 	return s
 }
 
 // ReloadFinished is called by observe.Metrics.
-func (s *Sink) ReloadFinished(ok bool, dur time.Duration) {
+func (s *Sink) ReloadFinished(trigger string, dur time.Duration, ok bool) {
 	label := "ok"
 	if !ok {
 		label = "error"
 	}
-	s.reloadTotal.WithLabelValues(label).Inc()
+	s.reloadTotal.WithLabelValues(trigger, label).Inc()
 	s.reloadDur.Observe(dur.Seconds())
 }
 
@@ -93,10 +93,10 @@ func (s *Sink) EventDropped(provider string) {
 
 // StageDuration is called by observe.Metrics.
 // stage ∈ {"assemble","merge","transform","secret","defaults","typed-hooks","decode","field-meta","validate","policy","commit"}.
-func (s *Sink) StageDuration(stage string, dur time.Duration, ok bool) {
+func (s *Sink) StageDuration(stage, trigger string, dur time.Duration, ok bool) {
 	label := "ok"
 	if !ok {
 		label = "error"
 	}
-	s.stageDur.WithLabelValues(stage, label).Observe(dur.Seconds())
+	s.stageDur.WithLabelValues(stage, trigger, label).Observe(dur.Seconds())
 }

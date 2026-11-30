@@ -216,8 +216,8 @@ func parseDoubleQuoted(s string) (string, error) {
 	return "", fmt.Errorf("unterminated double-quoted value")
 }
 
-// AutoDotEnvPaths returns configDir/.env followed by .env (deduplicated by absolute path); missing files are skipped.
-func AutoDotEnvPaths(configDir string) []string {
+// AutoPaths returns configDir/.env followed by .env (deduplicated by absolute path); missing files are skipped.
+func AutoPaths(configDir string) []string {
 	seen := make(map[string]struct{}, 2)
 	candidates := make([]string, 0, 2)
 	add := func(dir string) {

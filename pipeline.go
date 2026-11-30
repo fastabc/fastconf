@@ -41,8 +41,8 @@ type pipelineState[T any] struct {
 	// the pipeline. Publication is handled separately by commit.
 	dryRun bool
 
-	// reports is populated when dryRun is true.
-	reports []ValidatorReport
+	// validatorReports is populated when dryRun is true.
+	validatorReports []ValidatorReport
 
 	// policyViolations collects policy findings in dryRun mode.
 	// In normal reload, violations that reach SeverityError abort the pipeline
@@ -113,7 +113,7 @@ func (m *Manager[T]) runPipeline(ctx context.Context, a assemblyResult, trigger 
 // finding retains successful validator reports in previews as well as failures.
 func (p *pipelineState[T]) finding(name string, err error) error {
 	if p.dryRun {
-		p.reports = append(p.reports, ValidatorReport{Name: name, Err: err})
+		p.validatorReports = append(p.validatorReports, ValidatorReport{Name: name, Err: err})
 		return nil
 	}
 	return err

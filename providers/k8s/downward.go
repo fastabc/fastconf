@@ -37,7 +37,7 @@ const (
 	MetadataExpanded
 )
 
-// Options configures a DownwardProvider. Either or both of LabelsPath and AnnotationsPath may be
+// Options configures a Provider. Either or both of LabelsPath and AnnotationsPath may be
 // empty — empty paths are skipped silently.
 type Options struct {
 	// Name overrides the default Provider name ("k8s-downward").
@@ -73,15 +73,15 @@ type Options struct {
 	MustExist bool
 }
 
-// DownwardProvider reads K8s Downward API files into a nested configuration tree.
-type DownwardProvider struct {
+// Provider reads K8s Downward API files into a nested configuration tree.
+type Provider struct {
 	opts Options
 	root []string
 }
 
 // New applies default name, priority, separators and raw metadata modes. Empty file paths disable
 // those buckets; NewDefault supplies standard paths.
-func New(opts Options) *DownwardProvider {
+func New(opts Options) *Provider {
 	if opts.Name == "" {
 		opts.Name = "k8s-downward"
 	}
@@ -91,12 +91,12 @@ func New(opts Options) *DownwardProvider {
 	if len(opts.Separators) == 0 {
 		opts.Separators = []string{"/", "."}
 	}
-	return &DownwardProvider{opts: opts, root: confmap.Split(opts.At)}
+	return &Provider{opts: opts, root: confmap.Split(opts.At)}
 }
 
 // NewDefault returns the recommended metadata preset for the standard Downward API layout from the
 // K8s docs. It preserves raw keys and namespaces the buckets under k8s.metadata.
-func NewDefault() *DownwardProvider {
+func NewDefault() *Provider {
 	return New(Options{
 		LabelsPath:      DefaultLabelsPath,
 		AnnotationsPath: DefaultAnnotationsPath,
@@ -106,7 +106,7 @@ func NewDefault() *DownwardProvider {
 
 // NewExpandedDefault expands metadata keys into root configuration paths. Use NewDefault to
 // preserve raw keys under k8s.metadata instead.
-func NewExpandedDefault() *DownwardProvider {
+func NewExpandedDefault() *Provider {
 	return New(Options{
 		LabelsPath:      DefaultLabelsPath,
 		AnnotationsPath: DefaultAnnotationsPath,
@@ -116,21 +116,21 @@ func NewExpandedDefault() *DownwardProvider {
 }
 
 // Name implements contracts.Provider.
-func (p *DownwardProvider) Name() string { return p.opts.Name }
+func (p *Provider) Name() string { return p.opts.Name }
 
 // Describe implements contracts.Describer. WatchPaths lets Manager's shared filesystem watcher
 // subscribe to the mounted Downward API files.
-func (p *DownwardProvider) Describe() contracts.ProviderInfo {
+func (p *Provider) Describe() contracts.ProviderInfo {
 	return contracts.ProviderInfo{Priority: p.opts.Priority, WatchPaths: p.watchPaths()}
 }
 
 // Load implements contracts.Provider.
-func (p *DownwardProvider) Load(ctx context.Context) (contracts.Snapshot, error) {
+func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	m, err := p.loadMap(ctx)
 	return contracts.Snapshot{Map: m, Owned: true}, err
 }
 
-func (p *DownwardProvider) loadMap(_ context.Context) (map[string]any, error) {
+func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 	inner := map[string]any{}
 	if p.opts.LabelsPath != "" {
 		tree, err := p.loadBucket(p.opts.LabelsPath, p.opts.LabelsMode)
@@ -158,7 +158,7 @@ func (p *DownwardProvider) loadMap(_ context.Context) (map[string]any, error) {
 	return out, nil
 }
 
-func (p *DownwardProvider) watchPaths() []string {
+func (p *Provider) watchPaths() []string {
 	paths := make([]string, 0, 2)
 	seen := map[string]struct{}{}
 	for _, path := range []string{p.opts.LabelsPath, p.opts.AnnotationsPath} {
@@ -176,7 +176,7 @@ func (p *DownwardProvider) watchPaths() []string {
 
 // loadBucket reads one Downward API file and expands its KEY="VALUE" lines into a nested map.
 // Returns (nil, nil) when the file is absent and MustExist is false.
-func (p *DownwardProvider) loadBucket(path string, mode MetadataMode) (map[string]any, error) {
+func (p *Provider) loadBucket(path string, mode MetadataMode) (map[string]any, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) && !p.opts.MustExist {
