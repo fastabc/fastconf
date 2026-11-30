@@ -53,7 +53,7 @@ type Provider struct {
 	auth        Auth
 	renewBefore time.Duration
 	tokenTTL    atomic.Int64 // nanoseconds
-	loginGate   chan struct{}
+	loginGate   contracts.LoadGate
 }
 
 // Option mutates a Provider during construction.
@@ -116,7 +116,7 @@ func New(addr, path, token string, opts ...Option) (*Provider, error) {
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
 		renewBefore:  30 * time.Second,
 		client:       providerutil.HTTPClient(10 * time.Second),
-		loginGate:    make(chan struct{}, 1),
+		loginGate:    contracts.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {

@@ -152,15 +152,10 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	if p.loadToken() != "" {
 		return nil
 	}
-	select {
-	case p.loginGate <- struct{}{}:
-		defer func() { <-p.loginGate }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	if err := ctx.Err(); err != nil {
+	if err := p.loginGate.Acquire(ctx); err != nil {
 		return err
 	}
+	defer p.loginGate.Release()
 	if p.loadToken() != "" {
 		return nil
 	}

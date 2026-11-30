@@ -47,7 +47,13 @@ func newServer(cfg serverConfig) *server {
 func (s *server) httpServer(addr string) *http.Server {
 	streams, stopStreams := context.WithCancel(context.Background())
 	s.stopping = streams.Done()
-	srv := &http.Server{Addr: addr, Handler: s.routes(), ReadHeaderTimeout: 5 * time.Second}
+	srv := &http.Server{
+		Addr:              addr,
+		Handler:           s.routes(),
+		ReadHeaderTimeout: 5 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+	}
 	srv.RegisterOnShutdown(stopStreams)
 	return srv
 }

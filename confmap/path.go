@@ -5,6 +5,7 @@
 package confmap
 
 import (
+	"errors"
 	"strings"
 )
 
@@ -67,6 +68,34 @@ func Set(root map[string]any, parts []string, v any) {
 // SetDotted is the convenience wrapper for "a.b.c" callers.
 func SetDotted(root map[string]any, dotted string, v any) {
 	Set(root, Split(dotted), v)
+}
+
+// SetStrict writes value at keys without overwriting existing leaves or
+// conflicting leaf/branch nodes, rejecting empty key segments.
+func SetStrict(root map[string]any, keys []string, value any) error {
+	for i, key := range keys {
+		if key == "" {
+			return errors.New("empty key segment")
+		}
+		if i == len(keys)-1 {
+			if _, exists := root[key]; exists {
+				return errors.New("conflicting key")
+			}
+			root[key] = value
+			return nil
+		}
+		next, exists := root[key]
+		if !exists {
+			next = map[string]any{}
+			root[key] = next
+		}
+		branch, ok := next.(map[string]any)
+		if !ok {
+			return errors.New("conflicting leaf and branch")
+		}
+		root = branch
+	}
+	return nil
 }
 
 // Delete removes the leaf at parts; missing paths are silently ignored.

@@ -41,7 +41,7 @@ type Provider struct {
 	client   API
 	decoder  contracts.Decoder
 	maxBytes int64
-	loadGate chan struct{} // Serializes loads while allowing waiting callers to cancel.
+	loadGate contracts.LoadGate
 	token    string
 	nextPoll time.Time
 	data     map[string]any
@@ -86,7 +86,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		client:   client,
 		maxBytes: contracts.DefaultMaxBodyBytes,
 		now:      time.Now,
-		loadGate: make(chan struct{}, 1),
+		loadGate: contracts.NewLoadGate(),
 	}
 	if cfg.Codec != "" {
 		var err error
@@ -122,17 +122,10 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 // Concurrent loads are serialized; waiting for a load honors ctx cancellation.
 // https://docs.aws.amazon.com/appconfig/2019-10-09/APIReference/API_appconfigdata_GetLatestConfiguration.html
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
-	select {
-	case p.loadGate <- struct{}{}:
-		defer func() { <-p.loadGate }()
-	case <-ctx.Done():
-		return contracts.Snapshot{}, ctx.Err()
-	}
-
-	// Cancellation may race with acquisition of an available gate.
-	if err := ctx.Err(); err != nil {
+	if err := p.loadGate.Acquire(ctx); err != nil {
 		return contracts.Snapshot{}, err
 	}
+	defer p.loadGate.Release()
 
 	if p.now().Before(p.nextPoll) {
 		return p.snapshot()

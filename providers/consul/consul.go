@@ -255,7 +255,7 @@ type kvPair struct {
 	ModifyIndex uint64 `json:"ModifyIndex"`
 }
 
-func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, error) {
+func (p *Provider) doKVRequest(ctx context.Context, index uint64, keysOnly bool) (*nethttp.Response, error) {
 	prefix := p.prefix
 	if prefix != "" && p.mode == ModeKV {
 		prefix += "/"
@@ -263,6 +263,9 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 	// Blob queries retain the exact key as well as child documents. decode
 	// filters sibling prefixes in either mode, even if a server returns them.
 	u := fmt.Sprintf("%s/v1/kv/%s?recurse=true", p.addr, prefix)
+	if keysOnly {
+		u += "&keys=true"
+	}
 	if index > 0 {
 		u += fmt.Sprintf("&index=%d&wait=%s", index, p.wait.String())
 	}
@@ -271,12 +274,16 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 	}
 	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, u, nil)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if p.token != "" {
 		req.Header.Set("X-Consul-Token", p.token)
 	}
-	resp, err := p.client.Do(req)
+	return p.client.Do(req)
+}
+
+func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, error) {
+	resp, err := p.doKVRequest(ctx, index, false)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -304,25 +311,7 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 // watchIndex issues a lightweight keys-only blocking query so Watch observes
 // X-Consul-Index changes without downloading and JSON-decoding full KV payloads.
 func (p *Provider) watchIndex(ctx context.Context, index uint64) (uint64, error) {
-	prefix := p.prefix
-	if prefix != "" && p.mode == ModeKV {
-		prefix += "/"
-	}
-	u := fmt.Sprintf("%s/v1/kv/%s?recurse=true&keys=true", p.addr, prefix)
-	if index > 0 {
-		u += fmt.Sprintf("&index=%d&wait=%s", index, p.wait.String())
-	}
-	if p.dc != "" {
-		u += "&dc=" + url.QueryEscape(p.dc)
-	}
-	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, u, nil)
-	if err != nil {
-		return 0, err
-	}
-	if p.token != "" {
-		req.Header.Set("X-Consul-Token", p.token)
-	}
-	resp, err := p.client.Do(req)
+	resp, err := p.doKVRequest(ctx, index, true)
 	if err != nil {
 		return 0, err
 	}

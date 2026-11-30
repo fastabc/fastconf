@@ -37,12 +37,18 @@ func main() {
 		return
 	}
 
+	const maxInputBytes = 16 << 20
 	var src []byte
 	var err error
 	if *in == "" {
-		src, err = io.ReadAll(os.Stdin)
+		src, err = readBounded(os.Stdin, maxInputBytes)
 	} else {
-		src, err = os.ReadFile(*in)
+		f, oerr := os.Open(*in)
+		if oerr != nil {
+			die(oerr)
+		}
+		src, err = readBounded(f, maxInputBytes)
+		_ = f.Close()
 	}
 	if err != nil {
 		die(err)
@@ -276,14 +282,27 @@ func mergeSampleValue(a, b any) any {
 	}
 }
 
+func readBounded(r io.Reader, limit int64) ([]byte, error) {
+	b, err := io.ReadAll(io.LimitReader(r, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if int64(len(b)) > limit {
+		return nil, fmt.Errorf("input exceeds %d bytes", limit)
+	}
+	return b, nil
+}
+
 func scalarType(v any) string {
 	switch v.(type) {
 	case string:
 		return "string"
 	case bool:
 		return "bool"
-	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
+	case int, int8, int16, int32, int64:
 		return "int64"
+	case uint, uint8, uint16, uint32, uint64:
+		return "uint64"
 	case float32, float64:
 		return "float64"
 	case nil:

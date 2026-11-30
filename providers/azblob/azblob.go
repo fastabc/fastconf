@@ -43,7 +43,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	priority     int
 	maxBodyBytes int64
-	loadGate     chan struct{} // Serializes loads while allowing waiting callers to cancel.
+	loadGate     contracts.LoadGate
 	etag         azcore.ETag
 	data         map[string]any
 }
@@ -99,7 +99,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		codec:        dec,
 		priority:     priority,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     make(chan struct{}, 1),
+		loadGate:     contracts.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -121,17 +121,10 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 // of the cached document. Rejected documents never seed the ETag cache.
 // Concurrent loads are serialized; waiting for a load honors ctx cancellation.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
-	select {
-	case p.loadGate <- struct{}{}:
-		defer func() { <-p.loadGate }()
-	case <-ctx.Done():
-		return contracts.Snapshot{}, ctx.Err()
-	}
-
-	// Cancellation may race with acquisition of an available gate.
-	if err := ctx.Err(); err != nil {
+	if err := p.loadGate.Acquire(ctx); err != nil {
 		return contracts.Snapshot{}, err
 	}
+	defer p.loadGate.Release()
 
 	options := &sdk.DownloadStreamOptions{}
 	if p.data != nil && p.etag != "" {

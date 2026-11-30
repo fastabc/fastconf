@@ -55,6 +55,11 @@ type Options struct {
 	// daemons are not yet up at boot and a SIGHUP would race with their
 	// own startup.
 	SkipFirstHook bool
+	// Async, when true, dispatches subsequent renders and hooks onto a
+	// dedicated latest-wins worker goroutine so disk fsync and slow hooks
+	// never block Manager's single writer goroutine. The initial render
+	// still runs synchronously before Wire returns.
+	Async bool
 }
 
 func (o *Options) applyDefaults() {
@@ -131,6 +136,38 @@ func Wire[T any](
 				opts.report(fmt.Errorf("render: hook: %w", herr))
 			}
 		}
+	}
+
+	if opts.Async {
+		notify := make(chan struct{}, 1)
+		stopCh := make(chan struct{})
+		doneCh := make(chan struct{})
+		go func() {
+			defer close(doneCh)
+			for {
+				select {
+				case <-stopCh:
+					return
+				case <-notify:
+					apply(mgr.Snapshot(), false)
+				}
+			}
+		}()
+		unsub := fastconf.Subscribe(mgr, func(t *T) *T { return t }, func(_, _ *T) {
+			select {
+			case notify <- struct{}{}:
+			default:
+			}
+		})
+		apply(mgr.Snapshot(), true)
+		var stopOnce sync.Once
+		return func() {
+			stopOnce.Do(func() {
+				unsub()
+				close(stopCh)
+				<-doneCh
+			})
+		}, nil
 	}
 
 	// The callback only signals a change; the current snapshot carries the

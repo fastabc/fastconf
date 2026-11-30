@@ -32,7 +32,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	priority     int
 	maxBodyBytes int64
-	loadGate     chan struct{} // Serializes loads while allowing waiting callers to cancel.
+	loadGate     contracts.LoadGate
 	generation   int64
 	data         map[string]any
 }
@@ -82,7 +82,7 @@ func New(cfg Config, client *storage.Client, opts ...Option) (*Provider, error) 
 		codec:        dec,
 		priority:     priority,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     make(chan struct{}, 1),
+		loadGate:     contracts.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -105,17 +105,10 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 // the revision and document. Failed reads and decodes do not update the cache.
 // Concurrent loads are serialized; waiting for a load honors ctx cancellation.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
-	select {
-	case p.loadGate <- struct{}{}:
-		defer func() { <-p.loadGate }()
-	case <-ctx.Done():
-		return contracts.Snapshot{}, ctx.Err()
-	}
-
-	// Cancellation may race with acquisition of an available gate.
-	if err := ctx.Err(); err != nil {
+	if err := p.loadGate.Acquire(ctx); err != nil {
 		return contracts.Snapshot{}, err
 	}
+	defer p.loadGate.Release()
 
 	object := p.client.Bucket(p.bucket).Object(p.key)
 	attrs, err := object.Attrs(ctx)
