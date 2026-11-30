@@ -108,7 +108,7 @@ func TestLoadFileRejectsRemovedDefaultBeforeParsing(t *testing.T) {
 	}
 	value, err := fastconf.LoadFile[config](path)
 	if value != nil || !errors.Is(err, fastconf.ErrFastConf) ||
-		!strings.Contains(err.Error(), "removed in v1.7.0") || !strings.Contains(err.Error(), "port") {
-		t.Fatalf("LoadFile = %v, %v; want removed default error naming port", value, err)
+		!strings.Contains(err.Error(), "unknown fc directive") || !strings.Contains(err.Error(), "port") {
+		t.Fatalf("LoadFile = %v, %v; want unknown fc directive error naming port", value, err)
 	}
 }

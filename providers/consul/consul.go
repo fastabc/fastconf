@@ -341,7 +341,7 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 	if p.mode == ModeBlob {
 		// Find the single non-folder pair with non-empty value.
 		for _, kv := range pairs {
-			if !p.contains(kv.Key) {
+			if !p.matchesPrefix(kv.Key) {
 				continue
 			}
 			if strings.HasSuffix(kv.Key, "/") || kv.Value == "" {
@@ -357,7 +357,7 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 	}
 	out := map[string]any{}
 	for _, kv := range pairs {
-		if !p.contains(kv.Key) {
+		if !p.matchesPrefix(kv.Key) {
 			continue
 		}
 		key := strings.TrimPrefix(kv.Key, p.prefix)
@@ -374,6 +374,6 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 	return out, nil
 }
 
-func (p *Provider) contains(key string) bool {
+func (p *Provider) matchesPrefix(key string) bool {
 	return p.prefix == "" || key == p.prefix || strings.HasPrefix(key, p.prefix+"/")
 }

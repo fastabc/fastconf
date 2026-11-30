@@ -108,7 +108,9 @@ func BuildTypedHookPlan(t reflect.Type, hooks []TypedHook, opts ...PlanOption) *
 	}
 	b := &planBuilder{hooks: hooks, memo: map[reflect.Type]*typePlan{}}
 	for _, opt := range opts {
-		opt(b)
+		if opt != nil {
+			opt(b)
+		}
 	}
 	root := b.planFor(t)
 	b.propagate()

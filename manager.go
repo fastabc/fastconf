@@ -265,22 +265,27 @@ func (m *Manager[T]) finishClose() {
 }
 
 // LoadFile reads one required file (at most 4 MiB), using its extension's codec
-// and JSON field tags. Unknown fields fail; absent-key defaults, typed hooks,
-// Defaulter and field validation run normally. It skips discovery, profiles and
-// environment overrides, starts no workers and returns a caller-owned *T. Use Load
-// for options or diagnostics and New for runtime updates.
+// and JSON field tags by default. Unknown fields fail; absent-key defaults,
+// typed hooks, Defaulter and field validation run normally. Optional opts may
+// customize decoding (e.g. WithDecodeFormat(YAML)), hooks, validators or
+// policies. It skips discovery, profiles and environment overrides, starts no
+// workers and returns a caller-owned *T.
 //
-// Errors classify as follows: a missing or unreadable file wraps ErrProvider (an
-// oversized file also wraps ErrTooLarge); an unknown extension, a syntax error, a
-// value that does not decode into T or an unknown key wraps ErrDecode; field and
-// validator checks wrap ErrInvalid. Invalid default declarations fail before
-// reading the file. Decoder and default hook panics return ErrPanic.
-func LoadFile[T any](path string) (_ *T, err error) {
+// Errors classify as follows: a missing, non-regular or unreadable file wraps
+// ErrProvider (an oversized file also wraps ErrTooLarge); an unknown extension,
+// a syntax error, a value that does not decode into T or an unknown key wraps
+// ErrDecode; field and validator checks wrap ErrInvalid. Invalid default
+// declarations fail before reading the file. Decoder and default hook panics
+// return ErrPanic.
+func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 	ctx := context.Background()
-	m, err := newManager[T](ctx, []Option{
+	baseOpts := make([]Option, 0, len(opts)+2)
+	baseOpts = append(baseOpts,
 		func(o *options) { o.skipDiscovery = true },
 		WithUnknownFields(UnknownError),
-	})
+	)
+	baseOpts = append(baseOpts, opts...)
+	m, err := newManager[T](ctx, baseOpts)
 	if err != nil {
 		return nil, err
 	}
@@ -292,6 +297,13 @@ func LoadFile[T any](path string) (_ *T, err error) {
 		return nil, fmt.Errorf("%w: %w", ErrProvider, err)
 	}
 	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", ErrProvider, err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%w: %s: not a regular file", ErrProvider, path)
+	}
 	ext := filepath.Ext(path)
 	dec, ok := codec.ByContentType(ext)
 	if !ok {

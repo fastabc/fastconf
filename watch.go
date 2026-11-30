@@ -254,12 +254,12 @@ func (r *revisionTable) set(name, rev string) {
 // resets only after a subscription has stayed open for 30 s.
 func (m *Manager[T]) startProviderWatchers(ctx context.Context) {
 	for _, e := range m.opts.providers {
-		watcher, ok := e.provider.(contracts.Watcher)
+		w, ok := e.provider.(contracts.Watcher)
 		if !ok {
 			continue
 		}
 		m.bgWG.Add(1)
-		go m.runProviderWatcher(ctx, e.provider, watcher)
+		go m.runProviderWatcher(ctx, e.provider, w)
 	}
 }
 

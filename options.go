@@ -333,7 +333,7 @@ func WithValidator[T any](fns ...func(*T) error) Option {
 				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithValidator: nil validator at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.targetTypes = append(o.targetTypes, reflect.TypeFor[T]())
+			o.targetTypes = append(o.targetTypes, typedOptionCheck{option: "WithValidator", index: i, typ: reflect.TypeFor[T]()})
 			o.validators = append(o.validators, func(target any) error {
 				t, ok := target.(*T)
 				if !ok {
@@ -388,7 +388,7 @@ func WithPolicy[T any](ps ...policy.Policy[T]) Option {
 				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithPolicy: nil policy at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.targetTypes = append(o.targetTypes, reflect.TypeFor[T]())
+			o.targetTypes = append(o.targetTypes, typedOptionCheck{option: "WithPolicy", index: i, typ: reflect.TypeFor[T]()})
 			o.policies = append(o.policies, adaptPolicy(p))
 		}
 	}
@@ -446,7 +446,7 @@ type options struct {
 	watchPaths      []string
 	axes            []scan.AxisSpec
 
-	targetTypes    []reflect.Type
+	targetTypes    []typedOptionCheck
 	validators     []func(any) error
 	transforms     []func(map[string]any) error
 	provenance     provenance.Level
@@ -526,11 +526,17 @@ func resolveOptions(opts []Option) (options, error) {
 	return o, nil
 }
 
+type typedOptionCheck struct {
+	option string
+	index  int
+	typ    reflect.Type
+}
+
 func checkTypedOptions[T any](o *options) error {
 	want := reflect.TypeFor[T]()
 	for _, got := range o.targetTypes {
-		if got != want {
-			return fmt.Errorf("%w: WithValidator/WithPolicy registered for *%v, manager decodes *%v", fcerr.ErrFastConf, got, want)
+		if got.typ != want {
+			return fmt.Errorf("%w: %s[#%d] registered for *%v, manager decodes *%v", fcerr.ErrFastConf, got.option, got.index, got.typ, want)
 		}
 	}
 	return nil

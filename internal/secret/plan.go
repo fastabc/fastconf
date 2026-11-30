@@ -93,9 +93,9 @@ func provenanceFields(t reflect.Type, marked bool, stack map[reflect.Type]bool, 
 			continue
 		}
 		aliases := typeinfo.FieldNamesOf(field)
-		secret := marked || HasTag(field.Tag.Get(typeinfo.TagKey))
+		isSecret := marked || HasTag(field.Tag.Get(typeinfo.TagKey))
 		child := build(field.Type)
-		fields = append(fields, planField{candidates: aliases.InputAliases, marked: secret, child: child})
+		fields = append(fields, planField{candidates: aliases.InputAliases, marked: isSecret, child: child})
 		if !aliases.Flatten && !typeinfo.YAMLInline(field.Tag.Get("yaml")) {
 			continue
 		}
@@ -105,9 +105,9 @@ func provenanceFields(t reflect.Type, marked bool, stack map[reflect.Type]bool, 
 		}
 		switch ft.Kind() {
 		case reflect.Struct:
-			fields = append(fields, provenanceFields(ft, secret, stack, build)...)
+			fields = append(fields, provenanceFields(ft, isSecret, stack, build)...)
 		case reflect.Map:
-			fields = append(fields, planField{marked: secret, child: child, inline: true})
+			fields = append(fields, planField{marked: isSecret, child: child, inline: true})
 		}
 	}
 	return fields
