@@ -19,7 +19,6 @@ import (
 )
 
 type dirReloadSlot struct {
-	mu      sync.Mutex
 	running bool
 	pending bool
 	reason  string
@@ -37,39 +36,45 @@ func (m *Manager[T]) startFileWatcher(ctx context.Context) error {
 		return nil
 	}
 	co := coalesce.New(m.opts.coalesceWindows, func(key, reason string) {
-		select {
-		case <-m.lifetime.Done():
+		if m.lifetime.Err() != nil {
 			return
-		default:
 		}
 		if m.eventsPaused.Load() {
 			m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "watch: event ignored (paused)", slog.String("key", key), slog.String("reason", reason))
 			return
 		}
-		entry, _ := m.dirReloadSlots.LoadOrStore(key, &dirReloadSlot{})
-		slot := entry.(*dirReloadSlot)
-		slot.mu.Lock()
+		m.dirSlotsMu.Lock()
+		slot := m.dirReloadSlots[key]
+		if slot == nil {
+			slot = &dirReloadSlot{}
+			m.dirReloadSlots[key] = slot
+		}
 		slot.reason = reason
 		if slot.running {
 			slot.pending = true
-			slot.mu.Unlock()
+			m.dirSlotsMu.Unlock()
 			return
 		}
 		slot.running = true
 		for {
 			reason = slot.reason
 			slot.pending = false
-			slot.mu.Unlock()
+			if m.eventsPaused.Load() || m.lifetime.Err() != nil {
+				delete(m.dirReloadSlots, key)
+				m.dirSlotsMu.Unlock()
+				return
+			}
+			m.dirSlotsMu.Unlock()
 			// ctx is the manager lifetime, so the reload keeps New's context
 			// values. reload already logs pipeline failures at Warn and reports
 			// them on Errors; ErrClosed or a canceled lifetime only means shutdown.
 			if err := m.requestReload(ctx, TriggerFile, reason, key); err != nil && !errors.Is(err, ErrClosed) && ctx.Err() == nil {
 				m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "watch: reload failed", slog.String("key", key), slog.String("reason", reason), slog.Any("err", err))
 			}
-			slot.mu.Lock()
-			if !slot.pending {
-				slot.running = false
-				slot.mu.Unlock()
+			m.dirSlotsMu.Lock()
+			if !slot.pending || m.eventsPaused.Load() || m.lifetime.Err() != nil {
+				delete(m.dirReloadSlots, key)
+				m.dirSlotsMu.Unlock()
 				return
 			}
 		}
@@ -433,7 +438,7 @@ func (m *Manager[T]) runNotifier(ctx context.Context, n contracts.Notifier, name
 func callNotifier(ctx context.Context, n contracts.Notifier, refresh func(context.Context) error) (err error) {
 	defer func() {
 		if v := recover(); v != nil {
-			err = fmt.Errorf("fastconf: notifier panic: %v", v)
+			err = fmt.Errorf("%w in notifier: %v", fcerr.ErrPanic, v)
 		}
 	}()
 	return n.Run(ctx, refresh)

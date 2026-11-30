@@ -1,8 +1,6 @@
 package dotenv
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -102,12 +100,17 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 	inner := map[string]any{}
 	for _, path := range p.paths {
-		data, err := os.ReadFile(path)
+		f, err := os.Open(path)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
 			}
 			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, err)
+		}
+		data, rerr := contracts.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
+		_ = f.Close()
+		if rerr != nil {
+			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, rerr)
 		}
 		pairs, err := parseDotEnv(data)
 		if err != nil {
@@ -130,11 +133,10 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 // original case; stripping and lowercasing is the caller's responsibility (same as Provider).
 func parseDotEnv(data []byte) ([]envPair, error) {
 	var out []envPair
-	scanner := bufio.NewScanner(bytes.NewReader(data))
 	lineno := 0
-	for scanner.Scan() {
+	for rawLine := range strings.SplitSeq(string(data), "\n") {
 		lineno++
-		line := strings.TrimSpace(scanner.Text())
+		line := strings.TrimSpace(rawLine)
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -158,7 +160,7 @@ func parseDotEnv(data []byte) ([]envPair, error) {
 		}
 		out = append(out, envPair{key: key, value: val})
 	}
-	return out, scanner.Err()
+	return out, nil
 }
 
 type envPair struct{ key, value string }
@@ -214,15 +216,28 @@ func parseDoubleQuoted(s string) (string, error) {
 	return "", fmt.Errorf("unterminated double-quoted value")
 }
 
-// AutoDotEnvPaths returns configDir/.env followed by .env; missing files are skipped.
+// AutoDotEnvPaths returns configDir/.env followed by .env (deduplicated by absolute path); missing files are skipped.
 func AutoDotEnvPaths(configDir string) []string {
-	cwd, _ := os.Getwd()
-	candidates := make([]string, 0, 3)
-	if configDir != "" {
-		candidates = append(candidates, filepath.Join(configDir, ".env"))
+	seen := make(map[string]struct{}, 2)
+	candidates := make([]string, 0, 2)
+	add := func(dir string) {
+		if dir == "" {
+			return
+		}
+		abs, err := filepath.Abs(dir)
+		if err != nil {
+			abs = filepath.Clean(dir)
+		}
+		p := filepath.Join(abs, ".env")
+		if _, dup := seen[p]; dup {
+			return
+		}
+		seen[p] = struct{}{}
+		candidates = append(candidates, p)
 	}
-	if cwd != "" && cwd != configDir {
-		candidates = append(candidates, filepath.Join(cwd, ".env"))
+	add(configDir)
+	if cwd, err := os.Getwd(); err == nil {
+		add(cwd)
 	}
 	return candidates
 }

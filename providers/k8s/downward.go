@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/fastabc/fastconf/confmap"
@@ -176,11 +177,16 @@ func (p *DownwardProvider) watchPaths() []string {
 // loadBucket reads one Downward API file and expands its KEY="VALUE" lines into a nested map.
 // Returns (nil, nil) when the file is absent and MustExist is false.
 func (p *DownwardProvider) loadBucket(path string, mode MetadataMode) (map[string]any, error) {
-	data, err := os.ReadFile(path)
+	f, err := os.Open(path)
 	if err != nil {
 		if os.IsNotExist(err) && !p.opts.MustExist {
 			return nil, nil
 		}
+		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)
+	}
+	data, err := contracts.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
+	_ = f.Close()
+	if err != nil {
 		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)
 	}
 	pairs, err := parseDownward(data)
@@ -230,44 +236,11 @@ func parseDownward(data []byte) (map[string]string, error) {
 		if len(rest) == 0 || rest[0] != '"' {
 			return nil, fmt.Errorf("line %d: value must be double-quoted", lineno)
 		}
-		val, err := parseQuoted(rest[1:])
+		val, err := strconv.Unquote(rest)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %w", lineno, err)
+			return nil, fmt.Errorf("line %d: invalid quoted value: %w", lineno, err)
 		}
 		out[key] = val
 	}
 	return out, nil
-}
-
-// parseQuoted scans a double-quoted body up to the closing quote, processing the documented escape
-// set.
-func parseQuoted(s string) (string, error) {
-	var b strings.Builder
-	for i := 0; i < len(s); i++ {
-		c := s[i]
-		if c == '"' {
-			return b.String(), nil
-		}
-		if c == '\\' && i+1 < len(s) {
-			i++
-			switch s[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			case 'r':
-				b.WriteByte('\r')
-			case '"':
-				b.WriteByte('"')
-			case '\\':
-				b.WriteByte('\\')
-			default:
-				b.WriteByte('\\')
-				b.WriteByte(s[i])
-			}
-			continue
-		}
-		b.WriteByte(c)
-	}
-	return "", fmt.Errorf("unterminated quoted value")
 }

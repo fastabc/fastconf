@@ -117,7 +117,13 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 	}
 
 	now := time.Now()
-	proposed := m.newState(pipeline, hash, m.gen.Load(), ReloadCause{Reason: "plan", Trigger: TriggerPlan, At: now, Tenant: m.tenant})
+	proposed := m.newState(pipeline, hash, m.gen.Load(), ReloadCause{
+		Reason:    "plan",
+		Trigger:   TriggerPlan,
+		At:        now,
+		Revisions: collectProviderRevisions(pipeline.sources),
+		Tenant:    m.tenant,
+	})
 
 	var diff []DiffEntry
 	if cur := m.state.Load(); cur != nil {

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	nethttp "net/http"
+	"strings"
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
@@ -41,6 +42,7 @@ func TokenAuth(token string) Auth {
 // Doer across renewals. A supplied Doer must prevent secret-bearing redirects.
 // Nil uses an isolated client with a 10 s timeout and redirects disabled.
 func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
+	addr = strings.TrimRight(addr, "/")
 	if client == nil {
 		client = providerutil.HTTPClient(10 * time.Second)
 	}
@@ -98,7 +100,7 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 		if ctx.Err() != nil {
 			return
 		}
-		ttl := p.tokenTTL.Load()
+		ttl := time.Duration(p.tokenTTL.Load())
 		if ttl <= 0 {
 			return // non-expiring token; nothing to do
 		}
@@ -106,7 +108,7 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 		if before < 5*time.Second {
 			before = 5 * time.Second
 		}
-		wait := time.Duration(ttl)*time.Second - before
+		wait := ttl - before
 		if wait < time.Second {
 			wait = time.Second
 		}
@@ -125,21 +127,21 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 			// Retry interval = min(currentTTL/2, 15s) so short-lived dynamic
 			// secrets don't blow past expiry while we wait for the next
 			// auth.Login round.
-			retry := int64(15)
+			retry := 15 * time.Second
 			if half := ttl / 2; half > 0 && half < retry {
 				retry = half
 			}
-			if retry < 1 {
-				retry = 1
+			if retry < time.Second {
+				retry = time.Second
 			}
-			retryDelay = time.Duration(retry) * time.Second
+			retryDelay = retry
 			continue
 		}
 		retryDelay = 0
 		p.mu.Lock()
 		p.token = token
 		p.mu.Unlock()
-		p.tokenTTL.Store(int64(newTTL / time.Second))
+		p.tokenTTL.Store(int64(newTTL))
 		select {
 		case out <- contracts.Event{Source: p.name, Reason: "lease-renew", At: time.Now()}:
 		case <-ctx.Done():
@@ -154,12 +156,21 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	if p.auth == nil {
 		return nil
 	}
-	p.mu.Lock()
-	if p.token != "" {
-		p.mu.Unlock()
+	if p.loadToken() != "" {
 		return nil
 	}
-	p.mu.Unlock()
+	select {
+	case p.loginGate <- struct{}{}:
+		defer func() { <-p.loginGate }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if p.loadToken() != "" {
+		return nil
+	}
 	tok, ttl, err := p.auth.Login(ctx)
 	if err != nil {
 		return contracts.SafeError("vault: auth login failed", err)
@@ -167,7 +178,7 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	p.mu.Lock()
 	p.token = tok
 	p.mu.Unlock()
-	p.tokenTTL.Store(int64(ttl / time.Second))
+	p.tokenTTL.Store(int64(ttl))
 	return nil
 }
 

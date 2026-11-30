@@ -142,7 +142,14 @@ func (c *Coalescer) flush(key string, self *burst) {
 	b, ok := c.bursts[key]
 	// Reset can schedule a new callback while the previous one waits for mu.
 	// The later timer owns the dispatch if its quiet window is still open.
-	if !ok || b != self || c.stopped || time.Now().Before(b.fireAt) {
+	if !ok || b != self || c.stopped {
+		c.mu.Unlock()
+		return
+	}
+	if rem := time.Until(b.fireAt); rem > 0 {
+		// Timer fired early or was extended by Push; reschedule so the burst
+		// is never silently stranded.
+		b.timer.Reset(rem)
 		c.mu.Unlock()
 		return
 	}

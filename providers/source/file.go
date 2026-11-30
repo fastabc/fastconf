@@ -62,7 +62,10 @@ func (f *File) read(_ context.Context) ([]byte, string, string, error) {
 	if err != nil {
 		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
 	}
-	rev := fileRevision(f.path)
+	var rev string
+	if st, serr := file.Stat(); serr == nil {
+		rev = strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
+	}
 	return data, contentTypeForPath(f.path), rev, nil
 }
 
@@ -72,13 +75,4 @@ func contentTypeForPath(p string) string {
 		return ""
 	}
 	return ext // ".yaml" / ".json" / ...
-}
-
-// fileRevision returns a size+mtime hint, not a content hash. Missing files return "".
-func fileRevision(path string) string {
-	st, err := os.Stat(path)
-	if err != nil {
-		return ""
-	}
-	return strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
 }

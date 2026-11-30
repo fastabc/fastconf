@@ -46,7 +46,8 @@ type Manager[T any] struct {
 	// Background goroutines spawned by startFileWatcher / startProviderWatchers.
 	bgWG           sync.WaitGroup
 	fileWatcher    *watcher.Watcher
-	dirReloadSlots sync.Map // directory key → *dirReloadSlot
+	dirSlotsMu     sync.Mutex
+	dirReloadSlots map[string]*dirReloadSlot // directory key → *dirReloadSlot
 	// Serialized external reload trigger; watcher → reloadCh → reload goroutine.
 	reloadCh chan reloadRequest
 	// A single pending refresh survives provider notification overflow.
@@ -169,6 +170,7 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 		stages:            defaultStages[T](),
 		closeDone:         make(chan struct{}),
 		subscribers:       map[uint64]subscriber[T]{},
+		dirReloadSlots:    map[string]*dirReloadSlot{},
 		reloadCh:          make(chan reloadRequest, reloadChanCap),
 		overflowResyncCh:  make(chan struct{}, 1),
 		errorsCh:          make(chan fcerr.ReloadError, errorsChanCap),

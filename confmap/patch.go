@@ -383,13 +383,13 @@ func pointerToDotted(ptr string) string {
 	}
 	segs := strings.Split(strings.TrimPrefix(ptr, "/"), "/")
 	out := make([]string, 0, len(segs))
-	for _, s := range segs {
+	for i, s := range segs {
 		// RFC 6901: decode ~1 before ~0.
 		s = strings.ReplaceAll(s, "~1", "/")
 		s = strings.ReplaceAll(s, "~0", "~")
-		if isAllDigits(s) {
-			// Array index: provenance records the whole slice under its
-			// parent map path, so truncate — the parent is the real leaf.
+		if isAllDigits(s) || (s == "-" && i == len(segs)-1 && len(out) > 0) {
+			// Array index (or RFC 6902 append token "-"): provenance records the
+			// whole slice under its parent map path, so truncate.
 			break
 		}
 		out = append(out, s)

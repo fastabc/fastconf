@@ -2,6 +2,7 @@ package typeinfo
 
 import (
 	"fmt"
+	"math"
 	"math/big"
 	"reflect"
 	"slices"
@@ -42,7 +43,7 @@ func ParseFCTag(tag string) (FCTag, error) {
 			out.Desc = strings.TrimPrefix(tok, "desc=")
 		case strings.HasPrefix(tok, "min="):
 			rawNum := strings.TrimPrefix(tok, "min=")
-			v, err := strconv.ParseFloat(rawNum, 64)
+			v, err := parseFiniteFloat(rawNum)
 			if err != nil {
 				return out, fmt.Errorf("invalid fc min %q: %w", tok, err)
 			}
@@ -50,7 +51,7 @@ func ParseFCTag(tag string) (FCTag, error) {
 			out.MinRaw = rawNum
 		case strings.HasPrefix(tok, "max="):
 			rawNum := strings.TrimPrefix(tok, "max=")
-			v, err := strconv.ParseFloat(rawNum, 64)
+			v, err := parseFiniteFloat(rawNum)
 			if err != nil {
 				return out, fmt.Errorf("invalid fc max %q: %w", tok, err)
 			}
@@ -266,6 +267,17 @@ func compareNumeric(v reflect.Value, boundRaw string, boundFloat float64) int {
 	default:
 		return compareFloat(v.Float(), boundFloat)
 	}
+}
+
+func parseFiniteFloat(raw string) (float64, error) {
+	v, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, err
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, fmt.Errorf("must be a finite number")
+	}
+	return v, nil
 }
 
 func compareFloat(a, b float64) int {

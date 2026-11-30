@@ -131,7 +131,7 @@ func callSubscriberRecovering[T any](ctx context.Context, m *Manager[T], fn func
 		m.opts.logger.LogAttrs(ctx, slog.LevelError, "subscribe callback panic", slog.Any("panic", r), slog.String("stack", string(stack)))
 		// Publication already succeeded; report the panic without rolling it back.
 		// Report under the commit's trigger so failures stay attributable.
-		m.publishReloadError(next.cause.Trigger, "subscriber-panic", fmt.Errorf("subscriber panic: %v", r))
+		m.publishReloadError(next.cause.Trigger, "subscriber-panic", fmt.Errorf("%w in subscriber: %v", ErrPanic, r))
 	}()
 	fn(prev, next)
 }

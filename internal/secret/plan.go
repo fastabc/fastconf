@@ -280,7 +280,9 @@ func hasSecrets(t reflect.Type) bool {
 
 // WithExactPaths extends a plan without mutating metadata shared by snapshots.
 func (p *Plan) WithExactPaths(paths [][]string) *Plan {
-
+	if p == nil {
+		p = &Plan{}
+	}
 	next := *p
 	next.exactPaths = append([][]string(nil), p.exactPaths...)
 	next.inputPaths = append([][]string(nil), p.inputPaths...)

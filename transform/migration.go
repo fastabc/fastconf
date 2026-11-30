@@ -32,9 +32,10 @@ type Chain struct {
 // the highest schemaVersion the chain can reach; clients should set it to the latest version their
 // typed struct understands.
 func NewChain(target int, migrations ...Migration) (*Chain, error) {
-	slices.SortStableFunc(migrations, func(a, b Migration) int { return cmp.Compare(a.From, b.From) })
-	byFrom := map[int]Migration{}
-	for i, m := range migrations {
+	sorted := slices.Clone(migrations)
+	slices.SortStableFunc(sorted, func(a, b Migration) int { return cmp.Compare(a.From, b.From) })
+	byFrom := make(map[int]Migration, len(sorted))
+	for i, m := range sorted {
 		if m.Apply == nil {
 			return nil, fmt.Errorf("migration: nil Apply at index %d", i)
 		}
@@ -44,7 +45,13 @@ func NewChain(target int, migrations ...Migration) (*Chain, error) {
 		if _, dup := byFrom[m.From]; dup {
 			return nil, fmt.Errorf("migration: duplicate From=%d", m.From)
 		}
+		if i > 0 && m.From != sorted[i-1].To {
+			return nil, fmt.Errorf("migration: gap between %d and %d", sorted[i-1].To, m.From)
+		}
 		byFrom[m.From] = m
+	}
+	if len(sorted) > 0 && sorted[len(sorted)-1].To != target {
+		return nil, fmt.Errorf("migration: chain ends at %d, want target %d", sorted[len(sorted)-1].To, target)
 	}
 	return &Chain{target: target, byFrom: byFrom}, nil
 }

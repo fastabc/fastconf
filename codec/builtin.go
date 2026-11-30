@@ -135,7 +135,7 @@ func normalizeValue(v any) any {
 type jsonDecoder struct{}
 
 func (jsonDecoder) Decode(data []byte) (map[string]any, error) {
-	if len(data) == 0 {
+	if len(bytes.TrimSpace(data)) == 0 {
 		return map[string]any{}, nil
 	}
 	raw, err := decodeSingleJSONDocument(data)
