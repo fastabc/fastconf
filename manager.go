@@ -122,53 +122,122 @@ func (m *Manager[T]) load(ctx context.Context) (*State[T], error) {
 	return m.Snapshot(), nil
 }
 
+type typeSpecKey struct {
+	typ        reflect.Type
+	yamlBridge bool
+}
+
+type compiledTypeSpec struct {
+	foreignYAMLPath string
+	foreignYAMLPkg  string
+	foreignYAMLOK   bool
+	fcTagErr        error
+	tagDefaults     []typeinfo.TagDefault
+	tagDefaultsErr  error
+	defaultHookPlan *codec.TypedHookPlan
+	customEncoding  bool
+	hasDefaulter    bool
+
+	defaultCheckOnce sync.Once
+	defaultCheckErr  error
+}
+
+var compiledTypeCache sync.Map // map[typeSpecKey]*compiledTypeSpec
+
+func getCompiledTypeSpec[T any](yamlBridge bool) *compiledTypeSpec {
+	t := reflect.TypeFor[T]()
+	key := typeSpecKey{typ: t, yamlBridge: yamlBridge}
+	if v, ok := compiledTypeCache.Load(key); ok {
+		return v.(*compiledTypeSpec)
+	}
+	spec := &compiledTypeSpec{
+		fcTagErr:       typeinfo.ValidateFCTags(t),
+		customEncoding: hasCustomEncoding(t),
+		hasDefaulter:   reflect.TypeFor[*T]().Implements(reflect.TypeFor[Defaulter]()),
+	}
+	if yamlBridge {
+		spec.foreignYAMLPath, spec.foreignYAMLPkg, spec.foreignYAMLOK = typeinfo.ForeignYAMLNodeHook(t)
+	}
+	spec.tagDefaults, spec.tagDefaultsErr = typeinfo.TagDefaultsFor(t, yamlBridge)
+	var planOpts []codec.PlanOption
+	planOpts = append(planOpts, codec.WithListCoercion())
+	if yamlBridge {
+		planOpts = append(planOpts, codec.WithYAMLFields())
+	}
+	spec.defaultHookPlan = codec.BuildTypedHookPlan(t, codec.DefaultTypedHooks(), planOpts...)
+	actual, _ := compiledTypeCache.LoadOrStore(key, spec)
+	return actual.(*compiledTypeSpec)
+}
+
 // prepareEvalEngine resolves options, validates struct metadata/defaults, and
-// builds the typed hook plan shared by LoadFile, Load and Manager.
-func prepareEvalEngine[T any](ctx context.Context, opts []Option) (o options, hookPlan *codec.TypedHookPlan, defs []typeinfo.TagDefault, err error) {
+// builds the typed hook plan shared by LoadFile, Load and Manager. Static type
+// analysis is cached process-wide per (T, yamlBridge).
+func prepareEvalEngine[T any](ctx context.Context, opts []Option) (o options, hookPlan *codec.TypedHookPlan, defs []typeinfo.TagDefault, spec *compiledTypeSpec, err error) {
 	o, err = resolveOptions(opts)
 	if err != nil {
-		return o, nil, nil, err
+		return o, nil, nil, nil, err
 	}
 	if err = checkTypedOptions[T](&o); err != nil {
-		return o, nil, nil, err
+		return o, nil, nil, nil, err
 	}
+	spec = getCompiledTypeSpec[T](o.yamlBridge)
 	if !o.yamlBridge {
 		warnIfYAMLOnlyTags[T](ctx, o.logger)
-	} else if path, pkg, ok := typeinfo.ForeignYAMLNodeHook(reflect.TypeFor[T]()); ok {
-		return o, nil, nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
-			fcerr.ErrFastConf, path, pkg, typeinfo.BridgeYAMLPkg)
+	} else if spec.foreignYAMLOK {
+		return o, nil, nil, nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
+			fcerr.ErrFastConf, spec.foreignYAMLPath, spec.foreignYAMLPkg, typeinfo.BridgeYAMLPkg)
 	}
-	if err = typeinfo.ValidateFCTags(reflect.TypeFor[T]()); err != nil {
-		return o, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
+	if spec.fcTagErr != nil {
+		return o, nil, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, spec.fcTagErr)
 	}
-	defs, err = typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.yamlBridge)
-	if err != nil {
-		return o, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
+	if spec.tagDefaultsErr != nil {
+		return o, nil, nil, nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, spec.tagDefaultsErr)
 	}
+	defs = spec.tagDefaults
 	defer recoverPanic(ctx, o.logger, "default-tag", &err)
-	hookPlan = buildTypedHookPlan[T](&o)
+
+	useDefaultHooks := !o.disableDefaultHooks && len(o.typedHooks) == 0
+	if useDefaultHooks {
+		hookPlan = spec.defaultHookPlan
+	} else {
+		hookPlan = buildTypedHookPlan[T](&o)
+	}
 	if len(defs) > 0 {
-		tree := map[string]any{}
-		typeinfo.InjectTagDefaults(tree, defs, true, nil)
-		if err = hookPlan.Apply(tree); err != nil {
-			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
-		}
-		input, encErr := encodeBridgeInput(tree, o.yamlBridge)
-		if encErr != nil {
-			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, encErr)
-		}
-		defer input.release()
-		if decErr := input.decode(new(T), false); decErr != nil {
-			return o, nil, nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, decErr)
+		if useDefaultHooks {
+			spec.defaultCheckOnce.Do(func() {
+				spec.defaultCheckErr = verifyTagDefaults[T](defs, hookPlan, o.yamlBridge)
+			})
+			if spec.defaultCheckErr != nil {
+				return o, nil, nil, nil, spec.defaultCheckErr
+			}
+		} else if err = verifyTagDefaults[T](defs, hookPlan, o.yamlBridge); err != nil {
+			return o, nil, nil, nil, err
 		}
 	}
-	return o, hookPlan, defs, nil
+	return o, hookPlan, defs, spec, nil
+}
+
+func verifyTagDefaults[T any](defs []typeinfo.TagDefault, hookPlan *codec.TypedHookPlan, yamlBridge bool) error {
+	tree := map[string]any{}
+	typeinfo.InjectTagDefaults(tree, defs, true, nil)
+	if err := hookPlan.Apply(tree); err != nil {
+		return fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+	}
+	input, err := encodeBridgeInput(tree, yamlBridge)
+	if err != nil {
+		return fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+	}
+	defer input.release()
+	if err := input.decode(new(T), false); err != nil {
+		return fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
+	}
+	return nil
 }
 
 // newManager resolves options and prepares shared state without loading sources
 // or starting workers. New and Load differ only in their lifecycle ownership.
 func newManager[T any](ctx context.Context, opts []Option) (*Manager[T], error) {
-	o, hookPlan, defs, err := prepareEvalEngine[T](ctx, opts)
+	o, hookPlan, defs, spec, err := prepareEvalEngine[T](ctx, opts)
 	if err != nil {
 		return nil, err
 	}
@@ -192,8 +261,8 @@ func newManager[T any](ctx context.Context, opts []Option) (*Manager[T], error) 
 		typedHookPlan:     hookPlan,
 		tagDefaults:       defs,
 		redactionPlan:     secret.Compile(reflect.TypeFor[T](), o.secretPaths),
-		customEncoding:    hasCustomEncoding(reflect.TypeFor[T]()),
-		hasDefaulter:      reflect.TypeFor[*T]().Implements(reflect.TypeFor[Defaulter]()),
+		customEncoding:    spec.customEncoding,
+		hasDefaulter:      spec.hasDefaulter,
 	}, nil
 }
 
@@ -325,7 +394,7 @@ func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 // newEvalEngine prepares a lightweight stateless Manager shell for single-file
 // loading without allocating channels, watchers, history rings or redaction plans.
 func newEvalEngine[T any](ctx context.Context, opts []Option) (*Manager[T], error) {
-	o, hookPlan, defs, err := prepareEvalEngine[T](ctx, opts)
+	o, hookPlan, defs, _, err := prepareEvalEngine[T](ctx, opts)
 	if err != nil {
 		return nil, err
 	}

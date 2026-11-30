@@ -128,7 +128,7 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 	mergeOpt := confmap.Options{Strict: pipeline.strict, AppendSlices: pipeline.appendSlices, MergeKeys: pipeline.mergeKeys}
 	for i, l := range pipeline.staged {
 		if l.src.Kind == LayerPatch && l.bytes != nil {
-			next, err := confmap.ApplyPatch(pipeline.merged, l.bytes)
+			next, err := confmap.ApplyPatchInPlace(pipeline.merged, l.bytes)
 			if err != nil {
 				return fmt.Errorf("%w: %s: %w", fcerr.ErrMerge, l.src.Path, err)
 			}

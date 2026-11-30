@@ -290,16 +290,31 @@ func (s *State[T]) cachedJSONTree() (map[string]any, error) {
 // canonicalHash uses the same field rules as the decode bridge. Both encoders
 // sort map keys; custom marshalers are responsible for deterministic output.
 func canonicalHash[T any](v *T, yamlBridge bool) ([32]byte, error) {
-	marshal := json.Marshal
 	if yamlBridge {
-		marshal = yaml.Marshal
+		buf, err := yaml.Marshal(v)
+		if err != nil {
+			return [32]byte{}, err
+		}
+		return sha256.Sum256(buf), nil
 	}
-	buf, err := marshal(v)
+	buf := jsonBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	err := json.NewEncoder(buf).Encode(v)
 	if err != nil {
-		var zero [32]byte
-		return zero, err
+		if buf.Cap() <= jsonBufRetainMax {
+			jsonBufPool.Put(buf)
+		}
+		return [32]byte{}, err
 	}
-	return sha256.Sum256(buf), nil
+	b := buf.Bytes()
+	if len(b) > 0 && b[len(b)-1] == '\n' {
+		b = b[:len(b)-1]
+	}
+	sum := sha256.Sum256(b)
+	if buf.Cap() <= jsonBufRetainMax {
+		jsonBufPool.Put(buf)
+	}
+	return sum, nil
 }
 
 // encodeJSONTree copies a value into an independent JSON-shaped tree,

@@ -179,23 +179,15 @@ func (m *Manager[T]) resolveDiscovery(ctx context.Context, hostnameOverride stri
 		return scanOpt, metaOut, err
 	}
 	metaOut.metaSum = sha256.Sum256(metaBytes)
-	var meta scan.MetaFile
+	meta, keys, err := m.metaKeys.getOrParse(metaBytes, metaOut.metaSum, m.opts.mergeKeys)
+	if err != nil {
+		return scanOpt, metaOut, err
+	}
 	if len(metaBytes) > 0 {
-		if err := yaml.Unmarshal(metaBytes, &meta); err != nil {
-			return scanOpt, metaOut, fmt.Errorf("%w: _meta.yaml: %v", fcerr.ErrDecode, err)
-		}
 		meta.ApplyTo(&scanOpt)
 		metaOut.appendSlices = meta.Spec.AppendSlices
 	}
-	metaOut.mergeKeys = m.metaKeys.getOrBuild(metaOut.metaSum, func() map[string]string {
-		// Programmatic entries (WithMergeKeys) win on conflict.
-		keys := maps.Clone(meta.Spec.MergeKeys)
-		if keys == nil && len(m.opts.mergeKeys) > 0 {
-			keys = make(map[string]string, len(m.opts.mergeKeys))
-		}
-		maps.Copy(keys, m.opts.mergeKeys)
-		return keys
-	})
+	metaOut.mergeKeys = keys
 	// Compose the active profile set; the global match expression applies
 	// to whichever set was resolved.
 	if names := m.opts.activeProfiles(meta.Spec.ProfileEnv, meta.Spec.DefaultProfile); len(names) > 0 {
@@ -469,20 +461,34 @@ func (c *layerCache) getOrDecode(layer scan.Layer, sum [32]byte, dec contracts.D
 	return entry, nil
 }
 
-// metaKeysCache remembers the merge-key table built for the last
-// _meta.yaml content. The table is read-only once built, so every reload
-// and Plan with unchanged _meta.yaml shares it.
+// metaKeysCache caches both the parsed root _meta.yaml and the combined
+// merge-key table keyed by content SHA-256, avoiding repeated yaml.Unmarshal
+// across reloads and Plans when _meta.yaml is unchanged.
 type metaKeysCache struct {
 	sum  [32]byte
+	meta scan.MetaFile
 	keys map[string]string
 	set  bool
 }
 
-func (c *metaKeysCache) getOrBuild(sum [32]byte, build func() map[string]string) map[string]string {
-	if !c.set || c.sum != sum {
-		c.sum, c.keys, c.set = sum, build(), true
+func (c *metaKeysCache) getOrParse(metaBytes []byte, sum [32]byte, extraKeys map[string]string) (scan.MetaFile, map[string]string, error) {
+	if c.set && c.sum == sum {
+		return c.meta, c.keys, nil
 	}
-	return c.keys
+	var meta scan.MetaFile
+	if len(metaBytes) > 0 {
+		if err := yaml.Unmarshal(metaBytes, &meta); err != nil {
+			return meta, nil, fmt.Errorf("%w: _meta.yaml: %v", fcerr.ErrDecode, err)
+		}
+	}
+	// Programmatic entries (WithMergeKeys) win on conflict.
+	keys := maps.Clone(meta.Spec.MergeKeys)
+	if keys == nil && len(extraKeys) > 0 {
+		keys = make(map[string]string, len(extraKeys))
+	}
+	maps.Copy(keys, extraKeys)
+	c.sum, c.meta, c.keys, c.set = sum, meta, keys, true
+	return meta, keys, nil
 }
 
 var customEncodingTypes = []reflect.Type{

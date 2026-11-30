@@ -71,6 +71,16 @@ func ApplyPatch(doc map[string]any, patchJSON []byte) (map[string]any, error) {
 	if len(patchJSON) == 0 {
 		return doc, nil
 	}
+	return ApplyPatchInPlace(DeepClone(doc), patchJSON)
+}
+
+// ApplyPatchInPlace applies an RFC 6902 JSON Patch directly to doc without an
+// upfront full-tree DeepClone. Callers must own doc exclusively and discard it
+// if an error is returned.
+func ApplyPatchInPlace(doc map[string]any, patchJSON []byte) (map[string]any, error) {
+	if len(patchJSON) == 0 {
+		return doc, nil
+	}
 	var ops []patchOp
 	if err := json.Unmarshal(patchJSON, &ops); err != nil {
 		return nil, fmt.Errorf("merger: decode patch: %w", err)
@@ -78,7 +88,7 @@ func ApplyPatch(doc map[string]any, patchJSON []byte) (map[string]any, error) {
 	if ops == nil {
 		return nil, errors.New("merger: patch must be an array")
 	}
-	var root any = DeepClone(doc)
+	var root any = doc
 	for i, op := range ops {
 		next, err := applyOp(root, op)
 		if err != nil {

@@ -36,46 +36,90 @@ type typePlan struct {
 	elem            *typePlan
 }
 
-// Compile builds metadata once, including cycles in recursive types.
-func Compile(t reflect.Type, patterns []string) *Plan {
-	memo := map[reflect.Type]*typePlan{}
-	var build func(reflect.Type) *typePlan
-	build = func(t reflect.Type) *typePlan {
-		if t == nil {
-			return nil
+var staticTypePlanCache = typeinfo.NewCache[*typePlan]()
+
+func anyFieldHasSecret(fields []planField) bool {
+	for _, f := range fields {
+		if f.marked || (f.child != nil && f.child.secrets) {
+			return true
 		}
-		for t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		if p := memo[t]; p != nil {
-			return p
-		}
-		p := &typePlan{kind: t.Kind(), opaque: opaqueJSONType(t), secrets: hasSecrets(t)}
-		memo[t] = p
-		if !p.secrets || p.opaque {
-			return p
-		}
-		switch t.Kind() {
-		case reflect.Struct:
-			for _, field := range typeinfo.JSONFields(t) {
-				ft, marked := t, false
-				for _, index := range field.Field.Index {
-					for ft.Kind() == reflect.Pointer {
-						ft = ft.Elem()
-					}
-					f := ft.Field(index)
-					marked = marked || HasTag(f.Tag.Get(typeinfo.TagKey))
-					ft = f.Type
-				}
-				p.fields = append(p.fields, planField{name: field.Name, marked: marked, child: build(ft)})
-			}
-			p.origins = provenanceFields(t, false, map[reflect.Type]bool{}, build)
-		case reflect.Map, reflect.Array, reflect.Slice:
-			p.elem = build(t.Elem())
-		}
-		return p
 	}
-	return &Plan{root: build(t), patterns: compilePatterns(patterns), typ: t}
+	return false
+}
+
+// compileStaticTypePlan builds and caches the immutable type graph once per
+// reflect.Type using O(V+E) bottom-up fixed-point propagation for secrets.
+func compileStaticTypePlan(rootType reflect.Type) *typePlan {
+	if rootType == nil {
+		return nil
+	}
+	return staticTypePlanCache.GetOrCompute(rootType, func() *typePlan {
+		memo := map[reflect.Type]*typePlan{}
+		var all []*typePlan
+		var build func(reflect.Type) *typePlan
+		build = func(t reflect.Type) *typePlan {
+			if t == nil {
+				return nil
+			}
+			for t.Kind() == reflect.Pointer {
+				t = t.Elem()
+			}
+			if p := memo[t]; p != nil {
+				return p
+			}
+			p := &typePlan{kind: t.Kind(), opaque: opaqueJSONType(t)}
+			memo[t] = p
+			all = append(all, p)
+			if p.opaque {
+				p.secrets = hasSecrets(t)
+				return p
+			}
+			switch t.Kind() {
+			case reflect.Struct:
+				for i := 0; i < t.NumField(); i++ {
+					f := t.Field(i)
+					if (f.IsExported() || f.Anonymous) && HasTag(f.Tag.Get(typeinfo.TagKey)) {
+						p.secrets = true
+					}
+				}
+				for _, field := range typeinfo.JSONFields(t) {
+					ft, marked := t, false
+					for _, index := range field.Field.Index {
+						for ft.Kind() == reflect.Pointer {
+							ft = ft.Elem()
+						}
+						f := ft.Field(index)
+						marked = marked || HasTag(f.Tag.Get(typeinfo.TagKey))
+						ft = f.Type
+					}
+					p.fields = append(p.fields, planField{name: field.Name, marked: marked, child: build(ft)})
+				}
+				p.origins = provenanceFields(t, false, map[reflect.Type]bool{}, build)
+			case reflect.Map, reflect.Array, reflect.Slice:
+				p.elem = build(t.Elem())
+			}
+			return p
+		}
+		root := build(rootType)
+		for changed := true; changed; {
+			changed = false
+			for _, tp := range all {
+				if tp.secrets {
+					continue
+				}
+				if (tp.elem != nil && tp.elem.secrets) || anyFieldHasSecret(tp.fields) || anyFieldHasSecret(tp.origins) {
+					tp.secrets = true
+					changed = true
+				}
+			}
+		}
+		return root
+	})
+}
+
+// Compile builds metadata once per type (cached process-wide), including cycles in recursive types.
+func Compile(t reflect.Type, patterns []string) *Plan {
+	return &Plan{root: compileStaticTypePlan(t), patterns: compilePatterns(patterns), typ: t}
 }
 
 // provenanceFields retains parent aliases and inherited secret flags alongside flattened

@@ -9,10 +9,21 @@ import (
 // provenance paths, where literal dots in map keys are ambiguous.
 type patternPlan struct{ tree, provenance [][]string }
 
+func collapseDoubleStars(in []string) []string {
+	out := make([]string, 0, len(in))
+	for _, seg := range in {
+		if seg == "**" && len(out) > 0 && out[len(out)-1] == "**" {
+			continue
+		}
+		out = append(out, seg)
+	}
+	return out
+}
+
 func compilePatterns(patterns []string) patternPlan {
 	var out patternPlan
 	for _, pattern := range patterns {
-		segments := strings.Split(pattern, ".")
+		segments := collapseDoubleStars(strings.Split(pattern, "."))
 		out.tree = append(out.tree, segments)
 		var conservative []string
 		for _, segment := range segments {
@@ -21,7 +32,7 @@ func compilePatterns(patterns []string) patternPlan {
 				conservative = append(conservative, "**")
 			}
 		}
-		out.provenance = append(out.provenance, conservative)
+		out.provenance = append(out.provenance, collapseDoubleStars(conservative))
 	}
 	return out
 }
@@ -70,19 +81,30 @@ func redactPatterns(node any, path []string, patterns [][]string, redact Redacto
 }
 
 func matchSegments(pat, path []string) bool {
-	for len(pat) > 0 {
-		if pat[0] == "**" {
-			for i := 0; i <= len(path); i++ {
-				if matchSegments(pat[1:], path[i:]) {
-					return true
-				}
-			}
-			return false
+	pi, si := 0, 0
+	starPat, starPath := -1, -1
+	for si < len(path) {
+		if pi < len(pat) && pat[pi] == "**" {
+			starPat = pi
+			starPath = si
+			pi++
+			continue
 		}
-		if len(path) == 0 || (pat[0] != "*" && pat[0] != path[0]) {
-			return false
+		if pi < len(pat) && (pat[pi] == "*" || pat[pi] == path[si]) {
+			pi++
+			si++
+			continue
 		}
-		pat, path = pat[1:], path[1:]
+		if starPat >= 0 {
+			pi = starPat + 1
+			starPath++
+			si = starPath
+			continue
+		}
+		return false
 	}
-	return len(path) == 0
+	for pi < len(pat) && pat[pi] == "**" {
+		pi++
+	}
+	return pi == len(pat)
 }
