@@ -14,17 +14,7 @@ import (
 )
 
 // Options configures NewHandler.
-type Options struct {
-	// Level adds an optional slog gate; nil delegates filtering to the backend.
-	// Use slog.LevelVar for a reloadable secondary gate.
-	Level slog.Leveler
-	// AddSource, when true, includes the call site (file:line) as a "source"
-	// field. Default false.
-	AddSource bool
-	// GroupSeparator joins nested slog.Group prefixes (e.g. "stage.name").
-	// Default ".".
-	GroupSeparator string
-}
+type Options = slogbridge.Options
 
 // NewHandler captures the logger pointer, so later logger mutations affect records.
 // A nil logger installs a no-op handler.
@@ -33,7 +23,7 @@ func NewHandler(l *plog.Logger, opts Options) slog.Handler {
 	if l != nil {
 		b = backend{l}
 	}
-	return slogbridge.NewHandler(b, slogbridge.Options(opts))
+	return slogbridge.NewHandler(b, opts)
 }
 
 type backend struct{ l *plog.Logger }

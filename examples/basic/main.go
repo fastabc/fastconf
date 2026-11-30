@@ -43,7 +43,7 @@ func run(out io.Writer) error {
 		fastconf.WithUnknownFields(fastconf.UnknownError),
 		fastconf.WithMergeKeys(map[string]string{"listeners": "name"}),
 		fastconf.WithProvenance(fastconf.ProvenanceFull),
-		fastconf.WithValidate(func(c *Config) error {
+		fastconf.WithValidator(func(c *Config) error {
 			if c.Server.Timeout <= 0 {
 				return fmt.Errorf("server timeout must be positive")
 			}

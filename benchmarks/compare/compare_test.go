@@ -324,7 +324,7 @@ func BenchmarkFastConfDiagnostics(b *testing.B) {
 	for _, size := range sizes {
 		b.Run(fmt.Sprintf("%dKiB", size>>10), func(b *testing.B) {
 			doc := &document{Fixture(size, 1)}
-			m, err := fastconf.New[Config](context.Background(), fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(doc), fastconf.WithValidate(Validate), fastconf.WithHistory(8))
+			m, err := fastconf.New[Config](context.Background(), fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(doc), fastconf.WithValidator(Validate), fastconf.WithHistory(8))
 			if err != nil {
 				b.Fatal(err)
 			}

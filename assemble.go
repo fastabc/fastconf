@@ -109,8 +109,8 @@ func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string
 
 	var meta rootMetaSettings
 	var staged []stagedLayer
-	strict := m.opts.Strict
-	if !m.opts.SkipDiscovery {
+	strict := m.opts.strict
+	if !m.opts.skipDiscovery {
 		scanOpt, discovered, err := m.resolveDiscovery(ctx, hostnameOverride)
 		if err != nil {
 			return assemblyResult{}, discoveryError(err)
@@ -164,11 +164,11 @@ func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string
 
 func (m *Manager[T]) resolveDiscovery(ctx context.Context, hostnameOverride string) (scan.Options, rootMetaSettings, error) {
 	scanOpt := scan.Options{
-		Strict: m.opts.Strict,
-		FS:     m.opts.FS,
+		Strict: m.opts.strict,
+		FS:     m.opts.fsys,
 	}
 	var metaOut rootMetaSettings
-	metaBytes, err := scan.LoadMeta(m.opts.FS, m.opts.Dir)
+	metaBytes, err := scan.LoadMeta(m.opts.fsys, m.opts.dir)
 	if err != nil {
 		return scanOpt, metaOut, err
 	}
@@ -184,17 +184,17 @@ func (m *Manager[T]) resolveDiscovery(ctx context.Context, hostnameOverride stri
 	metaOut.mergeKeys = m.metaKeys.getOrBuild(metaOut.metaSum, func() map[string]string {
 		// Programmatic entries (WithMergeKeys) win on conflict.
 		keys := maps.Clone(meta.Spec.MergeKeys)
-		if keys == nil && len(m.opts.MergeKeys) > 0 {
-			keys = make(map[string]string, len(m.opts.MergeKeys))
+		if keys == nil && len(m.opts.mergeKeys) > 0 {
+			keys = make(map[string]string, len(m.opts.mergeKeys))
 		}
-		maps.Copy(keys, m.opts.MergeKeys)
+		maps.Copy(keys, m.opts.mergeKeys)
 		return keys
 	})
 	// Compose the active profile set; the global match expression applies
 	// to whichever set was resolved.
 	if names := m.opts.activeProfiles(meta.Spec.ProfileEnv, meta.Spec.DefaultProfile); len(names) > 0 {
 		scanOpt.Profiles = slices.Clone(names)
-		scanOpt.GlobalMatch = m.opts.ProfileMatch
+		scanOpt.GlobalMatch = m.opts.profileMatch
 	}
 
 	// Resolve multi-axis overlays. Plan callers on CI runners can pin
@@ -206,9 +206,9 @@ func (m *Manager[T]) resolveDiscovery(ctx context.Context, hostnameOverride stri
 		override := hostnameOverride
 		hostFn = func() (string, error) { return override, nil }
 	}
-	extras, axisErrs := scan.ResolveAxes(m.opts.Axes, hostFn)
+	extras, axisErrs := scan.ResolveAxes(m.opts.axes, hostFn)
 	for _, e := range axisErrs {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: hostname resolution failed; axis skipped", slog.String("axis", e.Axis), slog.Any("err", e.Err))
+		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: hostname resolution failed; axis skipped", slog.String("axis", e.Axis), slog.Any("err", e.Err))
 	}
 	scanOpt.AxisOverlays = append(scanOpt.AxisOverlays, extras...)
 	return scanOpt, metaOut, nil
@@ -216,7 +216,7 @@ func (m *Manager[T]) resolveDiscovery(ctx context.Context, hostnameOverride stri
 
 func (m *Manager[T]) assembleFileLayers(scanOpt scan.Options) ([]stagedLayer, error) {
 	staged := make([]stagedLayer, 0, 8)
-	for layer, err := range scan.Scan(m.opts.Dir, scanOpt) {
+	for layer, err := range scan.Scan(m.opts.dir, scanOpt) {
 		if err != nil {
 			return nil, err
 		}
@@ -280,8 +280,8 @@ func (m *Manager[T]) decodeStagedFiles(ctx context.Context, staged []stagedLayer
 }
 
 func (m *Manager[T]) assembleGeneratorLayers(ctx context.Context) ([]stagedLayer, error) {
-	staged := make([]stagedLayer, 0, len(m.opts.Generators))
-	for _, g := range m.opts.Generators {
+	staged := make([]stagedLayer, 0, len(m.opts.generators))
+	for _, g := range m.opts.generators {
 		srcs, err := g.Generate(ctx)
 		if err != nil {
 			return nil, sourceError("generator", g.Name(), err)
@@ -312,12 +312,12 @@ func (m *Manager[T]) assembleGeneratorLayers(ctx context.Context) ([]stagedLayer
 }
 
 func (m *Manager[T]) assembleProviderLayers(ctx context.Context) ([]stagedLayer, error) {
-	if len(m.opts.Providers) == 0 {
+	if len(m.opts.providers) == 0 {
 		return nil, nil
 	}
-	staged := make([]stagedLayer, 0, len(m.opts.Providers))
-	for _, e := range m.opts.Providers {
-		p := e.Provider
+	staged := make([]stagedLayer, 0, len(m.opts.providers))
+	for _, e := range m.opts.providers {
+		p := e.provider
 		snap, err := p.Load(ctx)
 		if err != nil {
 			return nil, sourceError("provider", p.Name(), err)
@@ -330,18 +330,18 @@ func (m *Manager[T]) assembleProviderLayers(ctx context.Context) ([]stagedLayer,
 			snap.Map = map[string]any{}
 		}
 		if snap.Stale {
-			m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider snapshot stale", slog.String("provider", p.Name()), slog.String("revision", snap.Revision))
+			m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider snapshot stale", slog.String("provider", p.Name()), slog.String("revision", snap.Revision))
 		}
 		staged = append(staged, stagedLayer{
 			src: SourceRef{
 				Path:     "provider://" + p.Name(),
 				Kind:     LayerProvider,
-				Priority: rankOffsetProvider + e.Info.Priority,
+				Priority: rankOffsetProvider + e.info.Priority,
 				Revision: snap.Revision,
 				Stale:    snap.Stale,
 			},
 			class:         classProvider,
-			classPriority: e.Info.Priority,
+			classPriority: e.info.Priority,
 			data:          snap.Map,
 		})
 	}

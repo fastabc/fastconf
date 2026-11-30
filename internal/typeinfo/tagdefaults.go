@@ -35,12 +35,12 @@ func buildFieldFoldIndex(fields []JSONField) *fieldFoldIndex {
 }
 
 type TagDefault struct {
-	Path       string
-	Keys       []string
-	Optional   []bool
-	Raw        string
-	foldNames  bool
-	foldIndex  []*fieldFoldIndex
+	Path      string
+	Keys      []string
+	Optional  []bool
+	Raw       string
+	foldNames bool
+	foldIndex []*fieldFoldIndex
 }
 
 // TagDefaultsFor validates declarations and selects paths using the decode bridge's fields.

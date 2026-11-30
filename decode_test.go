@@ -82,8 +82,8 @@ func TestUnknownWarnEncodesOnceAndRetriesFreshTarget(t *testing.T) {
 	}
 	for _, yamlBridge := range []bool{false, true} {
 		calls := 0
-		m := &Manager[config]{opts: options{UnknownFields: UnknownWarn, YAMLBridge: yamlBridge,
-			Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+		m := &Manager[config]{opts: options{unknownFields: UnknownWarn, yamlBridge: yamlBridge,
+			logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
 		p := &pipelineState[config]{merged: map[string]any{"known": countingBridgeValue{&calls}, "unknown": true}}
 		if err := runDecode(context.Background(), m, p); err != nil {
 			t.Fatal(err)

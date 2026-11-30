@@ -18,7 +18,7 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 		return err
 	}
 	if assembly.fingerprint != ([32]byte{}) && assembly.fingerprint == m.publishedFingerprint {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical inputs", slog.String("reason", reason))
+		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical inputs", slog.String("reason", reason))
 		return nil
 	}
 	pipeline, hash, err := m.runPipeline(ctx, assembly, trigger, reason, false)
@@ -38,7 +38,7 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 	valueChanged := prev == nil || prev.Hash() != hash
 	if !valueChanged && slices.EqualFunc(prev.resolvedSecrets, pipeline.resolvedSecrets, slices.Equal[[]string]) {
 		m.publishedFingerprint = assembly.fingerprint
-		m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical hash", slog.String("reason", reason))
+		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical hash", slog.String("reason", reason))
 		return nil
 	}
 	m.publishedFingerprint = assembly.fingerprint
@@ -74,7 +74,7 @@ func (m *Manager[T]) publishSnapshot(ctx context.Context, prev, next *State[T], 
 		}
 		m.historyMu.Unlock()
 	}
-	m.opts.Logger.LogAttrs(ctx, slog.LevelInfo, "fastconf reload swap", slog.String("reason", reason), slog.Uint64("generation", next.Generation()), slog.Int("layers", next.sourceCount()))
+	m.opts.logger.LogAttrs(ctx, slog.LevelInfo, "fastconf reload swap", slog.String("reason", reason), slog.Uint64("generation", next.Generation()), slog.Int("layers", next.sourceCount()))
 	if m.hasObservers() {
 		var prevGen uint64
 		if prev != nil {

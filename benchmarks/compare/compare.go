@@ -79,7 +79,7 @@ func Decode(name string, data []byte) (*Config, error) {
 	case "FastConf":
 		var s *fastconf.State[Config]
 		s, err = fastconf.Load[Config](context.Background(), fastconf.WithFS(fstest.MapFS{}),
-			fastconf.WithProvider(&document{data}), fastconf.WithUnknownFields(fastconf.UnknownError), fastconf.WithValidate(Validate))
+			fastconf.WithProvider(&document{data}), fastconf.WithUnknownFields(fastconf.UnknownError), fastconf.WithValidator(Validate))
 		if err == nil {
 			return s.Value(), nil
 		}
@@ -118,7 +118,7 @@ func Open(name string, initial []byte) (*Adapter, error) {
 	if name == "FastConf" {
 		a.source = &document{initial}
 		m, err := fastconf.New[Config](context.Background(), fastconf.WithFS(fstest.MapFS{}),
-			fastconf.WithProvider(a.source), fastconf.WithUnknownFields(fastconf.UnknownError), fastconf.WithValidate(Validate))
+			fastconf.WithProvider(a.source), fastconf.WithUnknownFields(fastconf.UnknownError), fastconf.WithValidator(Validate))
 		a.manager = m
 		return a, err
 	}

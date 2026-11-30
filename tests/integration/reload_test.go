@@ -349,7 +349,7 @@ func TestReload_ChangedInputPublishesState(t *testing.T) {
 
 func TestReload_QueuedCallsFinishOnClose(t *testing.T) {
 	var loads atomic.Int64
-	mgr, err := fastconf.New[appCfg](context.Background(), fastconf.WithFS(newFS(nil)), fastconf.WithValidate(func(*appCfg) error { loads.Add(1); return nil }))
+	mgr, err := fastconf.New[appCfg](context.Background(), fastconf.WithFS(newFS(nil)), fastconf.WithValidator(func(*appCfg) error { loads.Add(1); return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}

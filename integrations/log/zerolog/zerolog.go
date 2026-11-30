@@ -14,23 +14,13 @@ import (
 )
 
 // Options configures NewHandler.
-type Options struct {
-	// Level adds an optional slog gate; nil delegates filtering to the backend.
-	// Use slog.LevelVar for a reloadable secondary gate.
-	Level slog.Leveler
-	// AddSource, when true, includes the call site (file:line) as a "source"
-	// field. Default false.
-	AddSource bool
-	// GroupSeparator joins nested slog.Group prefixes (e.g. "stage.name").
-	// Default ".".
-	GroupSeparator string
-}
+type Options = slogbridge.Options
 
 // NewHandler wraps a zerolog.Logger into an slog.Handler. The logger is
 // captured by value; subsequent zerolog.Logger.Level / sample / context
 // changes on the original variable do not affect this handler.
 func NewHandler(l zlog.Logger, opts Options) slog.Handler {
-	return slogbridge.NewHandler(&backend{l}, slogbridge.Options(opts))
+	return slogbridge.NewHandler(&backend{l}, opts)
 }
 
 type backend struct{ l zlog.Logger }

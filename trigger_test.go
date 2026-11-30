@@ -213,7 +213,7 @@ func TestReloadTriggerOnErrors(t *testing.T) {
 	var fail atomic.Bool
 	m, err := New[snapshotConfig](context.Background(), WithFS(emptyFS()),
 		WithProvider(source.NewBytes("base", "json", []byte(`{"name":"alpha"}`))),
-		WithValidate(func(*snapshotConfig) error {
+		WithValidator(func(*snapshotConfig) error {
 			if fail.Load() {
 				return rejected
 			}

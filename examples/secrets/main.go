@@ -41,7 +41,7 @@ func run(out io.Writer) error {
 		return err
 	}
 	key, unavailable := "demo-key-one", false
-	local := fastconf.PrefixSecretResolver("local", "ref+local://", func(_ context.Context, name string) (string, error) {
+	local, err := fastconf.PrefixSecretResolver("local", "ref+local://", func(_ context.Context, name string) (string, error) {
 		if unavailable {
 			return "", errors.New("local key unavailable")
 		}
@@ -50,9 +50,16 @@ func run(out io.Writer) error {
 		}
 		return key, nil
 	})
+	if err != nil {
+		return err
+	}
+	vaultRes, err := fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, v.Resolve)
+	if err != nil {
+		return err
+	}
 	m, err := fastconf.New[Config](ctx, fastconf.WithFS(fstest.MapFS{}),
 		fastconf.WithProvider(source.NewBytes("refs", "json", []byte(`{"password":"ref+vault://app/db#password","api_key":"ref+local://api"}`))),
-		fastconf.WithSecretResolver(local, fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, v.Resolve)),
+		fastconf.WithSecretResolver(local, vaultRes),
 		fastconf.WithProvenance(fastconf.ProvenanceFull))
 	if err != nil {
 		return err

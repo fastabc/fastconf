@@ -42,7 +42,7 @@ func TestPlanHostnameKeepsLiveLayerCache(t *testing.T) {
 		WithAxes(Axis{Dir: "hosts", FromHostname: true}),
 		// A validator disables the unchanged-input shortcut, so every Reload
 		// decodes through the layer cache.
-		WithValidate(func(*map[string]any) error { return nil }),
+		WithValidator(func(*map[string]any) error { return nil }),
 	)
 	if err != nil {
 		t.Fatal(err)

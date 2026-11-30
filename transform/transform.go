@@ -38,5 +38,3 @@ func DeletePaths(paths ...string) Func {
 		return nil
 	}
 }
-
-

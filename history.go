@@ -103,7 +103,7 @@ func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) error 
 	m.publishSnapshot(ctx, prev, next, "rollback")
 	m.notifySubscribers(ctx, prev, next)
 	if prev != nil {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelInfo, "fastconf rollback", slog.Uint64("from", prev.Generation()), slog.Uint64("to", next.Generation()))
+		m.opts.logger.LogAttrs(ctx, slog.LevelInfo, "fastconf rollback", slog.Uint64("from", prev.Generation()), slog.Uint64("to", next.Generation()))
 	}
 	return nil
 }

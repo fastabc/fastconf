@@ -10,23 +10,38 @@ import (
 	"github.com/fastabc/fastconf"
 )
 
-type server struct {
-	mgr       *fastconf.Manager[map[string]any]
-	bus       *eventBus
-	token     string
-	readToken string
-	stopping  <-chan struct{}
-	// unredactedToken gates ?unredacted=true on /config and /dump; empty
-	// disables plaintext output.
+type serverConfig struct {
+	mgr             *fastconf.Manager[map[string]any]
+	bus             *eventBus
+	reloadToken     string
+	readToken       string
 	unredactedToken string
 	log             *slog.Logger
 }
 
-func newServer(mgr *fastconf.Manager[map[string]any], bus *eventBus, token string, log *slog.Logger) *server {
+type server struct {
+	mgr             *fastconf.Manager[map[string]any]
+	bus             *eventBus
+	reloadToken     string
+	readToken       string
+	stopping        <-chan struct{}
+	unredactedToken string
+	log             *slog.Logger
+}
+
+func newServer(cfg serverConfig) *server {
+	log := cfg.log
 	if log == nil {
 		log = slog.Default()
 	}
-	return &server{mgr: mgr, bus: bus, token: token, log: log}
+	return &server{
+		mgr:             cfg.mgr,
+		bus:             cfg.bus,
+		reloadToken:     cfg.reloadToken,
+		readToken:       cfg.readToken,
+		unredactedToken: cfg.unredactedToken,
+		log:             log,
+	}
 }
 
 func (s *server) httpServer(addr string) *http.Server {

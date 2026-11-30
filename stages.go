@@ -21,7 +21,7 @@ import (
 func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
 	pipeline.merged = map[string]any{}
 	pipeline.sources = make([]SourceRef, 0, len(pipeline.staged))
-	pipeline.origins = provenance.NewIndex(m.opts.Provenance)
+	pipeline.origins = provenance.NewIndex(m.opts.provenance)
 	mergeOpt := confmap.Options{Strict: pipeline.strict, AppendSlices: pipeline.appendSlices, MergeKeys: pipeline.mergeKeys}
 	for i, l := range pipeline.staged {
 		if l.src.Kind == LayerPatch && l.bytes != nil {
@@ -37,7 +37,7 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 			if pipeline.origins != nil {
 				paths, perr := confmap.PatchPaths(l.bytes)
 				if perr != nil {
-					m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "fastconf patch provenance skipped",
+					m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf patch provenance skipped",
 						slog.String("source", l.src.Path), slog.Any("err", perr))
 				}
 				for _, p := range paths {
@@ -66,7 +66,7 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 // --- transform ---
 
 func runTransform[T any](_ context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	for i, fn := range m.opts.Transforms {
+	for i, fn := range m.opts.transforms {
 		if err := fn(pipeline.merged); err != nil {
 			return fmt.Errorf("%w: transform[%d]: %w", fcerr.ErrTransform, i, err)
 		}
@@ -78,7 +78,7 @@ func runTransform[T any](_ context.Context, m *Manager[T], pipeline *pipelineSta
 
 func runSecretResolve[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
 
-	if len(m.opts.SecretResolvers) == 0 {
+	if len(m.opts.secretResolvers) == 0 {
 		return nil
 	}
 	// One Resolve per reference per reload, keyed by resolver so two
@@ -93,7 +93,7 @@ func runSecretResolve[T any](ctx context.Context, m *Manager[T], pipeline *pipel
 		if firstErr != nil {
 			return v, false
 		}
-		for i, r := range m.opts.SecretResolvers {
+		for i, r := range m.opts.secretResolvers {
 			ref, ok := r.Recognize(v)
 			if !ok {
 				continue
@@ -130,7 +130,7 @@ func runTagDefaults[T any](_ context.Context, m *Manager[T], p *pipelineState[T]
 		record = func(path, raw string) {
 			src := SourceRef{Kind: LayerDefault, Path: "default://tag", Priority: rankTagDefault}
 			var value any
-			if m.opts.Provenance == provenance.Full {
+			if m.opts.provenance == provenance.Full {
 				value = raw
 			}
 			p.origins.RecordValue(path, src, value)
@@ -158,8 +158,8 @@ func runTypedHooks[T any](_ context.Context, m *Manager[T], pipeline *pipelineSt
 
 func runDecode[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
 	pipeline.target = new(T)
-	mode := m.opts.UnknownFields
-	input, err := encodeBridgeInput(pipeline.merged, m.opts.YAMLBridge)
+	mode := m.opts.unknownFields
+	input, err := encodeBridgeInput(pipeline.merged, m.opts.yamlBridge)
 	if err != nil {
 		return fmt.Errorf("%w: %w", fcerr.ErrDecode, err)
 	}
@@ -205,7 +205,7 @@ func runFieldMetaCheck[T any](_ context.Context, _ *Manager[T], pipeline *pipeli
 // --- validate ---
 
 func runValidate[T any](_ context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	for i, validate := range m.opts.Validators {
+	for i, validate := range m.opts.validators {
 		name := ""
 		if pipeline.dryRun {
 			name = fmt.Sprintf("validator[%d]", i)
@@ -220,7 +220,7 @@ func runValidate[T any](_ context.Context, m *Manager[T], pipeline *pipelineStat
 // --- policy ---
 
 func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	if len(m.opts.Policies) == 0 {
+	if len(m.opts.policies) == 0 {
 		return nil
 	}
 	polErr, warns := m.evaluatePolicies(ctx, pipeline.target, pipeline.reason)
@@ -234,7 +234,7 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 		return nil
 	}
 	for _, w := range warns {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "fastconf policy warning", slog.String("rule", w.Rule), slog.String("path", w.Path), slog.String("msg", w.Message))
+		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf policy warning", slog.String("rule", w.Rule), slog.String("path", w.Path), slog.String("msg", w.Message))
 	}
 	if polErr != nil {
 		return polErr
@@ -243,12 +243,12 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 }
 
 func (m *Manager[T]) evaluatePolicies(ctx context.Context, cfg *T, reason string) (*PolicyError, []policy.Violation) {
-	if len(m.opts.Policies) == 0 {
+	if len(m.opts.policies) == 0 {
 		return nil, nil
 	}
 	var errs []policy.Violation
 	var warns []policy.Violation
-	for _, p := range m.opts.Policies {
+	for _, p := range m.opts.policies {
 		vs, err := p.EvaluateAny(ctx, cfg, reason, m.tenant)
 		if err != nil {
 			errs = append(errs, policy.Violation{

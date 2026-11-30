@@ -58,8 +58,8 @@ func BenchmarkRedactionPlanBuild(b *testing.B) {
 func BenchmarkUnknownWarnDecode(b *testing.B) {
 	for _, yaml := range []bool{false, true} {
 		b.Run(fmt.Sprintf("YAML=%v", yaml), func(b *testing.B) {
-			m := &Manager[runtimeConfig]{opts: options{UnknownFields: UnknownWarn, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
-			m.opts.YAMLBridge = yaml
+			m := &Manager[runtimeConfig]{opts: options{unknownFields: UnknownWarn, logger: slog.New(slog.NewTextHandler(io.Discard, nil))}}
+			m.opts.yamlBridge = yaml
 			p := &pipelineState[runtimeConfig]{merged: map[string]any{"unknown": "value", "a": 8080}}
 			b.ReportAllocs()
 			for b.Loop() {

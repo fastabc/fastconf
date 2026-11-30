@@ -9,7 +9,11 @@ import (
 )
 
 func testPrefix(scheme, prefix, plain string) fastconf.SecretResolver {
-	return fastconf.PrefixSecretResolver(scheme, prefix, func(context.Context, string) (string, error) { return plain, nil })
+	r, err := fastconf.PrefixSecretResolver(scheme, prefix, func(context.Context, string) (string, error) { return plain, nil })
+	if err != nil {
+		panic(err)
+	}
+	return r
 }
 func TestSecretResolvers_FirstRecognizerWins(t *testing.T) {
 	type C struct {
@@ -95,7 +99,10 @@ func TestResolvedSecrets_DiffMasksRotationAndRollback(t *testing.T) {
 		DSN string `json:"dsn"`
 	}
 	plain := "v1"
-	r := fastconf.PrefixSecretResolver("t", "ref+t://", func(context.Context, string) (string, error) { return plain, nil })
+	r, err := fastconf.PrefixSecretResolver("t", "ref+t://", func(context.Context, string) (string, error) { return plain, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 	m, err := fastconf.New[C](context.Background(), fastconf.WithProvider(&snapshotProvider{name: "p", data: map[string]any{"dsn": "ref+t://dsn"}}), fastconf.WithSecretResolver(r), fastconf.WithHistory(2))
 	if err != nil {
 		t.Fatal(err)

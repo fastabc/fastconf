@@ -62,7 +62,7 @@ type Option func(*Provider)
 func WithName(n string) Option { return func(p *Provider) { p.name = n } }
 
 // WithPriority overrides the default priority (PriorityKV).
-func WithPriority(pp int) Option { return func(p *Provider) { p.priority = pp } }
+func WithPriority(priority int) Option { return func(p *Provider) { p.priority = priority } }
 
 // WithMount overrides the KV v2 mount path (default "secret").
 func WithMount(m string) Option {

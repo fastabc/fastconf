@@ -332,7 +332,7 @@ func assertSecretOutputs[T any](t *testing.T, value T) {
 	t.Helper()
 	m, err := New[T](context.Background(), WithFS(emptyFS()),
 		WithProvider(source.NewBytes("input", "json", []byte(`{}`))),
-		WithValidate(func(out *T) error { *out = value; return nil }))
+		WithValidator(func(out *T) error { *out = value; return nil }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -444,10 +444,14 @@ func TestInterfaceResolvedSecretsStayRedacted(t *testing.T) {
 	for _, format := range []Format{JSON, YAML} {
 		t.Run(format.String(), func(t *testing.T) {
 			plain := "private-first"
+			res, err := PrefixSecretResolver("test", "ref:", func(context.Context, string) (string, error) { return plain, nil })
+			if err != nil {
+				t.Fatal(err)
+			}
 			m, err := New[any](context.Background(), WithFS(emptyFS()),
 				WithProvider(source.NewBytes("config", "json", []byte(`{"token":"ref:test","public":"visible"}`))),
 				WithDecodeFormat(format), WithProvenance(ProvenanceFull), WithHistory(2),
-				WithSecretResolver(PrefixSecretResolver("test", "ref:", func(context.Context, string) (string, error) { return plain, nil })))
+				WithSecretResolver(res))
 			if err != nil {
 				t.Fatal(err)
 			}

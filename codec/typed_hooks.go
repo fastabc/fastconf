@@ -59,8 +59,6 @@ func WithYAMLFields() PlanOption {
 	return func(b *planBuilder) { b.yaml = true }
 }
 
-
-
 // TypedHookPlan mirrors the destination type: struct fields (with every map-key alias the merged
 // map might use), slice/map elements and hook leaves. Recursive types share one node per type, so
 // the plan is finite while Apply follows the finite input tree.
@@ -77,11 +75,11 @@ type typePlan struct {
 	target reflect.Type
 	// direct marks targets with no scalar wire form: a converted value of
 	// exactly this type is assigned after decoding.
-	direct       bool
-	fields       []*fieldPlan          // struct fields
-	inputNames   map[string]*fieldPlan // JSON fields, including fields without hooks
-	foldedNames  map[string]*fieldPlan // precomputed lowercase JSON field index
-	elem         *typePlan             // slice, array or map elements
+	direct      bool
+	fields      []*fieldPlan          // struct fields
+	inputNames  map[string]*fieldPlan // JSON fields, including fields without hooks
+	foldedNames map[string]*fieldPlan // precomputed lowercase JSON field index
+	elem        *typePlan             // slice, array or map elements
 	// live: a hook is reachable. assigns: a direct hook is reachable.
 	live, assigns bool
 	list          bool

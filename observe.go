@@ -100,11 +100,11 @@ func WithObserver(observers ...Observer) Option {
 	return func(o *options) {
 		for i, ob := range observers {
 			if ob == nil {
-				o.OptionErrs = append(o.OptionErrs,
+				o.optionErrs = append(o.optionErrs,
 					fmt.Errorf("%w: WithObserver: nil observer at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.Observers = append(o.Observers, ob)
+			o.observers = append(o.observers, ob)
 		}
 	}
 }
@@ -116,7 +116,7 @@ const DefaultObserverTimeout = 2 * time.Second
 // DefaultObserverTimeout); a negative value disables the deadline. The
 // deadline only cancels ctx: an observer that ignores ctx still blocks.
 func WithObserverTimeout(d time.Duration) Option {
-	return func(o *options) { o.ObserverTimeout = d }
+	return func(o *options) { o.observerTimeout = d }
 }
 
 // WithTracer installs a Tracer. Passing nil records a deferred error so
@@ -125,11 +125,11 @@ func WithObserverTimeout(d time.Duration) Option {
 func WithTracer(t Tracer) Option {
 	return func(o *options) {
 		if t == nil {
-			o.OptionErrs = append(o.OptionErrs,
+			o.optionErrs = append(o.optionErrs,
 				fmt.Errorf("%w: WithTracer(nil)", fcerr.ErrFastConf))
 			return
 		}
-		o.Tracer = t
+		o.tracer = t
 	}
 }
 
@@ -141,10 +141,10 @@ type Span = obs.Span
 
 // hasObservers reports whether any observer is registered. Call sites check it
 // before building an event so a manager without observers never boxes one.
-func (m *Manager[T]) hasObservers() bool { return len(m.opts.Observers) > 0 }
+func (m *Manager[T]) hasObservers() bool { return len(m.opts.observers) > 0 }
 
 func (m *Manager[T]) hasStageDependentObserver() bool {
-	for _, ob := range m.opts.Observers {
+	for _, ob := range m.opts.observers {
 		if sd, ok := ob.(StageDependentObserver); ok && sd.RequireFullPipeline() {
 			return true
 		}
@@ -168,7 +168,7 @@ func (m *Manager[T]) emitReload(reason string, trigger ReloadTrigger, d time.Dur
 
 // emit delivers e to every observer on the calling goroutine.
 func (m *Manager[T]) emit(e Event) {
-	for _, ob := range m.opts.Observers {
+	for _, ob := range m.opts.observers {
 		m.observe(ob, e)
 	}
 }
@@ -176,11 +176,11 @@ func (m *Manager[T]) emit(e Event) {
 // observe isolates one observer: observers do not take part in publication, so
 // a panic is logged and neither reaches the reload nor skips later observers.
 func (m *Manager[T]) observe(ob Observer, e Event) {
-	ctx, cancel := obs.ObserverContext(m.lifetime, m.opts.ObserverTimeout)
+	ctx, cancel := obs.ObserverContext(m.lifetime, m.opts.observerTimeout)
 	defer cancel()
 	defer func() {
 		if v := recover(); v != nil {
-			m.opts.Logger.LogAttrs(ctx, slog.LevelError, "fastconf observer panic recovered",
+			m.opts.logger.LogAttrs(ctx, slog.LevelError, "fastconf observer panic recovered",
 				slog.String("event", fmt.Sprintf("%T", e)), slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
 		}
 	}()
@@ -202,7 +202,7 @@ func lazyDiff[T any](prev, next *State[T]) func() []DiffEntry {
 }
 
 func (m *Manager[T]) startSpan(ctx context.Context, name string) (context.Context, obs.Span) {
-	return obs.StartSpan(ctx, m.opts.Tracer, name)
+	return obs.StartSpan(ctx, m.opts.tracer, name)
 }
 
 // runTimedStage completes the span and stage event even when a stage returns an error.
@@ -214,7 +214,7 @@ func (m *Manager[T]) runTimedStage(ctx context.Context, trigger ReloadTrigger, s
 	err := func() (err error) {
 		// The innermost timed stage names a panic; an enclosing stage then
 		// sees an ordinary error.
-		defer recoverPanic(ctx, m.opts.Logger, stage, &err)
+		defer recoverPanic(ctx, m.opts.logger, stage, &err)
 		return fn(ctx, sp)
 	}()
 	elapsed := time.Since(start)

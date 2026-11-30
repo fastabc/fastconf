@@ -36,7 +36,7 @@ func main() {
 	flags := f.cli
 	flags.Watch = true
 
-	if err := authGate(f.token, f.readToken); err != nil {
+	if err := authGate(f.reloadToken, f.readToken); err != nil {
 		fmt.Fprintln(os.Stderr, "fastconfd: "+err.Error())
 		os.Exit(2)
 	}
@@ -63,9 +63,14 @@ func main() {
 	}
 	defer func() { _ = mgr.Close() }()
 
-	srv := newServer(mgr, bus, f.token, log)
-	srv.readToken = f.readToken
-	srv.unredactedToken = f.unredactedToken
+	srv := newServer(serverConfig{
+		mgr:             mgr,
+		bus:             bus,
+		reloadToken:     f.reloadToken,
+		readToken:       f.readToken,
+		unredactedToken: f.unredactedToken,
+		log:             log,
+	})
 	httpSrv := srv.httpServer(f.addr)
 	go func() {
 		log.LogAttrs(context.Background(), slog.LevelInfo, "fastconfd listening", slog.String("addr", f.addr))
@@ -89,17 +94,17 @@ func listen(addr string) (net.Listener, error) { return net.Listen("tcp", addr) 
 
 // authGate requires read and reload tokens even on loopback: other host/pod
 // processes can reach it, and diagnostic endpoints expose the merged configuration.
-func authGate(token, readToken string) error {
-	if token == "" || readToken == "" {
+func authGate(reloadToken, readToken string) error {
+	if reloadToken == "" || readToken == "" {
 		return errors.New("-reload-token and -read-token are required")
 	}
 	return nil
 }
 
 type daemonFlags struct {
-	cli                                     cli.Flags
-	addr, token, readToken, unredactedToken string
-	secretPaths                             []string
+	cli                                           cli.Flags
+	addr, reloadToken, readToken, unredactedToken string
+	secretPaths                                   []string
 }
 
 func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (daemonFlags, error) {
@@ -108,15 +113,15 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (da
 	fs.SetOutput(stderr)
 	cli.RegisterDaemonFlags(fs, &f.cli)
 	fs.StringVar(&f.addr, "addr", "127.0.0.1:8650", "HTTP listen address")
-	fs.StringVar(&f.token, "reload-token", "", "shared secret for POST /reload (default $FASTCONFD_RELOAD_TOKEN)")
+	fs.StringVar(&f.reloadToken, "reload-token", "", "shared secret for POST /reload (default $FASTCONFD_RELOAD_TOKEN)")
 	fs.StringVar(&f.readToken, "read-token", "", "shared secret for config, dump and events (default $FASTCONFD_READ_TOKEN)")
 	fs.StringVar(&f.unredactedToken, "unredacted-token", "", "shared secret for plaintext (default $FASTCONFD_UNREDACTED_TOKEN; empty disables plaintext)")
 	fs.Func("secret-path", "dotted path pattern to redact (repeatable; * = one segment, ** = any)", func(v string) error { f.secretPaths = append(f.secretPaths, v); return nil })
 	if err := fs.Parse(args); err != nil {
 		return f, err
 	}
-	if f.token == "" {
-		f.token = getenv("FASTCONFD_RELOAD_TOKEN")
+	if f.reloadToken == "" {
+		f.reloadToken = getenv("FASTCONFD_RELOAD_TOKEN")
 	}
 	if f.readToken == "" {
 		f.readToken = getenv("FASTCONFD_READ_TOKEN")

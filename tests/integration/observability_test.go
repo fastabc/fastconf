@@ -422,7 +422,7 @@ func TestPipeline_StageErrorLogsFailure(t *testing.T) {
 		fastconf.WithFS(mfs),
 		fastconf.WithDir("conf.d"),
 		fastconf.WithLogger(slog.New(h)),
-		fastconf.WithValidate(func(*appCfg) error { return errors.New("boom") }),
+		fastconf.WithValidator(func(*appCfg) error { return errors.New("boom") }),
 	)
 	if err == nil {
 		t.Fatal("expected validator failure")
@@ -454,7 +454,7 @@ func TestReload_LogMessages(t *testing.T) {
 			mgr, err := fastconf.New[cfgAudit](context.Background(),
 				fastconf.WithFS(fs),
 				fastconf.WithLogger(slog.New(slog.NewJSONHandler(&buf, nil))),
-				fastconf.WithValidate(func(c *cfgAudit) error {
+				fastconf.WithValidator(func(c *cfgAudit) error {
 					if c.Name == "invalid" {
 						return errors.New("invalid name")
 					}

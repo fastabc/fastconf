@@ -78,7 +78,7 @@ func TestNew_MissingBaseDirIsZeroFileLayers(t *testing.T) {
 		t.Fatalf("no sources at all: err = %v; want ErrNoSources", err)
 	}
 	if _, err := fastconf.New[cfg](context.Background(),
-		fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(src), fastconf.WithStrictMerge(true),
+		fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(src), fastconf.WithStrictMerge(),
 	); err == nil {
 		t.Fatal("strict mode must still require the base directory")
 	}

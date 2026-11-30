@@ -31,7 +31,7 @@ func TestCollectWatchPaths_IncludesProviderWatchPaths(t *testing.T) {
 	labels := filepath.Join(root, "podinfo", "labels")
 	annotations := filepath.Join(root, "podinfo", "annotations")
 
-	o := &options{Dir: root}
+	o := &options{dir: root}
 	o.addProvider(&watchPathTestProvider{paths: []string{labels, annotations, labels}})
 	got := staticWatchPaths(o)
 

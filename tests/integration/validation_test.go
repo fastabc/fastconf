@@ -24,7 +24,7 @@ func TestDefaulter_RunsAfterTagDefaultsBeforeValidator(t *testing.T) {
 	mgr, err := fastconf.New[defaulterFuncCfg](context.Background(),
 		fastconf.WithFS(fstest.MapFS{}),
 		fastconf.WithProvider(source.NewBytes("over", "yaml", []byte("{}\n"))),
-		fastconf.WithValidate(func(c *defaulterFuncCfg) error {
+		fastconf.WithValidator(func(c *defaulterFuncCfg) error {
 			if c.Seed != "seed" || c.Derived != "seed-derived" {
 				return fmt.Errorf("validator saw seed=%q derived=%q", c.Seed, c.Derived)
 			}

@@ -133,7 +133,7 @@ func (m *Manager[T]) warnUnknownField(ctx context.Context, err error) {
 		return
 	}
 	m.lastUnknownField.Store(msg)
-	m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: configuration key has no matching field; ignored (WithUnknownFields(UnknownError) rejects it)", slog.String("err", msg))
+	m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: configuration key has no matching field; ignored (WithUnknownFields(UnknownError) rejects it)", slog.String("err", msg))
 }
 
 // Defaulter supplies computed defaults after decoding, which already includes

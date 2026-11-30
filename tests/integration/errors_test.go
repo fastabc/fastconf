@@ -57,7 +57,7 @@ func TestErrors_ChannelDeliversPerFailure(t *testing.T) {
 	mgr, err := fastconf.New[errorStreamConfig](context.Background(),
 		fastconf.WithFS(fs),
 		fastconf.WithDir("conf.d"),
-		fastconf.WithValidate(func(_ *errorStreamConfig) error {
+		fastconf.WithValidator(func(_ *errorStreamConfig) error {
 			if fail.Load() {
 				return errors.New("flip-flopped")
 			}
@@ -107,7 +107,7 @@ func TestErrors_ChannelDeliversPerFailure(t *testing.T) {
 
 func TestErrors_ChannelDropsOldestWhenFull(t *testing.T) {
 	var fail atomic.Bool
-	mgr, err := fastconf.New[errorStreamConfig](context.Background(), fastconf.WithFS(fstest.MapFS{"conf.d/base/00.yaml": {Data: []byte("name: ok\n")}}), fastconf.WithValidate(func(*errorStreamConfig) error {
+	mgr, err := fastconf.New[errorStreamConfig](context.Background(), fastconf.WithFS(fstest.MapFS{"conf.d/base/00.yaml": {Data: []byte("name: ok\n")}}), fastconf.WithValidator(func(*errorStreamConfig) error {
 		if fail.Load() {
 			return errors.New("invalid")
 		}
@@ -220,8 +220,8 @@ func TestErrors_DiscoveryFailuresWrapSentinels(t *testing.T) {
 		opts []fastconf.Option
 		want error
 	}{
-		{"strict missing base", []fastconf.Option{fastconf.WithDir(filepath.Join(t.TempDir(), "missing")), fastconf.WithStrictMerge(true)}, fastconf.ErrDecode},
-		{"unknown extension", []fastconf.Option{fastconf.WithFS(fstest.MapFS{"conf.d/base/x.unknown": {Data: []byte("a")}}), fastconf.WithStrictMerge(true)}, fastconf.ErrDecode},
+		{"strict missing base", []fastconf.Option{fastconf.WithDir(filepath.Join(t.TempDir(), "missing")), fastconf.WithStrictMerge()}, fastconf.ErrDecode},
+		{"unknown extension", []fastconf.Option{fastconf.WithFS(fstest.MapFS{"conf.d/base/x.unknown": {Data: []byte("a")}}), fastconf.WithStrictMerge()}, fastconf.ErrDecode},
 		{"oversized file", []fastconf.Option{fastconf.WithFS(fstest.MapFS{"conf.d/base/a.yaml": {Data: bytes.Repeat([]byte("#"), int(contracts.DefaultMaxBodyBytes)+1)}})}, fastconf.ErrTooLarge},
 		{"oversized metadata", []fastconf.Option{fastconf.WithFS(fstest.MapFS{"conf.d/_meta.yaml": {Data: bytes.Repeat([]byte("#"), int(contracts.DefaultMaxBodyBytes)+1)}})}, fastconf.ErrTooLarge},
 	} {

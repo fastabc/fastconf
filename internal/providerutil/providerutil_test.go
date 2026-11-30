@@ -8,8 +8,6 @@ import (
 	"github.com/fastabc/fastconf/contracts"
 )
 
-
-
 func TestLatestAndOffer(t *testing.T) {
 	var latest Latest
 	if snap := latest.Snapshot(); !snap.Stale || snap.Map == nil {
@@ -33,8 +31,6 @@ func TestLatestAndOffer(t *testing.T) {
 		t.Fatal("queued event was replaced")
 	}
 }
-
-
 
 func TestBackoffDoublesAndCaps(t *testing.T) {
 	b := Backoff{Min: 250 * time.Millisecond, Max: time.Second}

@@ -21,22 +21,22 @@ type dirReloadSlot struct {
 // startFileWatcher subscribes parent directories before loading their contents,
 // so file creation and Kubernetes symlink swaps cannot slip between scan and watch.
 func (m *Manager[T]) startFileWatcher(ctx context.Context) error {
-	if m.opts.FS != nil {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "watch: skipped (virtual fs in use)")
+	if m.opts.fsys != nil {
+		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "watch: skipped (virtual fs in use)")
 		return nil
 	}
 	paths := staticWatchPaths(&m.opts)
 	if len(paths) == 0 {
 		return nil
 	}
-	co := coalesce.New(m.opts.CoalesceWindows, func(key, reason string) {
+	co := coalesce.New(m.opts.coalesceWindows, func(key, reason string) {
 		select {
 		case <-m.lifetime.Done():
 			return
 		default:
 		}
 		if m.eventsPaused.Load() {
-			m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "watch: event ignored (paused)", slog.String("key", key), slog.String("reason", reason))
+			m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "watch: event ignored (paused)", slog.String("key", key), slog.String("reason", reason))
 			return
 		}
 		entry, _ := m.dirReloadSlots.LoadOrStore(key, &dirReloadSlot{})
@@ -57,7 +57,7 @@ func (m *Manager[T]) startFileWatcher(ctx context.Context) error {
 			// values. reload already logs pipeline failures at Warn and reports
 			// them on Errors; ErrClosed or a canceled lifetime only means shutdown.
 			if err := m.requestReload(ctx, TriggerFile, reason, key); err != nil && !errors.Is(err, ErrClosed) && ctx.Err() == nil {
-				m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "watch: reload failed", slog.String("key", key), slog.String("reason", reason), slog.Any("err", err))
+				m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "watch: reload failed", slog.String("key", key), slog.String("reason", reason), slog.Any("err", err))
 			}
 			slot.mu.Lock()
 			if !slot.pending {
@@ -79,7 +79,7 @@ func (m *Manager[T]) startFileWatcher(ctx context.Context) error {
 		defer func() { _ = w.Close() }()
 		w.Run(ctx)
 	}()
-	m.opts.Logger.LogAttrs(ctx, slog.LevelInfo, "watch: started", slog.Any("paths", paths))
+	m.opts.logger.LogAttrs(ctx, slog.LevelInfo, "watch: started", slog.Any("paths", paths))
 	return nil
 }
 
@@ -98,7 +98,7 @@ func (m *Manager[T]) watchSourceDir(ctx context.Context, dir string) {
 		return
 	}
 	if err := m.fileWatcher.AddPath(dir); err != nil {
-		m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "watch: add source dir failed", slog.String("path", dir), slog.Any("err", err))
+		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "watch: add source dir failed", slog.String("path", dir), slog.Any("err", err))
 	}
 }
 
@@ -120,14 +120,14 @@ func staticWatchPaths(o *options) []string {
 		out = append(out, abs)
 	}
 	// Watch root and conventional subtrees for mounts at either directory level.
-	add(o.Dir)
-	add(filepath.Join(o.Dir, "base"))
-	add(filepath.Join(o.Dir, "overlays"))
-	for _, p := range o.WatchPaths {
+	add(o.dir)
+	add(filepath.Join(o.dir, "base"))
+	add(filepath.Join(o.dir, "overlays"))
+	for _, p := range o.watchPaths {
 		add(p)
 	}
-	for _, e := range o.Providers {
-		for _, path := range e.Info.WatchPaths {
+	for _, e := range o.providers {
+		for _, path := range e.info.WatchPaths {
 			add(path)
 		}
 	}

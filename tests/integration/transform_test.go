@@ -154,7 +154,7 @@ func TestTransform_CapturesProtocolsSubtree(t *testing.T) {
 			}
 			return nil
 		}),
-		fastconf.WithValidate(func(cfg *rawMapProtocols) error {
+		fastconf.WithValidator(func(cfg *rawMapProtocols) error {
 			if p, ok := rawProto.Load().(map[string]any); ok && p != nil {
 				b, err := json.Marshal(p)
 				if err != nil {

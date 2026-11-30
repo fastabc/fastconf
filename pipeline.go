@@ -76,10 +76,10 @@ func (m *Manager[T]) runStages(ctx context.Context, pipeline *pipelineState[T]) 
 			return err
 		})
 		if err != nil {
-			m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "stage error", slog.String("stage", name), slog.Duration("elapsed", elapsed), slog.Any("err", err))
+			m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "stage error", slog.String("stage", name), slog.Duration("elapsed", elapsed), slog.Any("err", err))
 			return err
 		}
-		m.opts.Logger.LogAttrs(ctx, slog.LevelDebug, "stage done", slog.String("stage", name), slog.Duration("elapsed", elapsed))
+		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "stage done", slog.String("stage", name), slog.Duration("elapsed", elapsed))
 	}
 	return ctx.Err()
 }
@@ -90,7 +90,7 @@ func (m *Manager[T]) runPipeline(ctx context.Context, a assemblyResult, trigger 
 	if err := m.runStages(ctx, p); err != nil {
 		return nil, [32]byte{}, err
 	}
-	hash, err := canonicalHash(p.target, m.opts.YAMLBridge)
+	hash, err := canonicalHash(p.target, m.opts.yamlBridge)
 	if err != nil {
 		return nil, hash, fmt.Errorf("fastconf: hash: %w", err)
 	}

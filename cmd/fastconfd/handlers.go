@@ -19,10 +19,10 @@ func (s *server) authorizedRead(r *http.Request) bool {
 	return subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Config-Token")), []byte(s.readToken)) == 1
 }
 
-// plaintext reports whether r asked for unredacted output. It writes 401
+// authorizePlaintext reports whether r asked for unredacted output. It writes 401
 // and returns ok=false when the request asks without the unredacted token;
 // an empty -unredacted-token disables plaintext output entirely.
-func (s *server) plaintext(w http.ResponseWriter, r *http.Request) (plain, ok bool) {
+func (s *server) authorizePlaintext(w http.ResponseWriter, r *http.Request) (plain, ok bool) {
 	if r.URL.Query().Get("unredacted") != "true" {
 		return false, true
 	}
@@ -73,7 +73,7 @@ func (s *server) handleConfig(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no state", http.StatusServiceUnavailable)
 		return
 	}
-	plain, ok := s.plaintext(w, r)
+	plain, ok := s.authorizePlaintext(w, r)
 	if !ok {
 		return
 	}
@@ -107,7 +107,7 @@ func (s *server) handleDump(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "no state", http.StatusServiceUnavailable)
 		return
 	}
-	plain, ok := s.plaintext(w, r)
+	plain, ok := s.authorizePlaintext(w, r)
 	if !ok {
 		return
 	}
@@ -139,7 +139,7 @@ func (s *server) handleDump(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
-	if s.token == "" {
+	if s.reloadToken == "" {
 		http.Error(w, "reload authentication is not configured", http.StatusServiceUnavailable)
 		return
 	}
@@ -148,7 +148,7 @@ func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 	// the reload secret. ConstantTimeCompare returns 0 on length
 	// mismatch without examining bytes, which is acceptable for a
 	// fixed-length token.
-	if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.reloadToken)) != 1 {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}

@@ -43,9 +43,13 @@ func run(out io.Writer) error {
 		return err
 	}
 	ref := secretage.Prefix + base64.StdEncoding.EncodeToString(encrypted.Bytes())
+	ageRes, err := fastconf.PrefixSecretResolver("age", secretage.Prefix, decrypt)
+	if err != nil {
+		return err
+	}
 	state, err := fastconf.Load[map[string]string](context.Background(), fastconf.WithFS(fstest.MapFS{}),
 		fastconf.WithProvider(source.NewBytes("encrypted", "json", []byte(fmt.Sprintf(`{"password":%q}`, ref)))),
-		fastconf.WithSecretResolver(fastconf.PrefixSecretResolver("age", secretage.Prefix, decrypt)))
+		fastconf.WithSecretResolver(ageRes))
 	if err != nil {
 		return err
 	}

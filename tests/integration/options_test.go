@@ -221,7 +221,7 @@ func TestWithStrictMerge_TypeConflictFails(t *testing.T) {
 				"conf.d/base/00.yaml": {Data: []byte(tc.base)},
 				"conf.d/base/10.yaml": {Data: []byte(tc.overlay)},
 			}
-			_, err := fastconf.Load[map[string]any](context.Background(), fastconf.WithFS(fs), fastconf.WithStrictMerge(true))
+			_, err := fastconf.Load[map[string]any](context.Background(), fastconf.WithFS(fs), fastconf.WithStrictMerge())
 			if !errors.Is(err, fastconf.ErrMerge) {
 				t.Fatalf("strict merge error = %v; want ErrMerge", err)
 			}
@@ -303,7 +303,7 @@ func TestOptions_NilEntries(t *testing.T) {
 		{"provider", fastconf.WithProvider(nil)},
 		{"generator", fastconf.WithGenerator(nil)},
 		{"typed hook", fastconf.WithTypedHook(nil)},
-		{"validator", fastconf.WithValidate[portCfg](nil)},
+		{"validator", fastconf.WithValidator[portCfg](nil)},
 		{"secret resolver", fastconf.WithSecretResolver(nil)},
 		{"transform", fastconf.WithTransform(nil)},
 		{"logger", fastconf.WithLogger(nil)},
@@ -339,7 +339,7 @@ func TestWithValidate_Result(t *testing.T) {
 		{"rejected by second validator", []func(*portCfg) error{accept, reject}, rejected},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, err := fastconf.Load[portCfg](context.Background(), fastconf.WithFS(fs), fastconf.WithValidate(tc.validators...))
+			s, err := fastconf.Load[portCfg](context.Background(), fastconf.WithFS(fs), fastconf.WithValidator(tc.validators...))
 			if tc.want != nil {
 				if s != nil || !errors.Is(err, tc.want) || !errors.Is(err, fastconf.ErrInvalid) {
 					t.Fatalf("Load = %v, %v; want nil and classified validation cause", s, err)

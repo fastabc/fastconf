@@ -36,7 +36,7 @@ func TestINICodec_LayersAndTypedFields(t *testing.T) {
 			}
 			state, err := fastconf.Load[iniConfig](context.Background(),
 				fastconf.WithFS(files), fastconf.WithProfile(fastconf.Profile{Names: []string{"prod"}}),
-				fastconf.WithDecodeFormat(format), fastconf.WithStrictMerge(true),
+				fastconf.WithDecodeFormat(format), fastconf.WithStrictMerge(),
 			)
 			if err != nil {
 				t.Fatal(err)
@@ -59,7 +59,11 @@ func TestINICodec_MixedFormatStrictMerge(t *testing.T) {
 				"conf.d/base/00.yaml": {Data: []byte("server:\n  port: 80\n")},
 				"conf.d/base/10.ini":  {Data: []byte("[server]\nport=8080\n")},
 			}
-			state, err := fastconf.Load[iniConfig](context.Background(), fastconf.WithFS(files), fastconf.WithStrictMerge(strict))
+			opts := []fastconf.Option{fastconf.WithFS(files)}
+			if strict {
+				opts = append(opts, fastconf.WithStrictMerge())
+			}
+			state, err := fastconf.Load[iniConfig](context.Background(), opts...)
 			if strict {
 				if !errors.Is(err, fastconf.ErrMerge) || state != nil {
 					t.Fatalf("strict merge = %v, %v; want ErrMerge and no state", state, err)

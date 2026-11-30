@@ -43,11 +43,11 @@ func WithDecodeFormat(f Format) Option {
 	return func(o *options) {
 		switch f {
 		case JSON:
-			o.YAMLBridge = false
+			o.yamlBridge = false
 		case YAML:
-			o.YAMLBridge = true
+			o.yamlBridge = true
 		default:
-			o.OptionErrs = append(o.OptionErrs,
+			o.optionErrs = append(o.optionErrs,
 				fmt.Errorf("%w: WithDecodeFormat(%s): want JSON or YAML", fcerr.ErrFastConf, f))
 		}
 	}
@@ -75,9 +75,9 @@ func WithUnknownFields(mode UnknownFields) Option {
 	return func(o *options) {
 		switch mode {
 		case UnknownWarn, UnknownError, UnknownIgnore:
-			o.UnknownFields = mode
+			o.unknownFields = mode
 		default:
-			o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithUnknownFields: invalid mode %d", fcerr.ErrFastConf, mode))
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithUnknownFields: invalid mode %d", fcerr.ErrFastConf, mode))
 		}
 	}
 }
@@ -87,26 +87,27 @@ func WithUnknownFields(mode UnknownFields) Option {
 const DefaultDir = "conf.d"
 
 // WithDir sets the configuration root directory.
-func WithDir(dir string) Option { return func(o *options) { o.Dir = dir } }
+func WithDir(dir string) Option { return func(o *options) { o.dir = dir } }
 
 // WithFS uses f instead of the OS filesystem; file watching is disabled.
-func WithFS(f fs.FS) Option { return func(o *options) { o.FS = f } }
+func WithFS(f fs.FS) Option { return func(o *options) { o.fsys = f } }
 
-// WithStrictMerge rejects unknown file extensions, special files, a missing base
-// directory and raw merge type conflicts. WithUnknownFields governs struct keys.
-// A true spec.strict in root metadata also enables strictness; false cannot undo it.
-func WithStrictMerge(strict bool) Option { return func(o *options) { o.Strict = strict } }
+// WithStrictMerge enables strict merging: rejects unknown file extensions,
+// special files, a missing base directory and raw merge type conflicts.
+// WithUnknownFields governs struct keys. A true spec.strict in root metadata
+// also enables strictness.
+func WithStrictMerge() Option { return func(o *options) { o.strict = true } }
 
 // WithLogger replaces the default silent logger, including UnknownWarn output.
 // A nil logger fails construction.
 func WithLogger(l *slog.Logger) Option {
 	return func(o *options) {
 		if l == nil {
-			o.OptionErrs = append(o.OptionErrs,
+			o.optionErrs = append(o.optionErrs,
 				fmt.Errorf("%w: WithLogger(nil)", fcerr.ErrFastConf))
 			return
 		}
-		o.Logger = l
+		o.logger = l
 	}
 }
 
@@ -128,24 +129,24 @@ type Watch struct {
 // values fail construction.
 func WithWatch(w Watch) Option {
 	return func(o *options) {
-		o.FileWatch = true
-		o.WatchPaths = append(o.WatchPaths, w.Paths...)
+		o.fileWatch = true
+		o.watchPaths = append(o.watchPaths, w.Paths...)
 		if w.Profile != coalesce.ProfileUnspecified {
-			o.CoalesceWindows = w.Profile.Apply()
+			o.coalesceWindows = w.Profile.Apply()
 		}
 		if w.Quiet < 0 || w.MaxLag < 0 || w.SwapHint < 0 {
-			o.OptionErrs = append(o.OptionErrs,
+			o.optionErrs = append(o.optionErrs,
 				fmt.Errorf("%w: WithWatch: timing windows must not be negative", fcerr.ErrFastConf))
 			return
 		}
 		if w.Quiet > 0 {
-			o.CoalesceWindows.Quiet = w.Quiet
+			o.coalesceWindows.Quiet = w.Quiet
 		}
 		if w.MaxLag > 0 {
-			o.CoalesceWindows.MaxLag = w.MaxLag
+			o.coalesceWindows.MaxLag = w.MaxLag
 		}
 		if w.SwapHint > 0 {
-			o.CoalesceWindows.SwapHint = w.SwapHint
+			o.coalesceWindows.SwapHint = w.SwapHint
 		}
 	}
 }
@@ -175,13 +176,13 @@ const (
 // WithAxes adds extra overlay axes; see [Axis]. Repeated calls accumulate.
 func WithAxes(axes ...Axis) Option {
 	return func(o *options) {
-		if len(o.Axes)+len(axes) > scan.MaxAxes {
-			o.OptionErrs = append(o.OptionErrs,
+		if len(o.axes)+len(axes) > scan.MaxAxes {
+			o.optionErrs = append(o.optionErrs,
 				fmt.Errorf("%w: WithAxes: at most %d axes fit in the file priority band", fcerr.ErrFastConf, scan.MaxAxes))
 			return
 		}
 		for _, a := range axes {
-			o.Axes = append(o.Axes, scan.AxisSpec(a))
+			o.axes = append(o.axes, scan.AxisSpec(a))
 		}
 	}
 }
@@ -191,7 +192,7 @@ func WithAxes(axes ...Axis) Option {
 // map of per-tenant managers; each is an ordinary New call with its own
 // WithTenant.
 func WithTenant(id string) Option {
-	return func(o *options) { o.Tenant = id }
+	return func(o *options) { o.tenant = id }
 }
 
 // SecretRedactor converts secret values into display values.
@@ -210,7 +211,7 @@ type SecretResolverFunc = secret.ResolverFunc
 // "***REDACTED***"). Which values are secret is
 // decided by fc:"secret" tags and WithSecretPaths.
 func WithRedactor(r SecretRedactor) Option {
-	return func(o *options) { o.SecretRedactor = r }
+	return func(o *options) { o.secretRedactor = r }
 }
 
 // WithSecretPaths accumulates dotted secret patterns for every diagnostic view,
@@ -218,7 +219,7 @@ func WithRedactor(r SecretRedactor) Option {
 // Literal dots cannot be escaped: mask their parent or use wildcards. Explain
 // conservatively masks ambiguous dotted paths, potentially hiding nested keys.
 func WithSecretPaths(patterns ...string) Option {
-	return func(o *options) { o.SecretPaths = append(o.SecretPaths, patterns...) }
+	return func(o *options) { o.secretPaths = append(o.secretPaths, patterns...) }
 }
 
 // WithProvenance sets the amount of source attribution retained in snapshots.
@@ -227,9 +228,9 @@ func WithProvenance(level ProvenanceLevel) Option {
 	return func(o *options) {
 		switch level {
 		case ProvenanceOff, ProvenanceTopLevel, ProvenanceFull:
-			o.Provenance = level
+			o.provenance = level
 		default:
-			o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithProvenance: invalid level %d", fcerr.ErrFastConf, level))
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithProvenance: invalid level %d", fcerr.ErrFastConf, level))
 		}
 	}
 }
@@ -239,10 +240,10 @@ func WithProvenance(level ProvenanceLevel) Option {
 func WithHistory(n int) Option {
 	return func(o *options) {
 		if n < 0 {
-			o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithHistory: capacity must be non-negative", fcerr.ErrFastConf))
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithHistory: capacity must be non-negative", fcerr.ErrFastConf))
 			return
 		}
-		o.HistoryCap = n
+		o.historyCap = n
 	}
 }
 
@@ -253,7 +254,7 @@ func WithProvider(ps ...contracts.Provider) Option {
 	return func(o *options) {
 		for i, p := range ps {
 			if p == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithProvider: nil provider at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithProvider: nil provider at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
 			o.addProvider(p)
@@ -266,10 +267,10 @@ func WithGenerator(gs ...contracts.Generator) Option {
 	return func(o *options) {
 		for i, g := range gs {
 			if g == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithGenerator: nil generator at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithGenerator: nil generator at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.Generators = append(o.Generators, g)
+			o.generators = append(o.generators, g)
 		}
 	}
 }
@@ -280,17 +281,17 @@ func WithTypedHook(hs ...codec.TypedHook) Option {
 	return func(o *options) {
 		for i, h := range hs {
 			if h == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithTypedHook: nil hook at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithTypedHook: nil hook at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.TypedHooks = append(o.TypedHooks, h)
+			o.typedHooks = append(o.typedHooks, h)
 		}
 	}
 }
 
 // WithoutDefaultTypedHooks disables the built-in typed decode hooks.
 func WithoutDefaultTypedHooks() Option {
-	return func(o *options) { o.DefaultTypedHooksOff = true }
+	return func(o *options) { o.disableDefaultHooks = true }
 }
 
 // WithMergeKeys sets the identity field for keyed-slice merging at each dotted path.
@@ -307,27 +308,27 @@ func WithTransform(fns ...func(map[string]any) error) Option {
 	return func(o *options) {
 		for i, fn := range fns {
 			if fn == nil {
-				o.OptionErrs = append(o.OptionErrs,
+				o.optionErrs = append(o.optionErrs,
 					fmt.Errorf("%w: WithTransform: nil function at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.Transforms = append(o.Transforms, fn)
+			o.transforms = append(o.transforms, fn)
 		}
 	}
 }
 
-// WithValidate appends validators that run after decoding and defaults. The
+// WithValidator appends validators that run after decoding and defaults. The
 // first failing validator aborts the reload (Plan runs them all and reports
 // each). nil entries fail construction.
-func WithValidate[T any](fns ...func(*T) error) Option {
+func WithValidator[T any](fns ...func(*T) error) Option {
 	return func(o *options) {
 		for i, v := range fns {
 			if v == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithValidate: nil validator at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithValidator: nil validator at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.RegisteredTargetTypes = append(o.RegisteredTargetTypes, reflect.TypeFor[T]())
-			o.Validators = append(o.Validators, func(target any) error {
+			o.targetTypes = append(o.targetTypes, reflect.TypeFor[T]())
+			o.validators = append(o.validators, func(target any) error {
 				t, ok := target.(*T)
 				if !ok {
 					return fcerr.ErrInvalid
@@ -358,18 +359,18 @@ type Profile struct {
 // alone is loaded when none selects a profile.
 func WithProfile(p Profile) Option {
 	return func(o *options) {
-		o.BaseOnly = false
-		o.ProfileNames = trimProfiles(nil, p.Names)
-		o.ProfileEnv = p.Env
-		o.ProfileDefault = p.Default
-		o.ProfileMatch = p.Match
+		o.baseOnly = false
+		o.profileNames = trimProfiles(nil, p.Names)
+		o.profileEnv = p.Env
+		o.profileDefault = p.Default
+		o.profileMatch = p.Match
 	}
 }
 
 // WithBaseOnly disables overlay profile selection, ignoring APP_PROFILE and
 // _meta.yaml spec.defaultProfile so only base layers (plus axes/providers) load.
 func WithBaseOnly() Option {
-	return func(o *options) { o.BaseOnly = true }
+	return func(o *options) { o.baseOnly = true }
 }
 
 // WithPolicy appends policies evaluated before committing a configuration.
@@ -378,11 +379,11 @@ func WithPolicy[T any](ps ...policy.Policy[T]) Option {
 	return func(o *options) {
 		for i, p := range ps {
 			if p == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithPolicy: nil policy at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithPolicy: nil policy at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.RegisteredTargetTypes = append(o.RegisteredTargetTypes, reflect.TypeFor[T]())
-			o.Policies = append(o.Policies, adaptPolicy(p))
+			o.targetTypes = append(o.targetTypes, reflect.TypeFor[T]())
+			o.policies = append(o.policies, adaptPolicy(p))
 		}
 	}
 }
@@ -393,19 +394,19 @@ func WithSecretResolver(rs ...SecretResolver) Option {
 	return func(o *options) {
 		for i, r := range rs {
 			if r == nil {
-				o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithSecretResolver: nil resolver at #%d", fcerr.ErrFastConf, i))
+				o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithSecretResolver: nil resolver at #%d", fcerr.ErrFastConf, i))
 				continue
 			}
-			o.SecretResolvers = append(o.SecretResolvers, r)
+			o.secretResolvers = append(o.secretResolvers, r)
 		}
 	}
 }
 
-// PrefixSecretResolver adapts a prefix and application-owned decrypter. Empty
-// scheme/prefix or a nil resolve function is a programming error and panics.
-func PrefixSecretResolver(scheme, prefix string, resolve func(context.Context, string) (string, error)) SecretResolver {
+// PrefixSecretResolver adapts a prefix and application-owned decrypter.
+// Empty scheme/prefix or a nil resolve function returns an error.
+func PrefixSecretResolver(scheme, prefix string, resolve func(context.Context, string) (string, error)) (SecretResolver, error) {
 	if scheme == "" || prefix == "" || resolve == nil {
-		panic("fastconf: invalid prefix secret resolver")
+		return nil, fmt.Errorf("%w: PrefixSecretResolver: scheme, prefix and resolve function are required", fcerr.ErrFastConf)
 	}
 	return SecretResolverFunc{
 		RecognizeFn: func(v string) (SecretRef, bool) {
@@ -413,5 +414,5 @@ func PrefixSecretResolver(scheme, prefix string, resolve func(context.Context, s
 			return SecretRef{Scheme: scheme, Body: body}, ok
 		},
 		ResolveFn: func(ctx context.Context, ref SecretRef) (string, error) { return resolve(ctx, ref.Body) },
-	}
+	}, nil
 }

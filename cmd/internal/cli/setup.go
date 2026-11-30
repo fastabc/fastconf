@@ -38,8 +38,6 @@ type Flags struct {
 	Providers  ProviderFlags
 }
 
-
-
 // ProviderFlags is a repeatable "-provider name=value" flag. Value may
 // be JSON (decoded into a map) or a plain string (wrapped as
 // {"value": s}). Apply converts the collected specs into
@@ -108,7 +106,9 @@ func (f Flags) Options(extra ...fastconf.Option) ([]fastconf.Option, error) {
 	opts := []fastconf.Option{
 		fastconf.WithDir(f.Dir),
 		fastconf.WithSecretPaths(DefaultSecretPaths...),
-		fastconf.WithStrictMerge(f.Strict),
+	}
+	if f.Strict {
+		opts = append(opts, fastconf.WithStrictMerge())
 	}
 	if f.Watch {
 		opts = append(opts, fastconf.WithWatch(fastconf.Watch{}))

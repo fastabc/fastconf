@@ -23,77 +23,78 @@ import (
 )
 
 type options struct {
-	Dir string
-	FS  fs.FS
+	dir  string
+	fsys fs.FS
 	// LoadFile bypasses directory metadata, profiles and layer discovery.
-	SkipDiscovery bool
+	skipDiscovery bool
 	// ProfileNames, when non-empty, is the active profile set; otherwise
 	// the set comes from $ProfileEnv (comma-separated), then ProfileDefault.
-	BaseOnly       bool
-	ProfileNames   []string
-	ProfileMatch   string
-	ProfileEnv     string
-	ProfileDefault string
-	Strict         bool
-	Logger         *slog.Logger
-	Providers      []providerEntry
-	Notifiers      []contracts.Notifier
-	ResyncInterval time.Duration
+	baseOnly       bool
+	profileNames   []string
+	profileMatch   string
+	profileEnv     string
+	profileDefault string
+	strict         bool
+	logger         *slog.Logger
+	providers      []providerEntry
+	notifiers      []contracts.Notifier
+	resyncInterval time.Duration
 
-	FileWatch       bool
-	CoalesceWindows coalesce.Options
-	WatchPaths      []string
-	Axes            []scan.AxisSpec
+	fileWatch       bool
+	coalesceWindows coalesce.Options
+	watchPaths      []string
+	axes            []scan.AxisSpec
 
-	RegisteredTargetTypes []reflect.Type
-	Validators            []func(any) error
-	Transforms            []func(map[string]any) error
-	Provenance            provenance.Level
-	HistoryCap            int
-	SecretRedactor        secret.Redactor
-	SecretPaths           []string
+	targetTypes    []reflect.Type
+	validators     []func(any) error
+	transforms     []func(map[string]any) error
+	provenance     provenance.Level
+	historyCap     int
+	secretRedactor secret.Redactor
+	secretPaths    []string
 	// YAMLBridge decodes *T through yaml instead of the default json bridge.
-	YAMLBridge      bool
-	UnknownFields   UnknownFields
-	Tracer          obs.Tracer
-	Policies        []anyPolicy
-	OptionErrs      []error
-	SecretResolvers []secret.Resolver
+	yamlBridge      bool
+	unknownFields   UnknownFields
+	tracer          obs.Tracer
+	policies        []anyPolicy
+	optionErrs      []error
+	secretResolvers []secret.Resolver
 
-	Generators []contracts.Generator
+	generators []contracts.Generator
 
-	TypedHooks           []codec.TypedHook
-	DefaultTypedHooksOff bool
+	typedHooks          []codec.TypedHook
+	disableDefaultHooks bool
 
-	MergeKeys map[string]string
+	mergeKeys map[string]string
 
-	Observers       []Observer
-	ObserverTimeout time.Duration
+	observers       []Observer
+	observerTimeout time.Duration
 
-	Tenant string
+	tenant string
 }
 
 // providerEntry is a registered provider plus the metadata read once from
 // its Describe method. Registration-time overrides (ordered priorities)
 // edit Info instead of wrapping the provider.
 type providerEntry struct {
-	Provider contracts.Provider
-	Info     contracts.ProviderInfo
+	provider contracts.Provider
+	info     contracts.ProviderInfo
 }
 
 // addProvider registers p with its self-described metadata.
 func (o *options) addProvider(p contracts.Provider) {
-	o.Providers = append(o.Providers, providerEntry{Provider: p, Info: contracts.Describe(p)})
+	o.providers = append(o.providers, providerEntry{provider: p, info: contracts.Describe(p)})
 }
 
 func defaultOptions() options {
 	base := slog.New(slog.NewJSONHandler(io.Discard, nil))
 	return options{
-		Dir:             DefaultDir,
-		Strict:          false,
-		Logger:          base,
-		CoalesceWindows: coalesce.ProfileK8s.Apply(),
-		Tracer:          obs.NoopTracer{},
+		dir:             DefaultDir,
+		strict:          false,
+		logger:          base,
+		coalesceWindows: coalesce.ProfileK8s.Apply(),
+		tracer:          obs.NoopTracer{},
+		observerTimeout: DefaultObserverTimeout,
 	}
 }
 
@@ -105,19 +106,19 @@ func resolveOptions(opts []Option) (options, error) {
 		}
 		fn(&o)
 	}
-	if o.ObserverTimeout == 0 {
-		o.ObserverTimeout = DefaultObserverTimeout
+	if o.observerTimeout == 0 {
+		o.observerTimeout = DefaultObserverTimeout
 	}
-	if len(o.OptionErrs) > 0 {
+	if len(o.optionErrs) > 0 {
 		// Return every deferred error from Option closures (e.g. a nil
 		// logger) before allocating any state. They are not logged: the
 		// caller handles the returned error.
-		return o, errors.Join(o.OptionErrs...)
+		return o, errors.Join(o.optionErrs...)
 	}
 	// Validate user-supplied profile expression at startup so syntax
 	// errors fail loudly instead of silently matching nothing per overlay.
-	if o.ProfileMatch != "" {
-		if _, err := scan.Compile(o.ProfileMatch); err != nil {
+	if o.profileMatch != "" {
+		if _, err := scan.Compile(o.profileMatch); err != nil {
 			return o, fmt.Errorf("%w: WithProfile.Match: %v", fcerr.ErrFastConf, err)
 		}
 	}
@@ -126,9 +127,9 @@ func resolveOptions(opts []Option) (options, error) {
 
 func checkTypedOptions[T any](o *options) error {
 	want := reflect.TypeFor[T]()
-	for _, got := range o.RegisteredTargetTypes {
+	for _, got := range o.targetTypes {
 		if got != want {
-			return fmt.Errorf("%w: WithValidate/WithPolicy registered for *%v, manager decodes *%v", fcerr.ErrFastConf, got, want)
+			return fmt.Errorf("%w: WithValidator/WithPolicy registered for *%v, manager decodes *%v", fcerr.ErrFastConf, got, want)
 		}
 	}
 	return nil
@@ -138,11 +139,11 @@ func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
 	// Build the typed hook plan once. Defaults are included unless
 	// WithoutDefaultTypedHooks was set.
 	hooks := []codec.TypedHook{}
-	if !o.DefaultTypedHooksOff {
+	if !o.disableDefaultHooks {
 		hooks = append(hooks, codec.DefaultTypedHooks()...)
 	}
-	hooks = append(hooks, o.TypedHooks...)
-	if !o.DefaultTypedHooksOff {
+	hooks = append(hooks, o.typedHooks...)
+	if !o.disableDefaultHooks {
 		hooks = append(hooks, codec.NamedPrimitiveHook{})
 	}
 	if len(hooks) == 0 {
@@ -150,10 +151,10 @@ func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
 	}
 	// Field selection must match the bridge that decodes the rewritten map.
 	var planOpts []codec.PlanOption
-	if !o.DefaultTypedHooksOff {
+	if !o.disableDefaultHooks {
 		planOpts = append(planOpts, codec.WithListCoercion())
 	}
-	if o.YAMLBridge {
+	if o.yamlBridge {
 		planOpts = append(planOpts, codec.WithYAMLFields())
 	}
 	return codec.BuildTypedHookPlan(reflect.TypeFor[T](), hooks, planOpts...)
@@ -163,13 +164,13 @@ func buildTypedHookPlan[T any](o *options) *codec.TypedHookPlan {
 // comma-separated value of the profile env var (option, _meta.yaml, then
 // DefaultProfileEnv), then the option default, then _meta.yaml's default.
 func (o *options) activeProfiles(metaProfileEnv, metaDefault string) []string {
-	if o.BaseOnly {
+	if o.baseOnly {
 		return nil
 	}
-	if len(o.ProfileNames) > 0 {
-		return o.ProfileNames
+	if len(o.profileNames) > 0 {
+		return o.profileNames
 	}
-	env := o.ProfileEnv
+	env := o.profileEnv
 	if env == "" {
 		env = metaProfileEnv
 	}
@@ -179,8 +180,8 @@ func (o *options) activeProfiles(metaProfileEnv, metaDefault string) []string {
 	if v := trimProfiles(nil, strings.Split(os.Getenv(env), ",")); len(v) > 0 {
 		return v
 	}
-	if o.ProfileDefault != "" {
-		return []string{o.ProfileDefault}
+	if o.profileDefault != "" {
+		return []string{o.profileDefault}
 	}
 	if metaDefault != "" {
 		return []string{metaDefault}
@@ -189,10 +190,10 @@ func (o *options) activeProfiles(metaProfileEnv, metaDefault string) []string {
 }
 
 func (o *options) addMergeKeys(keys map[string]string) {
-	if o.MergeKeys == nil {
-		o.MergeKeys = map[string]string{}
+	if o.mergeKeys == nil {
+		o.mergeKeys = map[string]string{}
 	}
-	maps.Copy(o.MergeKeys, keys)
+	maps.Copy(o.mergeKeys, keys)
 }
 
 func trimProfiles(dst []string, vals []string) []string {

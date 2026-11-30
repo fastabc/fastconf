@@ -144,7 +144,7 @@ database:
 	mgr, err := fastconf.New[appCfg](context.Background(),
 		fastconf.WithDir(conf),
 		fastconf.WithWatch(fastconf.Watch{Quiet: 20 * time.Millisecond}),
-		fastconf.WithStrictMerge(true),
+		fastconf.WithStrictMerge(),
 	)
 	if err != nil {
 		t.Fatal(err)

@@ -50,8 +50,8 @@ func (m *Manager[T]) inputFingerprint(staged []stagedLayer, metaSum [32]byte, ge
 	if generation != codec.Generation() {
 		return [32]byte{}
 	}
-	if len(o.Transforms) > 0 || len(o.SecretResolvers) > 0 || len(o.TypedHooks) > 0 ||
-		len(o.Validators) > 0 || len(o.Policies) > 0 || m.hasStageDependentObserver() {
+	if len(o.transforms) > 0 || len(o.secretResolvers) > 0 || len(o.typedHooks) > 0 ||
+		len(o.validators) > 0 || len(o.policies) > 0 || m.hasStageDependentObserver() {
 		return [32]byte{}
 	}
 	if _, ok := any(new(T)).(Defaulter); ok || m.customEncoding {

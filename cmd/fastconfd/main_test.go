@@ -50,7 +50,7 @@ func newTestServer(t *testing.T) (*server, func()) {
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return newServer(mgr, bus, "", nil), func() { _ = mgr.Close() }
+	return newServer(serverConfig{mgr: mgr, bus: bus}), func() { _ = mgr.Close() }
 }
 
 func TestServer_HealthVersionConfig(t *testing.T) {
@@ -137,7 +137,7 @@ func TestServer_VersionReasonNeedsReadToken(t *testing.T) {
 func TestServer_ReloadAuth(t *testing.T) {
 	s, done := newTestServer(t)
 	defer done()
-	s.token = "the-correct-secret"
+	s.reloadToken = "the-correct-secret"
 	mux := s.routes()
 	for _, tc := range []struct {
 		name, token string
@@ -147,8 +147,8 @@ func TestServer_ReloadAuth(t *testing.T) {
 		{"short", "x", http.StatusUnauthorized},
 		{"long", "the-correct-secret-extra", http.StatusUnauthorized},
 		{"last byte differs", "the-correct-secrey", http.StatusUnauthorized},
-		{"all bytes differ", strings.Repeat("x", len(s.token)), http.StatusUnauthorized},
-		{"valid", s.token, http.StatusOK},
+		{"all bytes differ", strings.Repeat("x", len(s.reloadToken)), http.StatusUnauthorized},
+		{"valid", s.reloadToken, http.StatusOK},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/reload", nil)
@@ -320,7 +320,7 @@ func TestServer_ConfigRedactsByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = mgr.Close() }()
-	s := newServer(mgr, newEventBus(), "", nil)
+	s := newServer(serverConfig{mgr: mgr, bus: newEventBus()})
 	s.unredactedToken = "plain-secret"
 	mux := s.routes()
 	get := func(target, token string) *httptest.ResponseRecorder {
@@ -366,7 +366,7 @@ func TestServer_ReloadErrorNotEchoed(t *testing.T) {
 	defer func() { _ = mgr.Close() }()
 	p.LoadErr = errors.New("dial tcp 10.0.0.9:8500")
 	var logs bytes.Buffer
-	s := newServer(mgr, newEventBus(), "reload-secret", slog.New(slog.NewTextHandler(&logs, nil)))
+	s := newServer(serverConfig{mgr: mgr, bus: newEventBus(), reloadToken: "reload-secret", log: slog.New(slog.NewTextHandler(&logs, nil))})
 	req := httptest.NewRequest(http.MethodPost, "/reload", nil)
 	req.Header.Set("X-Reload-Token", "reload-secret")
 	rr := httptest.NewRecorder()
@@ -401,7 +401,7 @@ func TestServer_DumpErrorNotEchoed(t *testing.T) {
 	for _, format := range []string{"json", "yaml"} {
 		t.Run(format, func(t *testing.T) {
 			var logs bytes.Buffer
-			s := newServer(mgr, newEventBus(), "", slog.New(slog.NewTextHandler(&logs, nil)))
+			s := newServer(serverConfig{mgr: mgr, bus: newEventBus(), log: slog.New(slog.NewTextHandler(&logs, nil))})
 			req := httptest.NewRequest(http.MethodGet, "/dump?format="+format, nil)
 			rr := httptest.NewRecorder()
 			s.routes().ServeHTTP(rr, req)
@@ -430,11 +430,11 @@ func TestParseFlags_TokensNeverPrinted(t *testing.T) {
 		}
 	}
 	f, err := parseFlags(nil, getenv, io.Discard)
-	if err != nil || f.token != "reload-secret" || f.readToken != "read-secret" || f.unredactedToken != "plain-secret" {
+	if err != nil || f.reloadToken != "reload-secret" || f.readToken != "read-secret" || f.unredactedToken != "plain-secret" {
 		t.Fatalf("fallback failed: %v", err)
 	}
 	f, err = parseFlags([]string{"-reload-token", "flag-wins", "-read-token", "read-wins", "-unredacted-token", "plain-wins"}, getenv, io.Discard)
-	if err != nil || f.token != "flag-wins" || f.readToken != "read-wins" || f.unredactedToken != "plain-wins" {
+	if err != nil || f.reloadToken != "flag-wins" || f.readToken != "read-wins" || f.unredactedToken != "plain-wins" {
 		t.Fatalf("flag precedence failed: %v", err)
 	}
 }

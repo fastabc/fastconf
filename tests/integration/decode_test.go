@@ -294,7 +294,7 @@ func TestRegister_PluggableThirdPartyFormat(t *testing.T) {
 func TestCodec_UnknownExtensionStillRejected(t *testing.T) {
 	mfs := fstest.MapFS{"conf.d/base/00.hcl": &fstest.MapFile{Data: []byte("a = 1")}}
 	_, err := fastconf.New[struct{ A int }](context.Background(),
-		fastconf.WithFS(mfs), fastconf.WithDir("conf.d"), fastconf.WithStrictMerge(true),
+		fastconf.WithFS(mfs), fastconf.WithDir("conf.d"), fastconf.WithStrictMerge(),
 	)
 	if err == nil {
 		t.Fatal("expected unknown-extension error for .hcl in strict mode")

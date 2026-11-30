@@ -31,7 +31,7 @@ func run(out io.Writer) error {
 	state, err := fastconf.Load[Config](context.Background(),
 		fastconf.WithFS(files), fastconf.WithDir("conf.d"),
 		fastconf.WithProfile(fastconf.Profile{Names: []string{"prod"}}),
-		fastconf.WithStrictMerge(true), fastconf.WithUnknownFields(fastconf.UnknownError),
+		fastconf.WithStrictMerge(), fastconf.WithUnknownFields(fastconf.UnknownError),
 	)
 	if err != nil {
 		return err

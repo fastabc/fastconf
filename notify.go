@@ -19,10 +19,10 @@ import (
 func WithNotifier(n contracts.Notifier) Option {
 	return func(o *options) {
 		if n == nil {
-			o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithNotifier: nil notifier", fcerr.ErrFastConf))
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithNotifier: nil notifier", fcerr.ErrFastConf))
 			return
 		}
-		o.Notifiers = append(o.Notifiers, n)
+		o.notifiers = append(o.notifiers, n)
 	}
 }
 
@@ -31,17 +31,17 @@ func WithNotifier(n contracts.Notifier) Option {
 func WithResync(interval time.Duration) Option {
 	return func(o *options) {
 		if interval < 0 {
-			o.OptionErrs = append(o.OptionErrs, fmt.Errorf("%w: WithResync: negative interval", fcerr.ErrFastConf))
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithResync: negative interval", fcerr.ErrFastConf))
 			return
 		}
-		o.ResyncInterval = interval
+		o.resyncInterval = interval
 	}
 }
 
 var errNotifierStopped = errors.New("fastconf: notifier stopped")
 
 func (m *Manager[T]) startNotifiers(ctx context.Context) {
-	for i, n := range m.opts.Notifiers {
+	for i, n := range m.opts.notifiers {
 		name := fmt.Sprintf("notify[%d]", i)
 		if named, ok := n.(interface{ Name() string }); ok {
 			name = "notify:" + named.Name()
@@ -49,7 +49,7 @@ func (m *Manager[T]) startNotifiers(ctx context.Context) {
 		m.bgWG.Add(1)
 		go m.runNotifier(ctx, n, name)
 	}
-	if m.opts.ResyncInterval > 0 {
+	if m.opts.resyncInterval > 0 {
 		m.bgWG.Add(1)
 		go m.runResync(ctx)
 	}
@@ -73,7 +73,7 @@ func (m *Manager[T]) runNotifier(ctx context.Context, n contracts.Notifier, name
 			err = errNotifierStopped
 		}
 		m.emit(ProviderError{Provider: name, Err: err})
-		m.opts.Logger.LogAttrs(ctx, slog.LevelWarn, "fastconf notifier stopped", slog.String("provider", name), slog.Any("err", err))
+		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf notifier stopped", slog.String("provider", name), slog.Any("err", err))
 		if !sleepCtx(ctx, jitter(watchRetryDelay(&backoff, time.Since(started)))) {
 			return
 		}
@@ -89,7 +89,7 @@ func callNotifier(ctx context.Context, n contracts.Notifier, refresh func(contex
 }
 func (m *Manager[T]) runResync(ctx context.Context) {
 	defer m.bgWG.Done()
-	interval := m.opts.ResyncInterval
+	interval := m.opts.resyncInterval
 	for {
 		delay := interval
 		if spread := interval / 5; spread > 0 {

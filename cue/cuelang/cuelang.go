@@ -51,7 +51,7 @@ func (s *Schema) ValidateJSON(data []byte) error {
 	return nil
 }
 
-// Validate adapts s into a typed validator for fastconf.WithValidate:
+// Validate adapts s into a typed validator for fastconf.WithValidator:
 // the decoded *T is JSON-encoded (so json tags govern field names) and
 // unified with the schema.
 func Validate[T any](s *Schema) func(*T) error {

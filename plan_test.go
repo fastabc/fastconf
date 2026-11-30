@@ -227,7 +227,7 @@ func TestPlanPreservesEveryReport(t *testing.T) {
 			opts := []Option{WithFS(fs)}
 			if withCustom {
 				for _, sentinel := range sentinels {
-					opts = append(opts, WithValidate(func(c *config) error {
+					opts = append(opts, WithValidator(func(c *config) error {
 						if c.Port == 0 {
 							return sentinel
 						}

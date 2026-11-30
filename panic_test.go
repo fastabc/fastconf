@@ -42,7 +42,7 @@ func nextReloadError(t *testing.T, ch <-chan ReloadError) ReloadError {
 // snapshot stays, the writer survives and later reloads still run.
 func TestWriterPanicBecomesReloadError(t *testing.T) {
 	var calls atomic.Int32
-	m := newPanicFixture(t, WithValidate(func(*snapshotConfig) error {
+	m := newPanicFixture(t, WithValidator(func(*snapshotConfig) error {
 		if calls.Add(1) == 2 {
 			panic("validator exploded")
 		}

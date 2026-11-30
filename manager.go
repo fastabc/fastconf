@@ -83,7 +83,7 @@ func New[T any](ctx context.Context, opts ...Option) (*Manager[T], error) {
 	if err != nil {
 		return nil, err
 	}
-	if m.opts.FileWatch {
+	if m.opts.fileWatch {
 		if err := m.startFileWatcher(m.lifetime); err != nil {
 			_ = m.Close()
 			return nil, err
@@ -125,8 +125,8 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 	if err := checkTypedOptions[T](&o); err != nil {
 		return nil, err
 	}
-	if !o.YAMLBridge {
-		warnIfYAMLOnlyTags[T](ctx, o.Logger)
+	if !o.yamlBridge {
+		warnIfYAMLOnlyTags[T](ctx, o.logger)
 	} else if path, pkg, ok := typeinfo.ForeignYAMLNodeHook(reflect.TypeFor[T]()); ok {
 		// The bridge would skip the hook and decode field by field without error.
 		return nil, fmt.Errorf("%w: WithDecodeFormat(YAML): field %q implements UnmarshalYAML(*yaml.Node) from %s; the bridge only calls hooks that import %s",
@@ -135,11 +135,11 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 	if err := typeinfo.ValidateFCTags(reflect.TypeFor[T]()); err != nil {
 		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
 	}
-	defs, err := typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.YAMLBridge)
+	defs, err := typeinfo.TagDefaultsFor(reflect.TypeFor[T](), o.yamlBridge)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", fcerr.ErrFastConf, err)
 	}
-	defer recoverPanic(ctx, o.Logger, "default-tag", &err)
+	defer recoverPanic(ctx, o.logger, "default-tag", &err)
 	hookPlan := buildTypedHookPlan[T](&o)
 	if len(defs) > 0 {
 		tree := map[string]any{}
@@ -147,7 +147,7 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 		if err := hookPlan.Apply(tree); err != nil {
 			return nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
 		}
-		input, err := encodeBridgeInput(tree, o.YAMLBridge)
+		input, err := encodeBridgeInput(tree, o.yamlBridge)
 		if err != nil {
 			return nil, fmt.Errorf("%w: default tag: %w", fcerr.ErrFastConf, err)
 		}
@@ -169,12 +169,12 @@ func newManager[T any](ctx context.Context, opts []Option) (_ *Manager[T], err e
 		reloadCh:          make(chan reloadRequest, reloadChanCap),
 		overflowResyncCh:  make(chan struct{}, 1),
 		errorsCh:          make(chan fcerr.ReloadError, errorsChanCap),
-		history:           newRing[State[T]](o.HistoryCap),
+		history:           newRing[State[T]](o.historyCap),
 		providerRevisions: newRevisionTable(),
-		tenant:            o.Tenant,
+		tenant:            o.tenant,
 		typedHookPlan:     hookPlan,
 		tagDefaults:       defs,
-		redactionPlan:     secret.Compile(reflect.TypeFor[T](), o.SecretPaths),
+		redactionPlan:     secret.Compile(reflect.TypeFor[T](), o.secretPaths),
 		customEncoding:    hasCustomEncoding(reflect.TypeFor[T]()),
 	}, nil
 }

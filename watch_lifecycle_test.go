@@ -71,7 +71,7 @@ func TestNewFailedWatchInitializationCleansWorkers(t *testing.T) {
 	before := runtime.NumGoroutine()
 	failure := errors.New("reject initial configuration")
 	for range 16 {
-		m, err := New[map[string]string](context.Background(), WithDir(dir), WithWatch(Watch{Quiet: time.Millisecond}), WithValidate(func(*map[string]string) error {
+		m, err := New[map[string]string](context.Background(), WithDir(dir), WithWatch(Watch{Quiet: time.Millisecond}), WithValidator(func(*map[string]string) error {
 			if err := os.WriteFile(path, []byte("value: new\n"), 0o600); err != nil {
 				return err
 			}
@@ -105,7 +105,7 @@ func TestFileWatch_InitialReadGap(t *testing.T) {
 		t.Fatal(err)
 	}
 	var once atomic.Bool
-	m, err := New[map[string]string](context.Background(), WithDir(dir), WithWatch(Watch{Quiet: 5 * time.Millisecond, MaxLag: 20 * time.Millisecond}), WithValidate(func(_ *map[string]string) error {
+	m, err := New[map[string]string](context.Background(), WithDir(dir), WithWatch(Watch{Quiet: 5 * time.Millisecond, MaxLag: 20 * time.Millisecond}), WithValidator(func(_ *map[string]string) error {
 		if once.CompareAndSwap(false, true) {
 			return os.WriteFile(path, []byte("value: new\n"), 0600)
 		}

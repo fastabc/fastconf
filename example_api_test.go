@@ -81,7 +81,7 @@ func ExampleManager_Errors() {
 				Data: []byte("server:\n  addr: \":8080\"\n"),
 			},
 		}),
-		fastconf.WithValidate(func(c *apiExampleConfig) error {
+		fastconf.WithValidator(func(c *apiExampleConfig) error {
 			if c.Server.Addr == "" {
 				return fmt.Errorf("server.addr is required")
 			}

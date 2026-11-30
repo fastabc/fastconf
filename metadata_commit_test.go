@@ -13,9 +13,13 @@ func TestSecretMetadataCommitLifecycle(t *testing.T) {
 	fs := fstest.MapFS{"conf.d/base/a.yaml": {Data: []byte("a: canary\nb: second\n")}}
 	var reject bool
 	var commits []Committed
+	encRes, err := PrefixSecretResolver("enc", "enc:", func(_ context.Context, body string) (string, error) { return body, nil })
+	if err != nil {
+		t.Fatal(err)
+	}
 	m, err := New[map[string]string](ctx, WithFS(fs), WithHistory(8), WithProvenance(ProvenanceFull),
-		WithSecretResolver(PrefixSecretResolver("enc", "enc:", func(_ context.Context, body string) (string, error) { return body, nil })),
-		WithValidate(func(*map[string]string) error {
+		WithSecretResolver(encRes),
+		WithValidator(func(*map[string]string) error {
 			if reject {
 				return errors.New("rejected")
 			}

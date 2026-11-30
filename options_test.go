@@ -25,27 +25,27 @@ import (
 func TestWithWatch_FieldOverrides(t *testing.T) {
 	t.Run("Watch enables file watching", func(t *testing.T) {
 		got := applyOpts(WithWatch(Watch{}))
-		if !got.FileWatch {
+		if !got.fileWatch {
 			t.Error("Watch flag not set")
 		}
 	})
 	t.Run("Paths appends WatchPaths", func(t *testing.T) {
 		got := applyOpts(WithWatch(Watch{Paths: []string{"/etc/foo", "/etc/bar"}}))
-		if len(got.WatchPaths) != 2 {
-			t.Errorf("WatchPaths=%v", got.WatchPaths)
+		if len(got.watchPaths) != 2 {
+			t.Errorf("WatchPaths=%v", got.watchPaths)
 		}
 	})
 	t.Run("Profile applies, per-field timings override", func(t *testing.T) {
 		got := applyOpts(WithWatch(Watch{Profile: ProfileLocalDev, Quiet: 25 * time.Millisecond}))
-		if got.CoalesceWindows.Quiet != 25*time.Millisecond {
-			t.Errorf("per-field Quiet override lost: %v", got.CoalesceWindows.Quiet)
+		if got.coalesceWindows.Quiet != 25*time.Millisecond {
+			t.Errorf("per-field Quiet override lost: %v", got.coalesceWindows.Quiet)
 		}
-		if got.CoalesceWindows.MaxLag != coalesce.ProfileLocalDev.Apply().MaxLag {
-			t.Errorf("profile MaxLag not applied: %v", got.CoalesceWindows.MaxLag)
+		if got.coalesceWindows.MaxLag != coalesce.ProfileLocalDev.Apply().MaxLag {
+			t.Errorf("profile MaxLag not applied: %v", got.coalesceWindows.MaxLag)
 		}
 	})
 	t.Run("No WithWatch leaves the watcher disabled", func(t *testing.T) {
-		if got := applyOpts(); got.FileWatch {
+		if got := applyOpts(); got.fileWatch {
 			t.Error("watcher enabled without WithWatch")
 		}
 	})
@@ -287,7 +287,7 @@ func TestNilOptionsIgnored(t *testing.T) {
 
 func TestMismatchedValidatorFailsConstruction(t *testing.T) {
 	type other struct{ X int }
-	assertMismatchedOption(t, WithValidate(func(*other) error { return nil }))
+	assertMismatchedOption(t, WithValidator(func(*other) error { return nil }))
 }
 
 func TestMismatchedPolicyFailsConstruction(t *testing.T) {
@@ -324,8 +324,8 @@ func TestWithAxes_CopiesEveryField(t *testing.T) {
 	var o options
 	WithAxes(Axis{Dir: "region", Env: "FC_REGION", Priority: 7, FromHostname: true})(&o)
 	want := scan.AxisSpec{Dir: "region", Env: "FC_REGION", Priority: 7, FromHostname: true}
-	if len(o.Axes) != 1 || o.Axes[0] != want {
-		t.Fatalf("axes = %+v, want [%+v]", o.Axes, want)
+	if len(o.axes) != 1 || o.axes[0] != want {
+		t.Fatalf("axes = %+v, want [%+v]", o.axes, want)
 	}
 	// Guard against a field added to Axis but not to AxisSpec (or vice versa).
 	if a, s := reflect.TypeFor[Axis]().NumField(), reflect.TypeFor[scan.AxisSpec]().NumField(); a != s {

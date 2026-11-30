@@ -24,14 +24,14 @@ import (
 func LoadFile[T any](path string) (_ *T, err error) {
 	ctx := context.Background()
 	m, err := newManager[T](ctx, []Option{
-		func(o *options) { o.SkipDiscovery = true },
+		func(o *options) { o.skipDiscovery = true },
 		WithUnknownFields(UnknownError),
 	})
 	if err != nil {
 		return nil, err
 	}
 	defer m.lifetimeCancel()
-	defer recoverPanic(ctx, m.opts.Logger, "assemble", &err)
+	defer recoverPanic(ctx, m.opts.logger, "assemble", &err)
 
 	file, err := os.Open(path)
 	if err != nil {

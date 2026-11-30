@@ -129,14 +129,14 @@ func (m *Manager[T]) newState(p *pipelineState[T], hash [32]byte, generation uin
 	// Resolve the type once per snapshot, before adding per-load secret paths.
 	if p.target != nil {
 		if typ := reflect.TypeOf(*p.target); typ != reflect.TypeFor[T]() {
-			redactionPlan = secret.Compile(typ, m.opts.SecretPaths)
+			redactionPlan = secret.Compile(typ, m.opts.secretPaths)
 		}
 	}
 	if len(p.resolvedSecrets) > 0 {
 		redactionPlan = redactionPlan.WithExactPaths(p.resolvedSecrets)
 	}
 	return &State[T]{value: p.target, hash: hash, sources: p.sources, generation: generation,
-		origins: p.origins, cause: cause, redactor: m.opts.SecretRedactor, secretPatterns: m.opts.SecretPaths, redactionPlan: redactionPlan, resolvedSecrets: p.resolvedSecrets}
+		origins: p.origins, cause: cause, redactor: m.opts.secretRedactor, secretPatterns: m.opts.secretPaths, redactionPlan: redactionPlan, resolvedSecrets: p.resolvedSecrets}
 }
 
 // republishState returns a snapshot with the same immutable payload as s but a new

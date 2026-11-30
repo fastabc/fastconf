@@ -327,7 +327,7 @@ func TestFileLayerCacheInvalidation(t *testing.T) {
 	codec.Register(name, countingLayerCodec{&calls, "old:"})
 	codec.RegisterExt("cachetest", name)
 	fs := fstest.MapFS{"conf.d/base/.keep": &fstest.MapFile{}, "conf.d/base/a.cachetest": &fstest.MapFile{Data: []byte("one")}}
-	m, err := New[map[string]any](context.Background(), func(o *options) { o.FS = fs })
+	m, err := New[map[string]any](context.Background(), func(o *options) { o.fsys = fs })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -421,7 +421,7 @@ func TestLayerCachePipelineMutationAndFailure(t *testing.T) {
 		return nil
 	}
 	fs := fstest.MapFS{"conf.d/base/a.yaml": &fstest.MapFile{Data: []byte("list:\n  - value: original\n")}}
-	m, err := New[map[string]any](context.Background(), func(o *options) { o.FS = fs; o.Transforms = []func(map[string]any) error{mutate} })
+	m, err := New[map[string]any](context.Background(), func(o *options) { o.fsys = fs; o.transforms = []func(map[string]any) error{mutate} })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestLayerCacheConcurrentRegistration(t *testing.T) {
 	codec.RegisterExt("cacheconcurrent", name)
 	codec.Register(name, countingLayerCodec{&calls, "initial:"})
 	m, err := New[map[string]any](context.Background(), func(o *options) {
-		o.FS = fstest.MapFS{
+		o.fsys = fstest.MapFS{
 			"conf.d/base/a.cacheconcurrent": &fstest.MapFile{Data: []byte("data")},
 		}
 	})

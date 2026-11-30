@@ -163,7 +163,7 @@ func TestProviderOverflowPauseFailureAndClose(t *testing.T) {
 			p := &resyncProvider{name: "value", load: func(context.Context, int64) error { loads.Add(1); return nil }}
 			p.value.Store(1)
 			m, err := New[map[string]int](context.Background(), WithFS(fstest.MapFS{}), WithProvider(p),
-				WithValidate(func(c *map[string]int) error {
+				WithValidator(func(c *map[string]int) error {
 					if (*c)["value"] < 0 {
 						return fmt.Errorf("negative value")
 					}
