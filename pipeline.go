@@ -105,7 +105,7 @@ func (m *Manager[T]) runPipeline(ctx context.Context, a assemblyResult, trigger 
 	}
 	hash, err := canonicalHash(p.target, m.opts.yamlBridge)
 	if err != nil {
-		return nil, hash, fmt.Errorf("fastconf: hash: %w", err)
+		return nil, hash, fmt.Errorf("%w: hash: %w", fcerr.ErrDecode, err)
 	}
 	return p, hash, nil
 }
@@ -269,9 +269,13 @@ func runDecode[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 	defer input.release()
 	err = input.decode(pipeline.target, mode != UnknownIgnore)
 	if mode == UnknownWarn && isUnknownField(err) {
-		m.warnUnknownField(ctx, err)
+		if !pipeline.dryRun {
+			m.warnUnknownField(ctx, err)
+		}
 		pipeline.target = new(T)
 		err = input.decode(pipeline.target, false)
+	} else if err == nil && !pipeline.dryRun {
+		m.lastUnknownField.Store("")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", fcerr.ErrDecode, err)
@@ -326,7 +330,10 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 	if len(m.opts.policies) == 0 {
 		return nil
 	}
-	polErr, warns := m.evaluatePolicies(ctx, pipeline.target, pipeline.reason)
+	polErr, warns, ctxErr := m.evaluatePolicies(ctx, pipeline.target, pipeline.reason)
+	if ctxErr != nil {
+		return ctxErr
+	}
 	if pipeline.dryRun {
 		// Plan mode: do not block the swap (there is no swap), but capture all
 		// findings so the caller can surface them in PlanResult.Policies.
@@ -345,15 +352,23 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 	return nil
 }
 
-func (m *Manager[T]) evaluatePolicies(ctx context.Context, cfg *T, reason string) (*PolicyError, []policy.Violation) {
+func (m *Manager[T]) evaluatePolicies(ctx context.Context, cfg *T, reason string) (*PolicyError, []policy.Violation, error) {
 	if len(m.opts.policies) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	var errs []policy.Violation
 	var warns []policy.Violation
+	var evalCauses []error
 	for _, p := range m.opts.policies {
+		if err := ctx.Err(); err != nil {
+			return nil, nil, err
+		}
 		vs, err := p.EvaluateAny(ctx, cfg, reason, m.tenant)
 		if err != nil {
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, nil, err
+			}
+			evalCauses = append(evalCauses, err)
 			errs = append(errs, policy.Violation{
 				Rule:     p.Name(),
 				Message:  "evaluation error: " + err.Error(),
@@ -373,9 +388,9 @@ func (m *Manager[T]) evaluatePolicies(ctx context.Context, cfg *T, reason string
 		}
 	}
 	if len(errs) == 0 {
-		return nil, warns
+		return nil, warns, nil
 	}
-	return &PolicyError{Violations: errs}, warns
+	return &PolicyError{Violations: errs, causes: evalCauses}, warns, nil
 }
 
 // anyPolicy is the type-erased policy contract used by WithPolicy.

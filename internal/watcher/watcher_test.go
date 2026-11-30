@@ -15,7 +15,7 @@ func TestK8sSwapCommit(t *testing.T) {
 		want bool
 	}{
 		{"..data", fsnotify.Create, true}, {"..data", fsnotify.Rename, true},
-		{"..data_tmp_123", fsnotify.Create, true}, {"..data", fsnotify.Chmod, false},
+		{"..data_tmp_123", fsnotify.Create, false}, {"..data", fsnotify.Chmod, false},
 		{"..data", fsnotify.Remove, false}, {"config.yaml", fsnotify.Create, false},
 	} {
 		if got := isK8sSwapCommit(tc.op, tc.name); got != tc.want {

@@ -199,21 +199,44 @@ fields:
 			fv = fv.Elem()
 		}
 		if (spec.Min != nil || spec.Max != nil) && isNumeric(fv) {
+			valStr, _ := formatScalarValue(fv)
 			if spec.Min != nil && compareNumeric(fv, spec.MinRaw, *spec.Min) < 0 {
-				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v below min %s", spec.Path, fv.Interface(), spec.MinRaw)})
+				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %s below min %s", spec.Path, valStr, spec.MinRaw)})
 			}
 			if spec.Max != nil && compareNumeric(fv, spec.MaxRaw, *spec.Max) > 0 {
-				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %v above max %s", spec.Path, fv.Interface(), spec.MaxRaw)})
+				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %s above max %s", spec.Path, valStr, spec.MaxRaw)})
 			}
 		}
 		if len(spec.OneOf) > 0 {
-			got := fmt.Sprint(fv.Interface())
-			if !slices.Contains(spec.OneOf, got) {
+			got, ok := formatScalarValue(fv)
+			if ok && !slices.Contains(spec.OneOf, got) {
 				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: %q not in oneof %v", spec.Path, got, spec.OneOf)})
 			}
 		}
 	}
 	return out
+}
+
+func formatScalarValue(v reflect.Value) (string, bool) {
+	switch v.Kind() {
+	case reflect.String:
+		return v.String(), true
+	case reflect.Bool:
+		return strconv.FormatBool(v.Bool()), true
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return strconv.FormatInt(v.Int(), 10), true
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
+		return strconv.FormatUint(v.Uint(), 10), true
+	case reflect.Float32:
+		return strconv.FormatFloat(v.Float(), 'g', -1, 32), true
+	case reflect.Float64:
+		return strconv.FormatFloat(v.Float(), 'g', -1, 64), true
+	default:
+		if v.CanInterface() {
+			return fmt.Sprint(v.Interface()), true
+		}
+		return "", false
+	}
 }
 
 func isNumeric(v reflect.Value) bool {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/BurntSushi/toml"
 	"github.com/fastabc/fastconf/confmap"
+	"github.com/fastabc/fastconf/internal/fcerr"
 	"github.com/fastabc/fastconf/internal/secret"
 	"go.yaml.in/yaml/v3"
 )
@@ -54,33 +55,41 @@ func (f Format) String() string {
 func dumpState[T any](s *State[T], format Format, redactor secret.Redactor) ([]byte, error) {
 	tree, err := s.viewTree(redactor)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
 	}
 	if tree == nil {
 		tree = map[string]any{}
 	}
 	switch format {
 	case JSON:
-		return json.MarshalIndent(tree, "", "  ")
+		b, err := json.MarshalIndent(tree, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
+		}
+		return b, nil
 	case TOML:
 		var buf bytes.Buffer
 		value, err := tomlValue("", tree)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
 		}
 		if err := toml.NewEncoder(&buf).Encode(value); err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
 		}
 		return buf.Bytes(), nil
 	case YAML:
 		node, err := sortedYAMLNode(tree)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
 		}
-		return yaml.Marshal(node)
+		b, err := yaml.Marshal(node)
+		if err != nil {
+			return nil, fmt.Errorf("%w: dump %s: %w", fcerr.ErrDecode, format, err)
+		}
+		return b, nil
 	default:
 		// Format is an open uint8; reject values outside the enum.
-		return nil, fmt.Errorf("fastconf: unknown Format %s", format)
+		return nil, fmt.Errorf("%w: unknown Format %s", fcerr.ErrFastConf, format)
 	}
 }
 
@@ -103,7 +112,7 @@ func (n tomlNumber) MarshalTOML() ([]byte, error) {
 func tomlValue(path string, value any) (any, error) {
 	switch v := value.(type) {
 	case nil:
-		return nil, fmt.Errorf("toml: cannot encode null at %s", path)
+		return nil, fmt.Errorf("cannot encode null at %s", path)
 	case json.Number:
 		return tomlNumber(v), nil
 	case map[string]any:
@@ -326,11 +335,11 @@ func FormatDiff(entries []DiffEntry) []string {
 func diagnosticDiff[T any](before, after *State[T]) ([]DiffEntry, error) {
 	a, err := before.cachedJSONTree()
 	if err != nil {
-		return nil, fmt.Errorf("diff previous snapshot: %w", err)
+		return nil, fmt.Errorf("%w: diff previous snapshot: %w", fcerr.ErrDecode, err)
 	}
 	b, err := after.cachedJSONTree()
 	if err != nil {
-		return nil, fmt.Errorf("diff next snapshot: %w", err)
+		return nil, fmt.Errorf("%w: diff next snapshot: %w", fcerr.ErrDecode, err)
 	}
 	entries := diffMaps(nil, a, b)
 	if len(entries) == 0 {

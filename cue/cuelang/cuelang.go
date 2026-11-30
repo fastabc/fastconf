@@ -6,16 +6,22 @@ import (
 	gojson "encoding/json"
 	"errors"
 	"fmt"
+	"sync"
 
 	"cuelang.org/go/cue"
 	"cuelang.org/go/cue/cuecontext"
 	"cuelang.org/go/encoding/json"
 )
 
-// Schema is a compiled CUE schema.
+const maxCUEContextUses = 256
+
+// Schema is a compiled CUE schema that is safe for concurrent use.
 type Schema struct {
-	ctx    *cue.Context
-	schema cue.Value
+	src      string
+	mu       sync.Mutex
+	ctx      *cue.Context
+	schema   cue.Value
+	evalUses uint64
 }
 
 // Compile compiles a CUE source string into a Schema. The source must
@@ -27,7 +33,7 @@ func Compile(src string) (*Schema, error) {
 	if err := v.Err(); err != nil {
 		return nil, fmt.Errorf("cuelang: compile: %w", err)
 	}
-	return &Schema{ctx: ctx, schema: v}, nil
+	return &Schema{src: src, ctx: ctx, schema: v}, nil
 }
 
 // ValidateJSON unifies the JSON-encoded snapshot with the compiled
@@ -40,6 +46,15 @@ func (s *Schema) ValidateJSON(data []byte) error {
 	if err != nil {
 		return fmt.Errorf("cuelang: extract json: %w", err)
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.evalUses >= maxCUEContextUses {
+		ctx := cuecontext.New()
+		s.ctx = ctx
+		s.schema = ctx.CompileString(s.src)
+		s.evalUses = 0
+	}
+	s.evalUses++
 	v := s.ctx.BuildExpr(expr)
 	if err := v.Err(); err != nil {
 		return fmt.Errorf("cuelang: build: %w", err)

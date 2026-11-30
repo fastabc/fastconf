@@ -150,44 +150,50 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 
 // Load implements contracts.Provider.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
-	m, err := p.loadMap(ctx)
+	m, idx, err := p.loadMap(ctx)
 	if err != nil {
 		return contracts.Snapshot{}, contracts.SafeError("consul: load failed", err)
 	}
-	return contracts.Snapshot{Map: m, Owned: true}, nil
+	var rev string
+	if idx > 0 {
+		rev = strconv.FormatUint(idx, 10)
+	}
+	return contracts.Snapshot{Map: m, Revision: rev, Owned: true}, nil
 }
 
 // A single recursive GET against the prefix (with a trailing slash in ModeKV)
 // populates the entire subtree and updates the stored Consul index for subsequent blocking-query
 // Watch calls.
-func (p *Provider) loadMap(ctx context.Context) (map[string]any, error) {
+func (p *Provider) loadMap(ctx context.Context) (map[string]any, uint64, error) {
 	pairs, idx, err := p.fetch(ctx, 0)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	m, err := p.decode(pairs)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	p.mu.Lock()
 	p.index = idx
 	p.mu.Unlock()
-	return m, nil
+	return m, idx, nil
 }
 
 // Watch implements contracts.Watcher with a blocking-query loop. Returning a closed channel is
 // reserved for ctx-cancelled shutdown; the loop keeps running until ctx.Done().
-func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event, error) {
+func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Event, error) {
 	out := make(chan contracts.Event, 1)
-	go p.watchLoop(ctx, out)
+	initialCursor := parseIndex(from)
+	go p.watchLoop(ctx, out, initialCursor)
 	return out, nil
 }
 
-func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
+func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event, initialCursor uint64) {
 	defer close(out)
 	backoff := providerutil.Backoff{Min: 250 * time.Millisecond, Max: 30 * time.Second}
 	reporter := providerutil.PollReporter{Handler: p.onError}
-	var cursor, loaded uint64
+	cursor := initialCursor
+	var loaded uint64
 	for {
 		if err := ctx.Err(); err != nil {
 			return
@@ -240,7 +246,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		select {
 		case <-ctx.Done():
 			return
-		case out <- contracts.Event{Source: p.name, Reason: reason, At: time.Now()}:
+		case out <- contracts.Event{Source: p.name, Reason: reason, Revision: strconv.FormatUint(newIdx, 10), At: time.Now()}:
 		default:
 			// Reload pipeline already busy; the next iteration will
 			// retry until Load accepts the latest index.

@@ -4,7 +4,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path"
 )
 
 // MetaFile is the deserialization target for conf.d/_meta.yaml. Compile-time defaults are used
@@ -58,7 +57,7 @@ func (m *MetaFile) ApplyTo(opt *Options) {
 // Missing returns (nil, nil); every other error propagates because metadata changes
 // merge semantics and must not silently fall back to defaults.
 func LoadMeta(fsys fs.FS, root string) ([]byte, error) {
-	p := path.Join(root, "_meta.yaml")
+	p := joinScanPath(fsys, root, "_meta.yaml")
 	data, _, err := readRegularFile(fsys, p, true)
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) {

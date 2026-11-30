@@ -33,6 +33,10 @@ func main() {
 	if err != nil {
 		os.Exit(2)
 	}
+	if f.showVersion {
+		fmt.Printf("fastconfd %s\n", version)
+		return
+	}
 	flags := f.cli
 	flags.Watch = true
 
@@ -105,6 +109,7 @@ type daemonFlags struct {
 	cli                                           cli.Flags
 	addr, reloadToken, readToken, unredactedToken string
 	secretPaths                                   []string
+	showVersion                                   bool
 }
 
 func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (daemonFlags, error) {
@@ -112,6 +117,7 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (da
 	fs := flag.NewFlagSet("fastconfd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cli.RegisterDaemonFlags(fs, &f.cli)
+	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
 	fs.StringVar(&f.addr, "addr", "127.0.0.1:8650", "HTTP listen address")
 	fs.StringVar(&f.reloadToken, "reload-token", "", "shared secret for POST /reload (default $FASTCONFD_RELOAD_TOKEN)")
 	fs.StringVar(&f.readToken, "read-token", "", "shared secret for config, dump and events (default $FASTCONFD_READ_TOKEN)")

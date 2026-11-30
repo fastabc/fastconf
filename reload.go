@@ -19,6 +19,11 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 	if m == nil {
 		return ErrClosed
 	}
+	select {
+	case <-m.lifetime.Done():
+		return fcerr.ErrClosed
+	default:
+	}
 	cfg := reloadConfig{reason: "manual"}
 	for _, opt := range opts {
 		if opt == nil {
@@ -27,15 +32,7 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 		opt(&cfg)
 	}
 	if cfg.err != nil {
-		// Option errors fail on the reload goroutine like any other reload,
-		// so the Errors() channel keeps a single writer.
-		optErr := cfg.err
-		return m.submitAndWait(ctx, reloadRequest{
-			ctx:     ctx,
-			trigger: TriggerManual,
-			reason:  overrideReloadReason(cfg.reason),
-			run:     func(context.Context) error { return optErr },
-		})
+		return cfg.err
 	}
 	if cfg.override == nil {
 		return m.requestReload(ctx, TriggerManual, cfg.reason, "")

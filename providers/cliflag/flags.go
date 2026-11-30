@@ -13,6 +13,9 @@ import (
 // From builds a nested map from visit; the caller must yield only explicitly set flags.
 func From(visit func(yield func(name, value string))) map[string]any {
 	out := map[string]any{}
+	if visit == nil {
+		return out
+	}
 	visit(func(name, value string) {
 		if name == "" {
 			return
@@ -25,6 +28,9 @@ func From(visit func(yield func(name, value string))) map[string]any {
 
 // FromStdFlag uses flag.FlagSet.Visit to collect explicitly set flags for New.
 func FromStdFlag(fs *flag.FlagSet) map[string]any {
+	if fs == nil {
+		return map[string]any{}
+	}
 	return From(func(yield func(name, value string)) {
 		fs.Visit(func(f *flag.Flag) {
 			yield(f.Name, f.Value.String())

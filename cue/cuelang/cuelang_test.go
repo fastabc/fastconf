@@ -1,6 +1,9 @@
 package cuelang
 
-import "testing"
+import (
+	"sync"
+	"testing"
+)
 
 func TestCompileAndValidate(t *testing.T) {
 	s, err := Compile(`{ port: int & >0 & <65536, name: string }`)
@@ -42,4 +45,27 @@ func TestValidateAdaptsSchemaToTypedValidator(t *testing.T) {
 	if err := v(nil); err == nil {
 		t.Fatal("nil config accepted")
 	}
+}
+
+func TestValidateConcurrentRaceSafety(t *testing.T) {
+	s, err := Compile(`{ port: int & >0 & <65536, name: string }`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const workers = 16
+	const iters = 30
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for range workers {
+		go func() {
+			defer wg.Done()
+			for range iters {
+				if err := s.ValidateJSON([]byte(`{"port":8080,"name":"app"}`)); err != nil {
+					t.Errorf("valid payload failed: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Wait()
 }

@@ -5,7 +5,7 @@ package source
 import (
 	"bytes"
 	"context"
-	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
 
@@ -27,7 +27,7 @@ type Bytes struct {
 // so env and CLI providers override it. Override via WithPriority.
 func NewBytes(name, contentType string, data []byte) *Bytes {
 	data = bytes.Clone(data)
-	sum := sha1.Sum(data)
+	sum := sha256.Sum256(data)
 	return &Bytes{
 		name:         name,
 		contentType:  contentType,

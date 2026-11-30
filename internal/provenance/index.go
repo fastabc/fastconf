@@ -90,10 +90,9 @@ func (o *Index) recordTreeDepth(prefix string, m map[string]any, src SourceRef, 
 		}
 		switch nested := v.(type) {
 		case map[string]any:
+			o.Record(full, src)
 			if o.level == Full {
 				o.recordTreeDepth(full, nested, src, depth+1)
-			} else {
-				o.Record(full, src)
 			}
 		case []any:
 			// Full history needs a deep clone: merge may alias layer elements, then

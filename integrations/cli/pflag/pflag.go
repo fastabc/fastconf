@@ -13,6 +13,9 @@ import (
 // FromChanged nests explicitly set dotted flags using cliflag.From, skipping defaults.
 // Values remain strings for typed decoding.
 func FromChanged(fs *flagpkg.FlagSet) map[string]any {
+	if fs == nil {
+		return map[string]any{}
+	}
 	return cliflag.From(func(yield func(name, value string)) {
 		fs.Visit(func(f *flagpkg.Flag) {
 			yield(f.Name, f.Value.String())

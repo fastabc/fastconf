@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"unicode"
 )
 
 // ProfileSet is a small string-set helper used by the evaluator.
@@ -64,8 +63,12 @@ type parser struct {
 	pos int
 }
 
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\r'
+}
+
 func (p *parser) peek() byte {
-	for p.pos < len(p.src) && unicode.IsSpace(rune(p.src[p.pos])) {
+	for p.pos < len(p.src) && isASCIISpace(p.src[p.pos]) {
 		p.pos++
 	}
 	if p.pos >= len(p.src) {

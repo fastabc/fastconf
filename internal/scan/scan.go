@@ -80,10 +80,33 @@ func (o *Options) defaults() {
 
 // Scan yields layers in base→overlay priority order, lexicographic within each tier.
 // The iterator permits early stopping on discovery or decode errors.
+func joinScanPath(fsys fs.FS, elems ...string) string {
+	if fsys != nil {
+		return path.Join(elems...)
+	}
+	return filepath.Join(elems...)
+}
+
+func validateRelSubdir(rel string) error {
+	cleaned := filepath.ToSlash(rel)
+	if cleaned == "" || strings.HasPrefix(cleaned, "/") || !fs.ValidPath(cleaned) {
+		return fmt.Errorf("scan: sub-directory %q must be a safe relative path within config root", rel)
+	}
+	return nil
+}
+
 func Scan(root string, opt Options) iter.Seq2[Layer, error] {
 	opt.defaults()
 
 	return func(yield func(Layer, error) bool) {
+		if err := validateRelSubdir(opt.BaseDir); err != nil {
+			yield(Layer{}, err)
+			return
+		}
+		if err := validateRelSubdir(opt.OverlayDir); err != nil {
+			yield(Layer{}, err)
+			return
+		}
 		// 1) base layers (BandFileBase..BandFileBase+999)
 		baseLayers, err := collectDir(opt.FS, root, opt.BaseDir, "", BandFileBase, opt)
 		if err != nil {
@@ -124,6 +147,10 @@ func Scan(root string, opt Options) iter.Seq2[Layer, error] {
 		extras := slices.Clone(opt.AxisOverlays)
 		slices.SortStableFunc(extras, func(a, b AxisOverlay) int { return cmp.Compare(a.Priority, b.Priority) })
 		for _, extra := range extras {
+			if err := validateRelSubdir(extra.Dir); err != nil {
+				yield(Layer{}, err)
+				return
+			}
 			if extra.Priority < BandAxis || extra.Priority > bandFileEnd-overlayStride {
 				yield(Layer{}, fmt.Errorf("scan: extra overlay %q exceeds the file priority band", extra.Dir))
 				return
@@ -149,7 +176,7 @@ func Scan(root string, opt Options) iter.Seq2[Layer, error] {
 // collectProfileOverlays selects lexical direct subdirectories by metadata match
 // or, without metadata, by membership in the active profile set.
 func collectProfileOverlays(fsys fs.FS, root string, opt Options) ([]Layer, error) {
-	dir := path.Join(root, opt.OverlayDir)
+	dir := joinScanPath(fsys, root, opt.OverlayDir)
 	if opt.OnDir != nil {
 		opt.OnDir(dir)
 	}
@@ -181,7 +208,7 @@ func collectProfileOverlays(fsys fs.FS, root string, opt Options) ([]Layer, erro
 		sub := path.Join(opt.OverlayDir, e.Name())
 		// Matching metadata is an input even when the overlay is inactive.
 		if opt.OnDir != nil {
-			opt.OnDir(path.Join(root, sub))
+			opt.OnDir(joinScanPath(fsys, root, sub))
 		}
 		matched, err := overlayMatches(fsys, root, sub, e.Name(), active)
 		if err != nil {
@@ -244,7 +271,7 @@ type overlayMeta struct {
 }
 
 func overlayMatches(fsys fs.FS, root, sub, name string, active ProfileSet) (bool, error) {
-	metaPath := path.Join(root, sub, "_meta.yaml")
+	metaPath := joinScanPath(fsys, root, sub, "_meta.yaml")
 	data, _, err := readRegularFile(fsys, metaPath, true)
 	if err != nil {
 		// No per-overlay meta — fall back to "name == active member".
@@ -271,7 +298,7 @@ func overlayMatches(fsys fs.FS, root, sub, name string, active ProfileSet) (bool
 }
 
 func collectDir(fsys fs.FS, root, sub, profile string, base int, opt Options) ([]Layer, error) {
-	dir := path.Join(root, sub)
+	dir := joinScanPath(fsys, root, sub)
 	if opt.OnDir != nil {
 		opt.OnDir(dir)
 	}
@@ -293,7 +320,7 @@ func collectDir(fsys fs.FS, root, sub, profile string, base int, opt Options) ([
 		if e.IsDir() || strings.HasPrefix(e.Name(), "_") || strings.HasPrefix(e.Name(), ".") {
 			continue
 		}
-		full := path.Join(dir, e.Name())
+		full := joinScanPath(fsys, dir, e.Name())
 		kind, codec, ok := classify(e.Name(), opt.PatchSuffixes)
 		if !ok {
 			if opt.Strict {

@@ -6,6 +6,8 @@ package confmap
 
 import (
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 )
 
@@ -36,6 +38,50 @@ func Get(root map[string]any, parts ...string) (any, bool) {
 		}
 	}
 	return cur, true
+}
+
+// GetValue traverses both map[string]any objects and []any slices (via canonical
+// non-negative integer indices such as "0" or "12") along parts.
+func GetValue(root map[string]any, parts ...string) (any, bool) {
+	if root == nil || len(parts) == 0 {
+		return nil, false
+	}
+	var cur any = root
+	for _, p := range parts {
+		switch node := cur.(type) {
+		case map[string]any:
+			v, ok := node[p]
+			if !ok {
+				return nil, false
+			}
+			cur = v
+		case []any:
+			idx, ok := parseSliceIndex(p)
+			if !ok || idx >= len(node) {
+				return nil, false
+			}
+			cur = node[idx]
+		default:
+			return nil, false
+		}
+	}
+	return cur, true
+}
+
+func parseSliceIndex(s string) (int, bool) {
+	if s == "" || (len(s) > 1 && s[0] == '0') {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+	}
+	idx, err := strconv.Atoi(s)
+	if err != nil || idx < 0 {
+		return 0, false
+	}
+	return idx, true
 }
 
 // GetDotted is the convenience wrapper for "a.b.c" callers.
@@ -71,32 +117,39 @@ func SetDotted(root map[string]any, dotted string, v any) {
 }
 
 // SetStrict writes value at keys without overwriting existing leaves or
-// conflicting leaf/branch nodes, rejecting a nil root or empty key segments.
+// conflicting leaf/branch nodes, rejecting a nil root, empty paths, invalid
+// segments ("." / ".." / ""), or typed-nil branch maps.
 func SetStrict(root map[string]any, keys []string, value any) error {
 	if root == nil {
-		return errors.New("nil root map")
+		return errors.New("confmap: nil root map")
 	}
+	if len(keys) == 0 {
+		return errors.New("confmap: empty key path")
+	}
+	cur := root
 	for i, key := range keys {
-		if key == "" {
-			return errors.New("empty key segment")
+		if key == "" || key == "." || key == ".." {
+			return fmt.Errorf("confmap: invalid key segment %q", key)
 		}
 		if i == len(keys)-1 {
-			if _, exists := root[key]; exists {
-				return errors.New("conflicting key")
+			if _, exists := cur[key]; exists {
+				return fmt.Errorf("confmap: conflicting key %q", key)
 			}
-			root[key] = value
+			cur[key] = value
 			return nil
 		}
-		next, exists := root[key]
+		next, exists := cur[key]
 		if !exists {
-			next = map[string]any{}
-			root[key] = next
+			branch := map[string]any{}
+			cur[key] = branch
+			cur = branch
+			continue
 		}
 		branch, ok := next.(map[string]any)
-		if !ok {
-			return errors.New("conflicting leaf and branch")
+		if !ok || branch == nil {
+			return fmt.Errorf("confmap: conflicting leaf and branch at %q", key)
 		}
-		root = branch
+		cur = branch
 	}
 	return nil
 }

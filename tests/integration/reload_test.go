@@ -302,11 +302,8 @@ func TestReload_WithOverride_InvalidOverrideReturnsDecodeError(t *testing.T) {
 	}
 	select {
 	case re := <-mgr.Errors():
-		if re.Reason != "override" || !errors.Is(re.Err, fastconf.ErrDecode) {
-			t.Fatalf("Errors entry = %+v, want override ErrDecode", re)
-		}
-	case <-time.After(200 * time.Millisecond):
-		t.Fatal("invalid override did not publish to Errors")
+		t.Fatalf("argument error should not publish to Errors: %+v", re)
+	default:
 	}
 }
 

@@ -58,14 +58,18 @@ func (f *File) read(_ context.Context) ([]byte, string, string, error) {
 		return nil, "", "", fmt.Errorf("file source: %w", err)
 	}
 	defer func() { _ = file.Close() }()
+	st, err := file.Stat()
+	if err != nil {
+		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
+	}
+	if !st.Mode().IsRegular() {
+		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %s is not a regular file", f.path)
+	}
 	data, err := contracts.ReadAllMax(file, f.maxBodyBytes)
 	if err != nil {
 		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
 	}
-	var rev string
-	if st, serr := file.Stat(); serr == nil {
-		rev = strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
-	}
+	rev := strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
 	return data, contentTypeForPath(f.path), rev, nil
 }
 

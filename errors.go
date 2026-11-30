@@ -57,6 +57,7 @@ type ReloadError = fcerr.ReloadError
 // PolicyError aggregates the violations that aborted a reload.
 type PolicyError struct {
 	Violations []policy.Violation
+	causes     []error
 }
 
 // Error describes the policy violations that aborted the reload.
@@ -72,6 +73,9 @@ func (e *PolicyError) Error() string {
 func (e *PolicyError) Is(target error) bool {
 	return target == ErrInvalid || target == ErrFastConf
 }
+
+// Unwrap returns underlying evaluation errors, if any, so errors.Is/As can inspect them.
+func (e *PolicyError) Unwrap() []error { return e.causes }
 
 // recoverPanic converts a panic in user code into an ErrPanic
 // that names where it happened. Call it deferred with the function's named

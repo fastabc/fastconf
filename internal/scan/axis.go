@@ -44,6 +44,10 @@ func ResolveAxes(specs []AxisSpec, hostFn func() (string, error)) ([]AxisOverlay
 	specs = slices.Clone(specs)
 	slices.SortStableFunc(specs, func(a, b AxisSpec) int { return cmp.Compare(a.Priority, b.Priority) })
 	for rank, ax := range specs {
+		if err := validateRelSubdir(ax.Dir); err != nil {
+			errs = append(errs, AxisError{Axis: ax.Dir, Err: err})
+			continue
+		}
 		var val string
 		if ax.Env != "" {
 			envVal, present := os.LookupEnv(ax.Env)

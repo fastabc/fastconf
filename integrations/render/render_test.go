@@ -236,30 +236,46 @@ func TestWire_InitialRenderDoesNotOverwriteNewerReload(t *testing.T) {
 	}
 }
 
-// A failed write must not poison the dedupe cache: the next reload retries.
+// Initial write failure must fail Wire synchronously; a subsequent reload write
+// failure must not poison the dedupe cache so the next reload retries.
 func TestWire_RetriesAfterWriteFailure(t *testing.T) {
 	mgr := newVersionedManager(t)
-	out := filepath.Join(t.TempDir(), "out")
-	if err := os.MkdirAll(filepath.Join(out, "block"), 0o755); err != nil {
+	blocked := filepath.Join(t.TempDir(), "blocked")
+	if err := os.MkdirAll(filepath.Join(blocked, "dir"), 0o755); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := Wire(mgr, RendererFunc[versioned](renderV), blocked, Options{}); err == nil {
+		t.Fatal("Wire succeeded despite initial write failure")
+	}
+
+	out := filepath.Join(t.TempDir(), "out")
 	var errs atomic.Int32
 	cancel, err := Wire(mgr, RendererFunc[versioned](renderV), out, Options{OnError: func(error) { errs.Add(1) }})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer cancel()
+	// Obstruct destination before a subsequent reload.
+	if err := os.Remove(out); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(out, "block"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Reload(context.Background(), fastconf.WithOverride(map[string]any{"v": 2})); err != nil {
+		t.Fatal(err)
+	}
 	if errs.Load() != 1 {
 		t.Fatalf("errors = %d, want 1", errs.Load())
 	}
 	if err := os.RemoveAll(out); err != nil {
 		t.Fatal(err)
 	}
-	// Only an unrelated field changes; the rendered bytes are identical.
-	if err := mgr.Reload(context.Background(), fastconf.WithOverride(map[string]any{"other": 1})); err != nil {
+	// Only an unrelated field changes; rendered bytes are still "2" and must retry.
+	if err := mgr.Reload(context.Background(), fastconf.WithOverride(map[string]any{"v": 2, "other": 1})); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := os.ReadFile(out); err != nil || string(got) != "1" {
+	if got, err := os.ReadFile(out); err != nil || string(got) != "2" {
 		t.Fatalf("file = %q, err = %v", got, err)
 	}
 }

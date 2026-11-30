@@ -13,6 +13,7 @@ import (
 	"io"
 	nethttp "net/http"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -169,7 +170,11 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, contracts.SafeError("vault: load failed", err)
 	}
-	return contracts.Snapshot{Map: p.expand(data), Owned: true}, nil
+	var rev string
+	if version > 0 {
+		rev = strconv.Itoa(version)
+	}
+	return contracts.Snapshot{Map: p.expand(data), Revision: rev, Owned: true}, nil
 }
 
 // Watch starts an independent polling/renewal session and closes its event channel after
@@ -235,7 +240,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		select {
 		case <-ctx.Done():
 			return
-		case out <- contracts.Event{Source: p.name, Reason: "vault-version", At: time.Now()}:
+		case out <- contracts.Event{Source: p.name, Reason: "vault-version", Revision: strconv.Itoa(v), At: time.Now()}:
 			notified, notifiedAt = v, loadStarts
 		default:
 			// Consumer back-pressure: retry the send on the next tick.
@@ -262,11 +267,26 @@ func (p *Provider) loadToken() string {
 	return p.token
 }
 
+func (p *Provider) invalidateToken() {
+	p.mu.Lock()
+	p.token = ""
+	p.mu.Unlock()
+}
+
 func (p *Provider) readData(ctx context.Context) (map[string]any, int, error) {
 	if err := p.ensureToken(ctx); err != nil {
 		return nil, 0, err
 	}
-	return p.readDataAt(ctx, p.path)
+	data, ver, err := p.readDataAt(ctx, p.path)
+	var status *dataStatusError
+	if p.auth != nil && errors.As(err, &status) && status.code == nethttp.StatusForbidden {
+		p.invalidateToken()
+		if err := p.ensureToken(ctx); err != nil {
+			return nil, 0, err
+		}
+		data, ver, err = p.readDataAt(ctx, p.path)
+	}
+	return data, ver, err
 }
 
 func (p *Provider) readDataAt(ctx context.Context, path string) (map[string]any, int, error) {
@@ -310,29 +330,44 @@ type kvMetadata struct {
 }
 
 func (p *Provider) readMetadataVersion(ctx context.Context) (int, error) {
+	if err := p.ensureToken(ctx); err != nil {
+		return 0, err
+	}
+	ver, code, err := p.readMetadataVersionOnce(ctx)
+	if p.auth != nil && code == nethttp.StatusForbidden {
+		p.invalidateToken()
+		if err := p.ensureToken(ctx); err != nil {
+			return 0, err
+		}
+		ver, _, err = p.readMetadataVersionOnce(ctx)
+	}
+	return ver, err
+}
+
+func (p *Provider) readMetadataVersionOnce(ctx context.Context) (int, int, error) {
 	url := fmt.Sprintf("%s/v1/%s/metadata/%s", p.addr, p.mount, p.path)
 	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, url, nil)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	req.Header.Set("X-Vault-Token", p.loadToken())
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != nethttp.StatusOK {
-		return 0, fmt.Errorf("vault metadata: status %d", resp.StatusCode)
+		return 0, resp.StatusCode, fmt.Errorf("vault metadata: status %d", resp.StatusCode)
 	}
 	body, err := contracts.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
-		return 0, fmt.Errorf("vault metadata: read body: %w", err)
+		return 0, resp.StatusCode, fmt.Errorf("vault metadata: read body: %w", err)
 	}
 	var out kvMetadata
 	if err := json.Unmarshal(body, &out); err != nil {
-		return 0, err
+		return 0, resp.StatusCode, err
 	}
-	return out.Data.CurrentVersion, nil
+	return out.Data.CurrentVersion, resp.StatusCode, nil
 }
 
 // expand reconstructs nested maps from flat keys split on separator. "database.dsn" → {database:

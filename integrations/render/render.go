@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"text/template"
 	"time"
 
@@ -102,29 +101,32 @@ func Wire[T any](
 		lastBytes []byte
 		written   bool
 	)
-	apply := func(snap *fastconf.State[T], initial bool) {
+	apply := func(snap *fastconf.State[T], initial bool) error {
 		mu.Lock()
 		defer mu.Unlock()
 		if snap == nil || snap.Value() == nil || (lastGen != 0 && snap.Generation() <= lastGen) {
-			return
+			return nil
 		}
-		lastGen = snap.Generation()
 		buf, rerr := r.Render(snap.Value())
 		if rerr != nil {
-			opts.report(fmt.Errorf("render: %w", rerr))
-			return
+			err := fmt.Errorf("render: %w", rerr)
+			opts.report(err)
+			return err
 		}
 		if written && bytes.Equal(buf, lastBytes) {
-			return
+			lastGen = snap.Generation()
+			return nil
 		}
 		if werr := atomicWrite(outPath, buf, opts.FileMode); werr != nil {
-			opts.report(fmt.Errorf("render: write %s: %w", outPath, werr))
-			return
+			err := fmt.Errorf("render: write %s: %w", outPath, werr)
+			opts.report(err)
+			return err
 		}
 		// Copy: renderers may reuse the returned buffer.
+		lastGen = snap.Generation()
 		lastBytes, written = bytes.Clone(buf), true
 		if initial && opts.SkipFirstHook {
-			return
+			return nil
 		}
 		ctx, ccancel := context.WithTimeout(context.Background(), opts.HookTimeout)
 		defer ccancel()
@@ -136,6 +138,7 @@ func Wire[T any](
 				opts.report(fmt.Errorf("render: hook: %w", herr))
 			}
 		}
+		return nil
 	}
 
 	if opts.Async {
@@ -149,7 +152,7 @@ func Wire[T any](
 				case <-stopCh:
 					return
 				case <-notify:
-					apply(mgr.Snapshot(), false)
+					_ = apply(mgr.Snapshot(), false)
 				}
 			}
 		}()
@@ -159,23 +162,30 @@ func Wire[T any](
 			default:
 			}
 		})
-		apply(mgr.Snapshot(), true)
 		var stopOnce sync.Once
-		return func() {
+		stop := func() {
 			stopOnce.Do(func() {
 				unsub()
 				close(stopCh)
 				<-doneCh
 			})
-		}, nil
+		}
+		if err := apply(mgr.Snapshot(), true); err != nil {
+			stop()
+			return nil, err
+		}
+		return stop, nil
 	}
 
 	// The callback only signals a change; the current snapshot carries the
 	// generation that orders it against the eager first render.
 	cancel = fastconf.Subscribe(mgr, func(t *T) *T { return t }, func(_, _ *T) {
-		apply(mgr.Snapshot(), false)
+		_ = apply(mgr.Snapshot(), false)
 	})
-	apply(mgr.Snapshot(), true)
+	if err := apply(mgr.Snapshot(), true); err != nil {
+		cancel()
+		return nil, err
+	}
 	return cancel, nil
 }
 
@@ -263,11 +273,7 @@ func SignalProcess(pidFile string, sig os.Signal) Hook {
 		if err != nil {
 			return err
 		}
-		s, ok := sig.(syscall.Signal)
-		if !ok {
-			return fmt.Errorf("render: signal %v is not a syscall.Signal", sig)
-		}
-		return p.Signal(s)
+		return p.Signal(sig)
 	}
 }
 

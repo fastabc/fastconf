@@ -561,3 +561,43 @@ func TestStateRawPathRedactsByDefault(t *testing.T) {
 		t.Fatalf("Unredacted.RawPath(db.password) = %q, %v, %v", plain, ok, err)
 	}
 }
+
+func TestRawPathBlocksAncestorSecretKeyEnumeration(t *testing.T) {
+	type cfg struct {
+		APIKeys map[string]string `json:"api_keys" fc:"secret"`
+	}
+	s, err := Load[cfg](context.Background(), WithFS(fstest.MapFS{
+		"conf.d/base/a.yaml": {Data: []byte("api_keys:\n  sk_live_real: val123\n")},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw, ok, err := s.RawPath("api_keys.sk_live_real"); err != nil || ok || raw != nil {
+		t.Fatalf("RawPath(api_keys.sk_live_real) = %q, %v, %v; want nil, false, nil", raw, ok, err)
+	}
+	if raw, ok, err := s.Unredacted().RawPath("api_keys.sk_live_real"); err != nil || !ok || string(raw) != `"val123"` {
+		t.Fatalf("Unredacted.RawPath = %q, %v, %v; want \"val123\", true, nil", raw, ok, err)
+	}
+}
+
+func TestRawPathSupportsSliceIndices(t *testing.T) {
+	type srv struct {
+		Host string `json:"host"`
+	}
+	type cfg struct {
+		Servers []srv `json:"servers"`
+	}
+	s, err := Load[cfg](context.Background(), WithFS(fstest.MapFS{
+		"conf.d/base/a.yaml": {Data: []byte("servers:\n  - host: a.local\n  - host: b.local\n")},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, ok, err := s.RawPath("servers.1.host")
+	if err != nil || !ok || string(raw) != `"b.local"` {
+		t.Fatalf("RawPath(servers.1.host) = %q, %v, %v; want \"b.local\", true, nil", raw, ok, err)
+	}
+	if _, ok, err := s.RawPath("servers.01.host"); err != nil || ok {
+		t.Fatalf("leading-zero index should not match: ok=%v err=%v", ok, err)
+	}
+}

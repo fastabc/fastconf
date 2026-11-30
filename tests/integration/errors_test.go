@@ -159,10 +159,10 @@ func TestErrors_CloseClosesChannel(t *testing.T) {
 	}
 }
 
-// TestReloadOptionErrorPublishedOnce verifies: an invalid Reload option
-// returns its error synchronously and publishes it once on Errors(); after
-// Close the same call reports ErrClosed.
-func TestReloadOptionErrorPublishedOnce(t *testing.T) {
+// TestReloadOptionErrorRejectedSynchronously verifies: an invalid Reload option
+// returns its error synchronously without publishing on Errors(); after Close
+// the same call reports ErrClosed.
+func TestReloadOptionErrorRejectedSynchronously(t *testing.T) {
 	mgr, err := fastconf.New[appCfg](context.Background(), fastconf.WithFS(newFS(nil)), fastconf.WithDir("conf.d"))
 	if err != nil {
 		t.Fatal(err)
@@ -174,15 +174,7 @@ func TestReloadOptionErrorPublishedOnce(t *testing.T) {
 	}
 	select {
 	case re := <-mgr.Errors():
-		if !errors.Is(re.Err, fastconf.ErrDecode) || re.Reason != "override" {
-			t.Fatalf("published %+v; want ErrDecode with reason override", re)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("option error not published on Errors()")
-	}
-	select {
-	case extra := <-mgr.Errors():
-		t.Fatalf("duplicate error event: %+v", extra)
+		t.Fatalf("argument error should not be published on Errors(): %+v", re)
 	default:
 	}
 	if err := mgr.Close(); err != nil {

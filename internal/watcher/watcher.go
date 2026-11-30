@@ -51,6 +51,7 @@ func New(paths []string, co *coalesce.Coalescer) (*Watcher, error) {
 // AddPath watches an existing directory non-recursively, otherwise its nearest
 // existing ancestor. It is idempotent and a no-op after Close.
 func (w *Watcher) AddPath(path string) error {
+	path = filepath.Clean(path)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -146,6 +147,9 @@ func (w *Watcher) Run(ctx context.Context) {
 			}
 			// Re-register before the reload this event triggers.
 			w.track(ev)
+			if !w.relevantEvent(ev) {
+				continue
+			}
 			key := filepath.Dir(ev.Name)
 			base := filepath.Base(ev.Name)
 			swap := isK8sSwapCommit(ev.Op, base)
@@ -162,16 +166,33 @@ func (w *Watcher) Run(ctx context.Context) {
 	}
 }
 
-// isK8sSwapCommit recognizes CREATE/RENAME of ..data or transient ..data_tmp_*
-// entries, treating either as a signal to shorten the coalescing window.
-func isK8sSwapCommit(op fsnotify.Op, base string) bool {
-	if op&(fsnotify.Create|fsnotify.Rename) == 0 {
-		return false
-	}
-	if base == "..data" {
+// relevantEvent filters out unrelated sibling files (e.g. app.log in an
+// ancestor fallback directory) and temporary hidden files such as .swp or
+// ..data_tmp while always passing through K8s ..data swaps.
+func (w *Watcher) relevantEvent(ev fsnotify.Event) bool {
+	clean := filepath.Clean(ev.Name)
+	base := filepath.Base(clean)
+	if base == "..data" || strings.HasPrefix(base, "..data_tmp") {
 		return true
 	}
-	return strings.HasPrefix(base, "..data_tmp_")
+	if strings.HasPrefix(base, ".") {
+		return false
+	}
+	sep := string(filepath.Separator)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for target := range w.want {
+		if clean == target || filepath.Dir(clean) == target || strings.HasPrefix(target, clean+sep) {
+			return true
+		}
+	}
+	return false
+}
+
+// isK8sSwapCommit recognizes CREATE/RENAME of the final ..data symlink
+// commit, shortening the coalescing window only after the atomic swap lands.
+func isK8sSwapCommit(op fsnotify.Op, base string) bool {
+	return op&(fsnotify.Create|fsnotify.Rename) != 0 && base == "..data"
 }
 
 // Close stops the watcher. Idempotent. The caller is responsible for

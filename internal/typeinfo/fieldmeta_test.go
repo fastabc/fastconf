@@ -167,3 +167,17 @@ func TestFieldMeta_NilEmbeddedPointerSkipped(t *testing.T) {
 		t.Fatalf("violations=%v", v)
 	}
 }
+
+func TestValidateUnexportedEmbeddedConstraintsFailureAndOneof(t *testing.T) {
+	type inner struct {
+		Port int    `fc:"min=1,max=10"`
+		Env  string `fc:"oneof=dev|prod"`
+	}
+	type outer struct {
+		inner
+	}
+	vs := CheckFieldMeta(&outer{inner: inner{Port: 0, Env: "staging"}})
+	if len(vs) != 2 {
+		t.Fatalf("want 2 violations (min + oneof), got %+v", vs)
+	}
+}

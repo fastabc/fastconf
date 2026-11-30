@@ -107,12 +107,26 @@ func (m *Manager[T]) Plan(ctx context.Context, opts ...PlanOption) (*PlanResult[
 // only be called from reloadLoop via Plan's submitAndWait so the single-writer
 // invariant holds.
 func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[T], error) {
-	assembly, err := m.assemble(ctx, hostname)
+	ctx, root := m.startSpan(ctx, "fastconf.plan")
+	root.SetAttribute("trigger", string(TriggerPlan))
+	root.SetAttribute("generation", int64(m.gen.Load()))
+	defer root.End()
+
+	var assembly assemblyResult
+	_, err := m.runTimedStage(ctx, TriggerPlan, "fastconf.assemble", func(ctx context.Context, sp Span) (err error) {
+		assembly, err = m.assemble(ctx, hostname)
+		if err == nil {
+			sp.SetAttribute("layers", int64(len(assembly.staged)))
+		}
+		return err
+	})
 	if err != nil {
+		root.RecordError(err)
 		return nil, err
 	}
 	pipeline, hash, err := m.runPipeline(ctx, assembly, TriggerPlan, "plan", true)
 	if err != nil {
+		root.RecordError(err)
 		return nil, err
 	}
 
@@ -129,6 +143,7 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 	if cur := m.state.Load(); cur != nil {
 		diff, err = diagnosticDiff(cur, proposed)
 		if err != nil {
+			root.RecordError(err)
 			return nil, err
 		}
 	}

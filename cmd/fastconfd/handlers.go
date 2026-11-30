@@ -49,15 +49,16 @@ func (s *server) handleVersion(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sum := st.Hash()
+	cause := st.Cause()
 	out := map[string]any{
 		"version":    version,
 		"generation": st.Generation(),
 		"hash":       hex.EncodeToString(sum[:]),
-		"loaded_at":  st.Cause().At,
-		"trigger":    st.Cause().Trigger,
+		"loaded_at":  cause.At,
+		"trigger":    cause.Trigger,
 	}
 	if s.authorizedRead(r) {
-		out["reason"] = st.Cause().Reason
+		out["reason"] = cause.Reason
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"math/rand/v2"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -81,7 +82,7 @@ func (m *Manager[T]) startFileWatcher(ctx context.Context) error {
 	})
 	w, err := watcher.New(paths, co)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: start file watcher: %w", fcerr.ErrFastConf, err)
 	}
 	m.fileWatcher = w
 	m.bgWG.Add(1)
@@ -263,6 +264,17 @@ func (m *Manager[T]) startProviderWatchers(ctx context.Context) {
 	}
 }
 
+func (m *Manager[T]) callProviderWatch(ctx context.Context, name string, w contracts.Watcher, from string) (ch <-chan contracts.Event, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			m.opts.logger.LogAttrs(ctx, slog.LevelError, "fastconf provider watch panic recovered",
+				slog.String("provider", name), slog.Any("panic", v), slog.String("stack", string(debug.Stack())))
+			err = fmt.Errorf("%w in provider watch %q: %v", fcerr.ErrPanic, name, v)
+		}
+	}()
+	return w.Watch(ctx, from)
+}
+
 func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provider, watcher contracts.Watcher) {
 	defer m.bgWG.Done()
 	backoff := providerutil.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
@@ -270,7 +282,7 @@ func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provide
 		if ctx.Err() != nil {
 			return
 		}
-		ch, err := watcher.Watch(ctx, m.providerRevisions.get(p.Name()))
+		ch, err := m.callProviderWatch(ctx, p.Name(), watcher, m.providerRevisions.get(p.Name()))
 		if err != nil {
 			delay := backoff.Next()
 			m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch error", slog.String("provider", p.Name()), slog.Any("err", err), slog.Duration("retry_in", delay))

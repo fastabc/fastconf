@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -114,5 +115,76 @@ func TestProviderWatch_CloseStopsRetryLoop(t *testing.T) {
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("close did not cancel watcher backoff")
+	}
+}
+
+type panickingWatchProvider struct {
+	calls atomic.Int32
+	hit   chan struct{}
+}
+
+func (p *panickingWatchProvider) Name() string { return "panicking-watcher" }
+
+func (p *panickingWatchProvider) Describe() contracts.ProviderInfo {
+	return contracts.ProviderInfo{Priority: 0}
+}
+
+func (p *panickingWatchProvider) Load(context.Context) (contracts.Snapshot, error) {
+	return contracts.Snapshot{Map: map[string]any{"v": 1}}, nil
+}
+
+func (p *panickingWatchProvider) Watch(context.Context, string) (<-chan contracts.Event, error) {
+	n := p.calls.Add(1)
+	if n == 1 {
+		panic("boom in watch")
+	}
+	select {
+	case p.hit <- struct{}{}:
+	default:
+	}
+	return nil, nil
+}
+
+type watchTestObserver func(Event)
+
+func (f watchTestObserver) Observe(_ context.Context, e Event) { f(e) }
+
+func TestRunProviderWatcherRecoversPanicAndRetries(t *testing.T) {
+	oldMin := providerWatchMinDelay
+	providerWatchMinDelay = 10 * time.Millisecond
+	t.Cleanup(func() { providerWatchMinDelay = oldMin })
+
+	p := &panickingWatchProvider{hit: make(chan struct{}, 1)}
+	errCh := make(chan ProviderError, 4)
+	obs := watchTestObserver(func(ev Event) {
+		if pe, ok := ev.(ProviderError); ok {
+			select {
+			case errCh <- pe:
+			default:
+			}
+		}
+	})
+	m, err := New[map[string]any](context.Background(),
+		WithFS(fstest.MapFS{}),
+		WithProvider(p),
+		WithObserver(obs),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+
+	select {
+	case pe := <-errCh:
+		if !errors.Is(pe.Err, ErrPanic) {
+			t.Fatalf("ProviderError.Err = %v; want ErrPanic", pe.Err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for recovered ProviderError")
+	}
+	select {
+	case <-p.hit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("watcher did not retry after panic")
 	}
 }

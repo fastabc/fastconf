@@ -30,11 +30,11 @@ func runExplain(args []string) error {
 	if snap.Value() == nil {
 		return fmt.Errorf("snapshot value is nil")
 	}
-	v, ok := confmap.GetDotted(snap.Map(), path)
-	if !ok {
+	v, present := confmap.GetDotted(snap.Map(), path)
+	chain := snap.Explain(path)
+	if !present && len(chain) == 0 {
 		return fmt.Errorf("path %q not found", path)
 	}
-	chain := snap.Explain(path)
 	origins := make([]map[string]any, 0, len(chain))
 	for _, o := range chain {
 		origins = append(origins, map[string]any{

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"reflect"
 	"slices"
@@ -105,19 +106,23 @@ func (s *State[T]) rawPath(dottedPath string, redactor secret.Redactor) (json.Ra
 	}
 	tree, err := s.cachedJSONTree()
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("%w: encode snapshot view: %w", ErrDecode, err)
 	}
 	segs := confmap.Split(dottedPath)
-	v, ok := confmap.Get(tree, segs...)
+	plan := s.secretPlan()
+	if redactor != nil && s.value != nil && len(segs) > 1 && plan.AncestorSecret(segs[:len(segs)-1]) {
+		return nil, false, nil
+	}
+	v, ok := confmap.GetValue(tree, segs...)
 	if !ok {
 		return nil, false, nil
 	}
 	if redactor != nil && s.value != nil {
-		v = s.secretPlan().RedactPath(segs, v, redactor)
+		v = plan.RedactPath(segs, v, redactor)
 	}
 	b, err := json.Marshal(v)
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("%w: marshal path %q: %w", ErrDecode, dottedPath, err)
 	}
 	return b, true, nil
 }

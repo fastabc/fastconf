@@ -38,6 +38,12 @@ func (p *Plan) RedactPath(segs []string, val any, r Redactor) any {
 	return cloned
 }
 
+// AncestorSecret reports whether the given prefix path (e.g. a parent container)
+// is itself marked secret by struct tags, WithSecretPaths patterns, or exact paths.
+func (p *Plan) AncestorSecret(segs []string) bool {
+	return p != nil && len(segs) > 0 && p.pathDirectlySecret(segs)
+}
+
 // pathDirectlySecret reports whether segs itself or any ancestor of segs is
 // marked secret by struct tags, WithSecretPaths patterns, or resolved exact paths.
 func (p *Plan) pathDirectlySecret(segs []string) bool {

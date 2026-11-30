@@ -114,7 +114,17 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 			return
 		case <-t.C:
 		}
+		if err := p.loginGate.Acquire(ctx); err != nil {
+			return
+		}
 		token, newTTL, err := p.auth.Login(ctx)
+		if err == nil {
+			p.mu.Lock()
+			p.token = token
+			p.mu.Unlock()
+			p.tokenTTL.Store(int64(newTTL))
+		}
+		p.loginGate.Release()
 		if err != nil {
 			// Retry interval = min(currentTTL/2, 15s) so short-lived dynamic
 			// secrets don't blow past expiry while we wait for the next
@@ -130,10 +140,6 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 			continue
 		}
 		retryDelay = 0
-		p.mu.Lock()
-		p.token = token
-		p.mu.Unlock()
-		p.tokenTTL.Store(int64(newTTL))
 		select {
 		case out <- contracts.Event{Source: p.name, Reason: "lease-renew", At: time.Now()}:
 		case <-ctx.Done():
