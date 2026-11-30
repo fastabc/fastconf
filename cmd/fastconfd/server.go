@@ -39,12 +39,12 @@ func (s *server) httpServer(addr string) *http.Server {
 
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/healthz", s.handleHealth)
-	mux.HandleFunc("/version", s.handleVersion)
-	mux.HandleFunc("/config", s.handleConfig)
-	mux.HandleFunc("/dump", s.handleDump)
-	mux.HandleFunc("/reload", s.handleReload)
-	mux.HandleFunc("/events", s.handleEvents)
+	mux.HandleFunc("GET /healthz", s.handleHealth)
+	mux.HandleFunc("GET /version", s.handleVersion)
+	mux.HandleFunc("GET /config", s.handleConfig)
+	mux.HandleFunc("GET /dump", s.handleDump)
+	mux.HandleFunc("POST /reload", s.handleReload)
+	mux.HandleFunc("GET /events", s.handleEvents)
 	return mux
 }
 

@@ -102,7 +102,9 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		loadGate:     make(chan struct{}, 1),
 	}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
 	}
 	return p, nil
 }

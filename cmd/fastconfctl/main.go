@@ -10,7 +10,7 @@ import (
 const usage = `fastconfctl <command> [flags]
 
 Commands:
-  dump      Print the merged configuration as JSON.
+  dump      Print the merged configuration (json, yaml, or toml).
   diff      Diff merged configuration between two profiles.
   validate  Run the assemble+merge pipeline and report errors.
   explain   Show the origin chain for a dotted path.

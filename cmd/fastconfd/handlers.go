@@ -139,24 +139,18 @@ func (s *server) handleDump(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "POST only", http.StatusMethodNotAllowed)
-		return
-	}
 	if s.token == "" {
 		http.Error(w, "reload authentication is not configured", http.StatusServiceUnavailable)
 		return
 	}
-	{
-		got := r.Header.Get("X-Reload-Token")
-		// Constant-time compare to avoid a byte-by-byte timing oracle on
-		// the reload secret. ConstantTimeCompare returns 0 on length
-		// mismatch without examining bytes, which is acceptable for a
-		// fixed-length token.
-		if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
+	got := r.Header.Get("X-Reload-Token")
+	// Constant-time compare to avoid a byte-by-byte timing oracle on
+	// the reload secret. ConstantTimeCompare returns 0 on length
+	// mismatch without examining bytes, which is acceptable for a
+	// fixed-length token.
+	if subtle.ConstantTimeCompare([]byte(got), []byte(s.token)) != 1 {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
 	}
 	if err := s.mgr.Reload(r.Context()); err != nil {
 		s.log.LogAttrs(r.Context(), slog.LevelWarn, "fastconfd reload failed", slog.Any("err", err))

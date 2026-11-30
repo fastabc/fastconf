@@ -140,4 +140,20 @@ func TestRule_CumulativeMultiRolloutAndKeySalt(t *testing.T) {
 	if same == 500 {
 		t.Fatal("distinct rule keys produced identical cohorts")
 	}
+
+	rules := map[string]feature.Rule{
+		"flag.alpha": {Default: false, Rollouts: []feature.Rollout{{Percent: 20, HashKey: "u", Value: true}}},
+		"flag.beta":  {Default: false, Rollouts: []feature.Rollout{{Percent: 20, HashKey: "u", Value: true}}},
+	}
+	sameMap := 0
+	for i := range 500 {
+		anchor := string([]byte{byte(i % 256), byte(i / 256)})
+		ctx := feature.EvalContext{"u": anchor}
+		if feature.Eval(rules, "flag.alpha", ctx, false) == feature.Eval(rules, "flag.beta", ctx, false) {
+			sameMap++
+		}
+	}
+	if sameMap == 500 {
+		t.Fatal("Eval with empty Rule.Key did not salt by map key")
+	}
 }

@@ -9,10 +9,14 @@ import "time"
 type Profile int
 
 const (
+	// ProfileUnspecified leaves the existing coalescer windows unchanged
+	// (defaulting to ProfileK8s on a fresh Manager).
+	ProfileUnspecified Profile = iota
+
 	// ProfileK8s is the production preset (the default).
 	// Quiet 30ms, MaxLag 250ms, SwapHint 5ms — tuned for K8s ConfigMap
 	// atomic-swap with a fast trailing-CHMOD drain.
-	ProfileK8s Profile = iota
+	ProfileK8s
 
 	// ProfileLocalDev relaxes the windows for editor-driven workflows
 	// (Vim/Emacs unlink-write-rename cascades that can span 20-50ms).

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"io"
 	"runtime/debug"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -20,18 +21,36 @@ import (
 type Func func(ctx context.Context, e fastconf.Event)
 
 // Observe implements fastconf.Observer.
-func (f Func) Observe(ctx context.Context, e fastconf.Event) { f(ctx, e) }
+func (f Func) Observe(ctx context.Context, e fastconf.Event) {
+	if f != nil {
+		f(ctx, e)
+	}
+}
+
+type multiObserver []fastconf.Observer
+
+func (m multiObserver) Observe(ctx context.Context, e fastconf.Event) {
+	for _, o := range m {
+		if o != nil {
+			o.Observe(ctx, e)
+		}
+	}
+}
+
+func (m multiObserver) RequireFullPipeline() bool {
+	for _, o := range m {
+		if sd, ok := o.(fastconf.StageDependentObserver); ok && sd.RequireFullPipeline() {
+			return true
+		}
+	}
+	return false
+}
 
 // Multi delivers every event to each observer in order; nil entries are
-// skipped.
+// skipped. If any child implements fastconf.StageDependentObserver, Multi
+// propagates RequireFullPipeline.
 func Multi(observers ...fastconf.Observer) fastconf.Observer {
-	return Func(func(ctx context.Context, e fastconf.Event) {
-		for _, o := range observers {
-			if o != nil {
-				o.Observe(ctx, e)
-			}
-		}
-	})
+	return multiObserver(slices.Clone(observers))
 }
 
 // AsyncOption customizes Async.
@@ -50,8 +69,10 @@ type AsyncObserver struct {
 	target  fastconf.Observer
 	ch      chan fastconf.Event
 	done    chan struct{}
+	ctx     context.Context
+	cancel  context.CancelFunc
 	onPanic func(e fastconf.Event, recovered any, stack []byte)
-	// mu orders sends against close: Observe holds it shared, Close
+	// mu orders sends against close: Observe holds it shared, Close/Shutdown
 	// exclusively, so no send can reach a closed channel.
 	mu      sync.RWMutex
 	closed  bool
@@ -66,7 +87,14 @@ func Async(target fastconf.Observer, queueCap int, opts ...AsyncOption) *AsyncOb
 	if queueCap < 1 {
 		queueCap = 1
 	}
-	a := &AsyncObserver{target: target, ch: make(chan fastconf.Event, queueCap), done: make(chan struct{})}
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &AsyncObserver{
+		target: target,
+		ch:     make(chan fastconf.Event, queueCap),
+		done:   make(chan struct{}),
+		ctx:    ctx,
+		cancel: cancel,
+	}
 	for _, opt := range opts {
 		if opt != nil {
 			opt(a)
@@ -76,8 +104,20 @@ func Async(target fastconf.Observer, queueCap int, opts ...AsyncOption) *AsyncOb
 	return a
 }
 
+// RequireFullPipeline propagates StageDependentObserver from the wrapped target.
+func (a *AsyncObserver) RequireFullPipeline() bool {
+	if a == nil {
+		return false
+	}
+	if sd, ok := a.target.(fastconf.StageDependentObserver); ok {
+		return sd.RequireFullPipeline()
+	}
+	return false
+}
+
 func (a *AsyncObserver) run() {
 	defer close(a.done)
+	defer a.cancel()
 	for e := range a.ch {
 		a.deliver(e)
 	}
@@ -90,7 +130,7 @@ func (a *AsyncObserver) deliver(e fastconf.Event) {
 		}
 	}()
 	if a.target != nil {
-		a.target.Observe(context.Background(), e)
+		a.target.Observe(a.ctx, e)
 	}
 }
 
@@ -116,14 +156,37 @@ func (a *AsyncObserver) Dropped() uint64 { return a.dropped.Load() }
 // Close stops accepting events and waits for queued ones to be delivered.
 // Close the manager first; events observed after Close are dropped.
 func (a *AsyncObserver) Close() error {
+	return a.Shutdown(context.Background())
+}
+
+// Shutdown stops accepting events and waits for queued deliveries until ctx
+// expires. If ctx ends before delivery completes, the delivery context is
+// canceled so cooperative targets can abort promptly.
+func (a *AsyncObserver) Shutdown(ctx context.Context) error {
+	if a == nil {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	a.mu.Lock()
 	if !a.closed {
 		a.closed = true
 		close(a.ch)
 	}
 	a.mu.Unlock()
-	<-a.done
-	return nil
+	select {
+	case <-a.done:
+		return nil
+	default:
+	}
+	select {
+	case <-a.done:
+		return nil
+	case <-ctx.Done():
+		a.cancel()
+		return ctx.Err()
+	}
 }
 
 // MetricsSink is the method set of the prometheus satellite's Sink
@@ -141,6 +204,9 @@ type MetricsSink interface {
 // timings, the committed generation and layer count, provider errors and
 // dropped events.
 func Metrics(sink MetricsSink) fastconf.Observer {
+	if sink == nil {
+		return Func(func(context.Context, fastconf.Event) {})
+	}
 	return Func(func(_ context.Context, e fastconf.Event) {
 		switch ev := e.(type) {
 		case fastconf.ReloadFinished:
@@ -160,8 +226,11 @@ func Metrics(sink MetricsSink) fastconf.Observer {
 
 // JSONLines writes one JSON object per Committed event (reason, trigger,
 // commit time, provider revisions, tenant, generations) to w. Writes are
-// serialized; w must bound its own blocking.
+// serialized; w must bound its own blocking. A nil writer returns a no-op observer.
 func JSONLines(w io.Writer) fastconf.Observer {
+	if w == nil {
+		return Func(func(context.Context, fastconf.Event) {})
+	}
 	var mu sync.Mutex
 	enc := json.NewEncoder(w)
 	return Func(func(_ context.Context, e fastconf.Event) {

@@ -143,3 +143,22 @@ func TestAsync_RecoversTargetPanicAndContinues(t *testing.T) {
 		t.Fatalf("panics=%d delivered=%d, want 1 and 1", panics.Load(), delivered.Load())
 	}
 }
+
+type stageDepStub struct{ want bool }
+
+func (stageDepStub) Observe(context.Context, fastconf.Event) {}
+func (s stageDepStub) RequireFullPipeline() bool             { return s.want }
+
+func TestMultiAndAsync_PropagateStageDependentObserver(t *testing.T) {
+	m := observe.Multi(observe.Metrics(nil), observe.JSONLines(nil), stageDepStub{want: true})
+	sd, ok := m.(fastconf.StageDependentObserver)
+	if !ok || !sd.RequireFullPipeline() {
+		t.Fatalf("Multi did not propagate StageDependentObserver")
+	}
+	a := observe.Async(m, 2)
+	defer func() { _ = a.Close() }()
+	if !a.RequireFullPipeline() {
+		t.Fatalf("Async did not propagate StageDependentObserver")
+	}
+	m.Observe(context.Background(), fastconf.Committed{Next: 1})
+}

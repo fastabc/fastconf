@@ -327,11 +327,14 @@ func collectDir(fsys fs.FS, root, sub, profile string, base int, opt Options) ([
 func classify(name string, patchSuffixes []string) (Kind, string, bool) {
 	lname := strings.ToLower(name)
 	for _, sfx := range patchSuffixes {
-		if strings.HasSuffix(lname, sfx) {
-			// Codec extension is the patch suffix minus ".patch".
-			ext := strings.TrimPrefix(sfx, ".patch")
-			return KindPatch, codec.LookupExt(ext), true
+		lsfx := strings.ToLower(strings.TrimSpace(sfx))
+		if lsfx == "" || !strings.HasSuffix(lname, lsfx) {
+			continue
 		}
+		if c := codec.LookupExt(filepath.Ext(lsfx)); c != "" {
+			return KindPatch, c, true
+		}
+		return KindUnknown, "", false
 	}
 	ext := filepath.Ext(lname)
 	if c := codec.LookupExt(ext); c != "" {

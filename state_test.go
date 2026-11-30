@@ -535,3 +535,29 @@ func TestDumpUnknownFormatErrors(t *testing.T) {
 		t.Fatalf("err=%v", err)
 	}
 }
+
+func TestStateRawPathRedactsByDefault(t *testing.T) {
+	type cfg struct {
+		DB struct {
+			Host     string `json:"host"`
+			Password string `json:"password" fc:"secret"`
+		} `json:"db"`
+	}
+	s, err := Load[cfg](context.Background(), WithFS(fstest.MapFS{
+		"conf.d/base/a.yaml": {Data: []byte("db:\n  host: localhost\n  password: top-secret\n")},
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, ok, err := s.RawPath("db.password")
+	if err != nil || !ok {
+		t.Fatalf("RawPath(db.password) = %q, %v, %v", raw, ok, err)
+	}
+	if strings.Contains(string(raw), "top-secret") {
+		t.Fatalf("RawPath leaked secret: %s", raw)
+	}
+	plain, ok, err := s.Unredacted().RawPath("db.password")
+	if err != nil || !ok || string(plain) != `"top-secret"` {
+		t.Fatalf("Unredacted.RawPath(db.password) = %q, %v, %v", plain, ok, err)
+	}
+}

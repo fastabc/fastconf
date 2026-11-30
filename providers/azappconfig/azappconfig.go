@@ -77,7 +77,9 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 
 	p := &Provider{cfg: cfg, client: client, maxBytes: contracts.DefaultMaxBodyBytes}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
 	}
 	return p, nil
 }

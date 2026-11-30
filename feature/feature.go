@@ -12,8 +12,9 @@ type EvalContext map[string]string
 
 // Rule is a configuration-backed flag with defaults, targets and rollouts.
 type Rule struct {
-	// Key is the dotted name of this rule (e.g. "features.darkMode").
-	// It is informational — Evaluate does not consult Key.
+	// Key identifies this rule (e.g. "features.darkMode") and salts rollout
+	// bucket hashing so independent flags do not share identical user cohorts.
+	// When evaluated via Eval(rules, key, ...), an empty Key defaults to key.
 	Key string `json:"key,omitempty" yaml:"key,omitempty"`
 	// Default is the value returned when no Target / Rollout matches.
 	Default any `json:"default" yaml:"default"`
@@ -102,6 +103,7 @@ func bucketOf(ruleKey, anchor string) int {
 }
 
 // Eval evaluates a named rule, returning def when the key is missing.
+// When the matched Rule has an empty Key, key is used as its rollout hash salt.
 func Eval(rules map[string]Rule, key string, ctx EvalContext, def any) any {
 	if rules == nil {
 		return def
@@ -109,6 +111,9 @@ func Eval(rules map[string]Rule, key string, ctx EvalContext, def any) any {
 	r, ok := rules[key]
 	if !ok {
 		return def
+	}
+	if r.Key == "" {
+		r.Key = key
 	}
 	return r.Evaluate(ctx)
 }

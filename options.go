@@ -122,12 +122,22 @@ type Watch struct {
 	Profile  CoalesceProfile
 }
 
-// WithWatch enables the file watcher; see [Watch].
+// WithWatch enables the file watcher; see [Watch]. Repeated calls accumulate
+// Paths and incrementally override positive timing windows without resetting
+// earlier timings unless Profile is explicitly specified. Negative timing
+// values fail construction.
 func WithWatch(w Watch) Option {
 	return func(o *options) {
 		o.FileWatch = true
 		o.WatchPaths = append(o.WatchPaths, w.Paths...)
-		o.CoalesceWindows = w.Profile.Apply()
+		if w.Profile != coalesce.ProfileUnspecified {
+			o.CoalesceWindows = w.Profile.Apply()
+		}
+		if w.Quiet < 0 || w.MaxLag < 0 || w.SwapHint < 0 {
+			o.OptionErrs = append(o.OptionErrs,
+				fmt.Errorf("%w: WithWatch: timing windows must not be negative", fcerr.ErrFastConf))
+			return
+		}
 		if w.Quiet > 0 {
 			o.CoalesceWindows.Quiet = w.Quiet
 		}
@@ -157,8 +167,9 @@ type CoalesceProfile = coalesce.Profile
 
 // CoalesceProfile values mirroring the internal/coalesce constants.
 const (
-	ProfileK8s      = coalesce.ProfileK8s
-	ProfileLocalDev = coalesce.ProfileLocalDev
+	ProfileUnspecified = coalesce.ProfileUnspecified
+	ProfileK8s         = coalesce.ProfileK8s
+	ProfileLocalDev    = coalesce.ProfileLocalDev
 )
 
 // WithAxes adds extra overlay axes; see [Axis]. Repeated calls accumulate.

@@ -55,11 +55,23 @@ func (p *ProviderFlags) Set(v string) error {
 	return nil
 }
 
-// RegisterFlags registers the shared FastConf flags on the given
-// FlagSet. Defaults are pulled from the fastconf package so any future
-// change to e.g. DefaultDir propagates to every CLI binary automatically.
+// RegisterFlags registers the shared FastConf flags for fastconfctl on fs.
 func RegisterFlags(fs *flag.FlagSet, f *Flags) {
 	RegisterSourceFlags(fs, f)
+	RegisterProfileFlag(fs, f)
+}
+
+// RegisterDaemonFlags registers only the flags applicable to fastconfd (which
+// always watches and gates plaintext via HTTP tokens rather than CLI flags).
+func RegisterDaemonFlags(fs *flag.FlagSet, f *Flags) {
+	fs.StringVar(&f.Dir, "dir", fastconf.DefaultDir, "configuration root directory")
+	fs.BoolVar(&f.Strict, "strict", false, "strict overlay/merge: unknown file extensions and merge type conflicts fail (does not reject misspelled config keys)")
+	fs.Var(&f.Providers, "provider", "name=value provider spec (repeatable; value may be JSON)")
+	RegisterProfileFlag(fs, f)
+}
+
+// RegisterProfileFlag registers the -profile flag.
+func RegisterProfileFlag(fs *flag.FlagSet, f *Flags) {
 	fs.StringVar(&f.Profile, "profile", "", "overlay profile (empty = base only or via $APP_PROFILE)")
 }
 

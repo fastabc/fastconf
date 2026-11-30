@@ -171,7 +171,9 @@ func newProvider(cfg Config, client API, opts ...Option) (*Provider, error) {
 		maxBodyBytes: defaultMaxBodyBytes,
 	}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
 	}
 	return p, nil
 }

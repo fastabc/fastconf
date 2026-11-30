@@ -91,14 +91,25 @@ func (s *State[T]) Cause() ReloadCause {
 	return cause
 }
 
-// RawPath returns the JSON-encoded value at dottedPath from the immutable
-// snapshot tree without mutating shared state. It is safe for concurrent use
-// and unaffected by Plan dry-runs or failed reloads.
+// RawPath returns the redacted JSON-encoded value at dottedPath from the
+// immutable snapshot tree without mutating shared state. It is safe for
+// concurrent use and unaffected by Plan dry-runs or failed reloads.
+// Use Unredacted().RawPath for plaintext values.
 func (s *State[T]) RawPath(dottedPath string) (json.RawMessage, bool, error) {
+	return s.rawPath(dottedPath, s.displayRedactor())
+}
+
+func (s *State[T]) rawPath(dottedPath string, redactor secret.Redactor) (json.RawMessage, bool, error) {
 	if s == nil || dottedPath == "" {
 		return nil, false, nil
 	}
-	tree, err := s.cachedJSONTree()
+	var tree map[string]any
+	var err error
+	if redactor == nil {
+		tree, err = s.cachedJSONTree()
+	} else {
+		tree, err = s.viewTree(redactor)
+	}
 	if err != nil {
 		return nil, false, err
 	}
@@ -211,6 +222,11 @@ func (u Unredacted[T]) Map() map[string]any {
 
 // Dump serializes the snapshot without masking secrets.
 func (u Unredacted[T]) Dump(format Format) ([]byte, error) { return dumpState(u.s, format, nil) }
+
+// RawPath returns the plaintext JSON-encoded value at dottedPath without masking secrets.
+func (u Unredacted[T]) RawPath(dottedPath string) (json.RawMessage, bool, error) {
+	return u.s.rawPath(dottedPath, nil)
+}
 
 func (s *State[T]) displayRedactor() secret.Redactor {
 	if s != nil && s.redactor != nil {

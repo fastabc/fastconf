@@ -72,7 +72,9 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 	}
 	p := &Provider{client: client, path: root, decrypt: cfg.Decrypt, priority: priority, maxBodyBytes: contracts.DefaultMaxBodyBytes}
 	for _, opt := range opts {
-		opt(p)
+		if opt != nil {
+			opt(p)
+		}
 	}
 	return p, nil
 }

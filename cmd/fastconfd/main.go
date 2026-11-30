@@ -106,7 +106,7 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (da
 	var f daemonFlags
 	fs := flag.NewFlagSet("fastconfd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cli.RegisterFlags(fs, &f.cli)
+	cli.RegisterDaemonFlags(fs, &f.cli)
 	fs.StringVar(&f.addr, "addr", "127.0.0.1:8650", "HTTP listen address")
 	fs.StringVar(&f.token, "reload-token", "", "shared secret for POST /reload (default $FASTCONFD_RELOAD_TOKEN)")
 	fs.StringVar(&f.readToken, "read-token", "", "shared secret for config, dump and events (default $FASTCONFD_READ_TOKEN)")
