@@ -46,14 +46,15 @@ in its JSON representation:
 
 ```go
 p, err := opa.New[MyApp]("compliance", `package fastconf
-deny[msg] { input.config.tls == false; msg := "TLS must be on" }`)
+deny contains msg if { input.config.tls == false; msg := "TLS must be on" }`)
 if err != nil {
     return err
 }
 ```
 
-The default query is `data.fastconf.deny`. Each returned denial string becomes an
-error-severity violation. `NewWithQuery` selects an application-specific query.
+Policies are compiled with Rego v1 syntax (`ast.RegoV1`). The default query is
+`data.fastconf.deny`. Each returned denial string becomes an error-severity
+violation. `NewWithQuery` selects an application-specific query.
 See its [contract tests](../../../policy/opa/opa_test.go).
 
 CUE import: `cuepol "github.com/fastabc/fastconf/cue/policy"`:

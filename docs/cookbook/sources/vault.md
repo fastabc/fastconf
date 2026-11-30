@@ -61,8 +61,9 @@ JSON literal when resolved as fields, including integers beyond float64 precisio
 ## Field references (v1.6.0)
 
 `NewResolver(addr, token, opts...)` reuses the HTTP, mount, body-limit and
-`WithAuth` options. Register it with
-`fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, resolver.Resolve)`.
+`WithAuth` options. Construct a resolver with
+`res, err := fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, resolver.Resolve)`
+and pass `res` to `fastconf.WithSecretResolver(res)`.
 `ref+vault://app/db#password` reads one KV v2 scalar. Dynamic authentication retries
 login once after a 403. Resolved values are automatically masked in diagnostics.
 See [secret resolution](../processing/secrets.md) and the

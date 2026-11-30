@@ -46,7 +46,7 @@ Choose the entry point that matches the configuration lifecycle:
 
 | Need | API | Guide |
 |---|---|---|
-| Read exactly one required file at startup | `LoadFile[T](path)` → `*T` | [Single file](docs/getting-started/load.md) |
+| Read exactly one required file at startup | `LoadFile[T](path, opts...)` → `*T` | [Single file](docs/getting-started/load.md) |
 | Load layers once, with options and diagnostics | `Load[T](ctx, opts...)` → `*State[T]` | [Layered example](examples/basic/README.md) |
 | Reload configuration while running | `New[T](ctx, opts...)` → `*Manager[T]` | [Dynamic guide](docs/getting-started/dynamic.md) |
 

@@ -47,10 +47,10 @@ defer mgr.Close()
 
 ## Custom replacer
 
-Any `env.EnvKeyReplacer` works — useful for bespoke conventions:
+Any `env.KeyReplacer` works — useful for bespoke conventions:
 
 ```go
-custom := env.EnvKeyReplacerFunc(func(s string) string {
+custom := env.KeyReplacerFunc(func(s string) string {
     // FOOXbar → foo.bar
     return strings.ToLower(strings.ReplaceAll(s, "X", "."))
 })

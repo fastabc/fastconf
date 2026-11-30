@@ -15,7 +15,7 @@ validated against local sources through the temporary workspace commands below.
 | Absent-key `default` tags, `LayerDefault`, explicit false/zero preservation | [config-processing](config-processing/README.md) |
 | Comma lists, JSON array strings, contiguous index maps, named scalar conversion | [config-processing](config-processing/README.md) |
 | `transform.Interpolate`: environment fallback/required/escape and scalar references | [config-processing](config-processing/README.md) |
-| `WithSecretResolvers`, `PrefixSecretResolver`, automatic diagnostic redaction and rotation | [secrets](secrets/README.md) |
+| `WithSecretResolver`, `PrefixSecretResolver`, automatic diagnostic redaction and rotation | [secrets](secrets/README.md) |
 | Vault KV v2 `NewResolver`, application-owned client | [secrets](secrets/README.md) |
 | `age.NewDecrypter`, real age round trip and masked output | [age](age/README.md) (optional module) |
 | `contracts.Notifier`, `WithNotifier`, restart, refresh-before-ACK, `ErrPaused` | [cloud-reload](cloud-reload/README.md) |

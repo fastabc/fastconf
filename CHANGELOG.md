@@ -1,9 +1,65 @@
 # Changelog
 
 The [migration guide](docs/cookbook/migration-v1.md) covers published v1 releases
-and [upgrading from v1.6.0 to v1.7.0](docs/cookbook/migration-v1.md#upgrading-from-v160-to-v170).
+and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180).
 
 ## [Unreleased]
+
+## [v1.8.0]
+
+This release establishes a new API compatibility baseline (`BASE=none`).
+
+### Removed
+
+- `providers/s3/s3events` (deprecated in v1.3.0); use `integrations/notify/sns`.
+- `providers/vault.TokenAuth`; pass static tokens directly to `vault.New`.
+- `observability/metrics/prometheus`: `(*Sink).ReloadStarted()` no-op shim.
+- `WithSecretResolvers` (merged into variadic `WithSecretResolver`).
+- `codec.WithJSONFields()` (JSON field selection is now the default).
+- `transform.RawCapture` and `transform.CaptureRaw`.
+
+### Changed
+
+- `WithValidate[T]` is renamed to `WithValidator[T]`.
+- `WithStrictMerge(bool)` is now zero-argument `WithStrictMerge()`.
+- `PrefixSecretResolver` now returns `(SecretResolver, error)`.
+- `Format` zero value is now `FormatUnspecified` instead of `YAML`; `CoalesceProfile`
+  adds `ProfileUnspecified`.
+- `History[T]` is now a distinct struct type rather than a type alias over `Manager[T]`.
+- `providers/env`: `EnvKeyReplacer` / `EnvKeyReplacerFunc` are renamed to
+  `KeyReplacer` / `KeyReplacerFunc`.
+- `policy/opa` compiles policies with Rego v1 (`ast.RegoV1`) and preserves JSON
+  numbers via `UseNumber()`.
+- `integrations/log/phuslu.Options` and `integrations/log/zerolog.Options` alias
+  the shared `integrations/log/slogbridge.Options`.
+- `cmd/fastconfd` enforces explicit HTTP methods on routes (`GET` for read/stream
+  endpoints, `POST /reload`) and adds `IdleTimeout` / `MaxHeaderBytes` hardening.
+- Consolidated root package from 23 files into 14 cohesive domain files.
+
+### Added
+
+- `LoadFile[T](path, opts...)` accepts optional `Option` values and checks regular files.
+- `WithBaseOnly()` to load only base layers, ignoring profile overlays and env defaults.
+- `State.RawPath` and `Unredacted.RawPath` for dotted-path JSON lookups without
+  full-tree copying (adopted by `fastconfd /config?path=`).
+- `StageDependentObserver`, `observe.Async` variadic `AsyncOption`, `observe.WithPanicHandler`,
+  and `(*AsyncObserver).Shutdown(ctx)`.
+- `contracts.LoadGate` (adopted by `appconfig`, `azblob`, `gcs`, and `vault`) and
+  `contracts.Snapshot.Owned` to avoid redundant deep clones.
+- `confmap.SetStrict` for strict tree insertion rejecting key/branch conflicts.
+- `providers/consul.WithErrorHandler` and `integrations/render.Options.Async`.
+
+### Fixed
+
+- Resolved concurrency, security, and correctness issues across file coalescing,
+  directory reload slot cleanup, `ErrPanic` wrapping in subscribers/notifiers,
+  `fieldmeta` NaN/Inf rejection, Vault nanosecond TTL and login gating,
+  `parameterstore` sanitized errors, bounded reads in `dotenv`/`k8s`/`fastconfgen`,
+  `confmap/patch` provenance truncation, `transform.NewChain` validation, and
+  nil-option handling across packages.
+- Performance improvements including zero-alloc `feature` rollout hashing,
+  single-pass `envsubst`, `RedactPath` partial diff redaction, pre-indexed tag
+  defaults, Consul keys-only watch, and precompiled `scan.GlobalMatch`.
 
 ## [v1.7.0]
 

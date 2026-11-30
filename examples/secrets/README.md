@@ -18,8 +18,8 @@ preview changes=1 live-preserved=true
 resolution failed: preserved=true
 ```
 
-`WithSecretResolvers` appends resolvers in order; the first recognizer wins for
-one leaf. `WithSecretResolver` replaces the whole chain and nil clears it.
+`WithSecretResolver` appends resolvers in order (passing multiple resolvers in
+one call or across multiple calls); the first recognizer wins for one leaf.
 Resolved fields are automatically masked in `Map`, `Dump`, `Diff` and `Explain`,
 including `Load[any]` / `New[any]` configurations. `fc:"secret"` and
 `WithSecretPaths` still cover plaintext credentials without resolver references.

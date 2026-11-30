@@ -1,5 +1,12 @@
 # Changelog
 
+## [v1.8.0]
+
+### Removed
+
+- `providers/s3/s3events` (deprecated in v1.3.0); use `integrations/notify/sns`
+  for refresh-before-ack delivery.
+
 ## [v1.3.0]
 
 ### Fixed

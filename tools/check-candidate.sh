@@ -5,7 +5,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP"; rm -rf "$TMP"' EXIT
-SOURCE_VERSION="${VERSION:-v1.7.0}"
+SOURCE_VERSION="${VERSION:-v1.8.0}"
 if [[ "${1:-}" == --api ]]; then
   shift
   # Keep the published baseline distinct from local candidate archives. A
@@ -24,9 +24,9 @@ PY
   }
   # Makefile/CI set API_VERSION explicitly; it must not name a published tag
   # either. Convert it independently because API and dependency targets differ.
-  API_VERSION="$(check_version "${API_VERSION:-${VERSION:-v1.7.0}}")"
+  API_VERSION="$(check_version "${API_VERSION:-${VERSION:-v1.8.0}}")"
   VERSION="$(check_version "$SOURCE_VERSION")"
-  export VERSION API_VERSION BASE="${BASE:-v1.6.0}"
+  export VERSION API_VERSION BASE="${BASE:-none}"
   [[ $# -gt 0 ]] || set -- bash tools/check-api.sh
 else
   VERSION="$SOURCE_VERSION"

@@ -43,7 +43,7 @@ go get github.com/fastabc/fastconf
 
 | 需求 | API | 指南 |
 |---|---|---|
-| 启动时读取一个必需文件 | `LoadFile[T](path)` → `*T` | [单文件加载](docs/getting-started/load.md) |
+| 启动时读取一个必需文件 | `LoadFile[T](path, opts...)` → `*T` | [单文件加载](docs/getting-started/load.md) |
 | 一次加载多层配置，使用选项和诊断 | `Load[T](ctx, opts...)` → `*State[T]` | [分层示例](examples/basic/README.md) |
 | 运行时重载配置 | `New[T](ctx, opts...)` → `*Manager[T]` | [动态管理](docs/getting-started/dynamic.md) |
 

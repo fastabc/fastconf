@@ -85,8 +85,8 @@ The JSON bridge accepts case-insensitive field names during hook conversion and
 direct assignment as well as decoding; YAML-only aliases do not trigger conversion.
 The YAML bridge uses only its case-sensitive
 YAML field names; JSON aliases and fields tagged `yaml:"-"` are not converted.
-Standalone `codec.BuildTypedHookPlan` retains its legacy exact input aliases;
-pass `codec.WithJSONFields()` to select only JSON decoder fields, as Manager does.
+Standalone `codec.BuildTypedHookPlan` selects JSON decoder fields by default
+(matching Manager); pass `codec.WithYAMLFields()` for YAML field selection.
 
 A type's own `UnmarshalYAML(*yaml.Node) error` method runs during the
 `WithDecodeFormat(YAML)` decode, after typed hooks. Import `go.yaml.in/yaml/v3` for

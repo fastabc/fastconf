@@ -77,7 +77,7 @@ to include local ignored plans.
 
 ## Release validation
 
-`VERSION` defaults to `v1.7.0`. Candidate checks copy current tracked and unignored
+`VERSION` defaults to `v1.8.0`. Candidate checks copy current tracked and unignored
 files into a disposable repository and serve that version through a local Go
 module proxy. Dependencies and generated sums stay in the disposable copy.
 Only checksum entries for discovered modules at the candidate version are
@@ -90,15 +90,16 @@ archives with `go mod download all`; tests, lint and scanners fetch external
 dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
-- `make api-check`: compare APIs against `BASE=v1.6.0`, targeting `API_VERSION=v1.7.0`
-  for this release. `VERSION=v1.7.0` identifies the
+- `make api-check`: compare APIs against `BASE=none`, targeting `API_VERSION=v1.8.0`
+  for this release. `VERSION=v1.8.0` identifies the
   in-repository dependency pins served by the disposable candidate proxy.
   Set `API_VERSION` to the intended release for other comparisons; a patch target
   still rejects additions and a minor target still rejects incompatible changes.
   Use `BASE=none` only when intentionally establishing a new stable API baseline:
   v1.1.0 does so because public v1.0.0 proxy content conflicts with its immutable
-  checksum record, and v1.4.0 because option fields reached through `Option` were
-  renamed. Advance the baseline after each stable release.
+  checksum record, v1.4.0 because option fields reached through `Option` were
+  renamed, and v1.8.0 for its legacy shim removal and option API cleanup. Advance
+  the baseline after each stable release.
 - `make vulnerabilities`: scan declared dependencies with pinned govulncheck.
 - `python3 tools/release-notes.py vX.Y.Z`: preview the exact changelog section
   used as the GitHub Release Note; missing, empty or duplicate versions fail.
@@ -127,8 +128,8 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI compares the Makefile candidate (currently `VERSION=v1.7.0`) against `BASE=v1.6.0`.
-API checks use a reserved prerelease of the next patch (`v1.7.1-api-check`), or
+CI compares the Makefile candidate (currently `VERSION=v1.8.0`) against `BASE=none`
+(establishing the v1.8.0 API baseline). API checks use a reserved prerelease of the next patch (`v1.8.1-api-check`), or
 append `.api-check` to an existing prerelease. The disposable candidate's archives
 and internal dependency pins use this version; `API_VERSION` is converted
 independently by the same rule before invoking gorelease. This keeps the published

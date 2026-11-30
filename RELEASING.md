@@ -1,6 +1,6 @@
 # Releasing FastConf
 
-The API gate compares the candidate with the previous stable release, currently v1.6.0.
+The API gate compares the candidate with the previous stable release (or `BASE=none` when establishing a new baseline, as in v1.8.0).
 The public v1.0.0 proxy content conflicts with its immutable Go
 checksum record, so that version cannot be corrected. Optional integrations live in separate Go modules; all
 modules use the same release version. Discover modules and minimum Go versions
@@ -24,8 +24,8 @@ is needed. Its minimum Go version is 1.26; the root module remains at Go 1.25.
 
 ## Prepare and verify
 
-The dependency candidate defaults to `VERSION=v1.7.0`, matching current internal
-pins. API checks compare against `BASE=v1.6.0` and target `API_VERSION=v1.7.0`.
+The dependency candidate defaults to `VERSION=v1.8.0`, matching current internal
+pins. v1.8.0 establishes a new API compatibility baseline (`BASE=none`) and targets `API_VERSION=v1.8.0`.
 Prepare and verify a release as follows:
 
 1. Update the changelog and any relevant migration notes. Add a non-empty
@@ -38,18 +38,18 @@ Prepare and verify a release as follows:
    The standalone benchmark module is excluded from release inventory.
 3. Run the checks against the final source, then merge the reviewed release
    commit before tagging. The commands below assume step 2 has aligned pins
-   for the planned v1.7.0 release.
+   for the planned v1.8.0 release.
 
 ```sh
 export GOPROXY=direct
 export GOTOOLCHAIN=go1.26.11
-make tidy VERSION=v1.7.0
-make check VERSION=v1.7.0
-make lint VERSION=v1.7.0
+make tidy VERSION=v1.8.0
+make check VERSION=v1.8.0
+make lint VERSION=v1.8.0
 make test-workspace
-make test-candidate VERSION=v1.7.0
-make api-check VERSION=v1.7.0 API_VERSION=v1.7.0 BASE=v1.6.0
-VERSION=v1.7.0 bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
+make test-candidate VERSION=v1.8.0
+make api-check VERSION=v1.8.0 API_VERSION=v1.8.0 BASE=none
+VERSION=v1.8.0 bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
 ```
 
 Tidy uses the isolated candidate proxy for internal dependencies at `VERSION`,
@@ -66,7 +66,7 @@ commits remain in its disposable checkout. This verifies a source combination
 without publishing it. To test one candidate module:
 
 ```sh
-make test-candidate MODULES=providers/s3 VERSION=v1.7.0
+make test-candidate MODULES=providers/s3 VERSION=v1.8.0
 ```
 
 After publication, `make test-all` checks independent resolution of the published
@@ -84,20 +84,21 @@ path and migration notes. Tests and review must also cover behavioral changes.
 establishes a new baseline because public v1.0.0 proxy content conflicts with its
 immutable checksum record. The v1.4.0 release establishes another baseline:
 fields of the unexported option struct, which gorelease reaches through
-`Option`, were renamed. v1.4.0 was checked with `BASE=none`.
+`Option`, were renamed. The v1.8.0 release establishes a new baseline (`BASE=none`)
+for its legacy shim removal and option API standardization.
 Advance `BASE` to the latest stable tag when preparing the next release so that
-newer modules and exports are also checked. For v1.7.0 run:
+newer modules and exports are also checked. For v1.8.0 run:
 
 ```sh
-make api-check BASE=v1.6.0 VERSION=v1.7.0 API_VERSION=v1.7.0
+make api-check BASE=none VERSION=v1.8.0 API_VERSION=v1.8.0
 ```
 
 `VERSION` controls candidate dependency pins; `API_VERSION` controls gorelease's
 release-version validation. CI uses the Makefile defaults for both. A baseline
 download failure must fail the check; use `BASE=none` only to establish a
 deliberate new baseline, never as a fallback. API checks do not replace behavior regression tests.
-API checks use a reserved prerelease of the next patch (`v1.7.1-api-check` for
-`VERSION=v1.7.0`), or append `.api-check` to an existing prerelease. The temporary
+API checks use a reserved prerelease of the next patch (`v1.8.1-api-check` for
+`VERSION=v1.8.0`), or append `.api-check` to an existing prerelease. The temporary
 archives and matching internal dependency pins use that version, so the baseline
 resolves to published code even when `BASE` equals `VERSION`. Existing release
 tags do not make reruns fail. The same conversion is applied independently to
@@ -116,7 +117,7 @@ The root module requires Go 1.25. Satellite modules declare their own minimums;
 CI tests each at that floor. Use `tools/modules.sh matrix` rather than maintaining
 a separate version table.
 
-Build and scan v1.7.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
+Build and scan v1.8.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
 is affected by GO-2026-6859 in net/http. For local commands, set
 `GOTOOLCHAIN=go1.26.11`; the library module Go minimums stay unchanged.
 
@@ -138,11 +139,11 @@ bash tools/check-candidate.sh env GOOS=windows GOARCH=amd64 \
 
 ## Tagging
 
-After preparing the v1.7.0 release commit and changelog section, preview and publish its module tags from a clean checkout:
+After preparing the v1.8.0 release commit and changelog section, preview and publish its module tags from a clean checkout:
 
 ```sh
-bash tools/tag-release.sh v1.7.0 --dry-run
-bash tools/tag-release.sh v1.7.0 --push
+bash tools/tag-release.sh v1.8.0 --dry-run
+bash tools/tag-release.sh v1.8.0 --push
 ```
 
 The script validates the exact changelog section and all version pins before creating tags at one commit. It
@@ -169,7 +170,7 @@ the binary, LICENSE and README.md. Builds disable CGO, use `-trimpath`, and embe
 the tag through `-X main.version=<tag>`.
 
 ```sh
-make dist VERSION=v1.7.0
+make dist VERSION=v1.8.0
 make dist-verify
 ```
 
