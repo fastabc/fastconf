@@ -4,17 +4,23 @@ import (
 	"cmp"
 	"context"
 	"crypto/sha256"
+	"encoding"
+	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
 	"os"
+	"reflect"
 	"slices"
 
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
+	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/fcerr"
 	"github.com/fastabc/fastconf/internal/scan"
+	"github.com/fastabc/fastconf/internal/typeinfo"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -378,4 +384,167 @@ func mapLayerKind(k scan.Kind) LayerKind {
 	default:
 		return LayerUnknown
 	}
+}
+
+// Bound admission by entry count and source-byte weight. This is not a decoded
+// heap/RSS limit: codecs may expand documents. Oversized documents still load.
+const (
+	maxCachedLayers      = 512
+	maxCachedSourceBytes = 16 << 20
+)
+
+type layerCacheKey struct {
+	path, codec string
+}
+
+// layerCache is owned by the single writer, shared by Reload and Plan. Only
+// live reloads evict (retain); previews may admit entries, which the next live
+// reload drops if its own scan does not use them. File bytes are always read
+// by discovery; mtime and size never bypass hashing.
+type layerCache struct {
+	entries     map[layerCacheKey]*decodedLayer
+	sourceBytes int
+}
+
+// decodedLayer payload is immutable after decoding. Only a cloneTree may enter
+// merge, whose output can alias its layer inputs. active is writer-owned cache bookkeeping.
+type decodedLayer struct {
+	sum         [32]byte
+	generation  uint64
+	tree        map[string]any
+	sourceBytes int
+	active      bool
+}
+
+func (l *decodedLayer) cloneTree() map[string]any { return confmap.DeepClone(l.tree) }
+
+// retain releases paths absent from this live reload's scan; previews never
+// call it. During decoding, active entries
+// are never evicted to admit another path: a sequential scan larger than the
+// cache must not evict every hit before it is visited.
+func (c *layerCache) retain(layers []stagedLayer) {
+	if len(c.entries) == 0 {
+		return
+	}
+	for _, entry := range c.entries {
+		entry.active = false
+	}
+	for _, l := range layers {
+		if l.fileSum != ([32]byte{}) && l.src.Kind != LayerPatch {
+			if entry := c.entries[layerCacheKey{l.src.Path, l.src.Codec}]; entry != nil {
+				entry.active = true
+			}
+		}
+	}
+	for key, entry := range c.entries {
+		if !entry.active {
+			c.sourceBytes -= entry.sourceBytes
+			delete(c.entries, key)
+		}
+	}
+}
+
+func (c *layerCache) getOrDecode(layer scan.Layer, sum [32]byte, dec contracts.Decoder, generation uint64) (*decodedLayer, error) {
+	key := layerCacheKey{layer.Path, layer.Codec}
+	if cached := c.entries[key]; cached != nil && cached.sum == sum && cached.generation == generation {
+		return cached, nil
+	}
+	raw, err := dec.Decode(layer.Bytes)
+	if err != nil {
+		return nil, err
+	}
+	entry := &decodedLayer{sum: sum, generation: generation, tree: raw, sourceBytes: len(layer.Bytes)}
+	if old := c.entries[key]; old != nil {
+		c.sourceBytes -= old.sourceBytes
+		delete(c.entries, key)
+	}
+	if len(c.entries) >= maxCachedLayers || entry.sourceBytes > maxCachedSourceBytes-c.sourceBytes {
+		return entry, nil
+	}
+	if c.entries == nil {
+		c.entries = make(map[layerCacheKey]*decodedLayer)
+	}
+	c.entries[key] = entry
+	c.sourceBytes += entry.sourceBytes
+	return entry, nil
+}
+
+// metaKeysCache remembers the merge-key table built for the last
+// _meta.yaml content. The table is read-only once built, so every reload
+// and Plan with unchanged _meta.yaml shares it.
+type metaKeysCache struct {
+	sum  [32]byte
+	keys map[string]string
+	set  bool
+}
+
+func (c *metaKeysCache) getOrBuild(sum [32]byte, build func() map[string]string) map[string]string {
+	if !c.set || c.sum != sum {
+		c.sum, c.keys, c.set = sum, build(), true
+	}
+	return c.keys
+}
+
+var customEncodingTypes = []reflect.Type{
+	reflect.TypeFor[json.Marshaler](), reflect.TypeFor[json.Unmarshaler](),
+	reflect.TypeFor[encoding.TextMarshaler](), reflect.TypeFor[encoding.TextUnmarshaler](),
+}
+
+// YAML hooks are matched by method name, not interface, so every YAML library
+// (gopkg.in/yaml.v3, go.yaml.in/yaml/v3, v4, ...) counts.
+var customEncodingYAMLMethods = []string{"MarshalYAML", "UnmarshalYAML"}
+
+// Inspect once per manager. Nested hooks can make identical file inputs
+// produce different typed values, so they disable the input shortcut.
+func hasCustomEncoding(t reflect.Type) bool {
+	return typeinfo.Reaches(t, func(t reflect.Type) bool {
+		for _, typ := range []reflect.Type{t, reflect.PointerTo(t)} {
+			for _, iface := range customEncodingTypes {
+				if typ.Implements(iface) {
+					return true
+				}
+			}
+			for _, name := range customEncodingYAMLMethods {
+				if _, ok := typ.MethodByName(name); ok {
+					return true
+				}
+			}
+		}
+		return false
+	})
+}
+
+// inputFingerprint hashes ordered file inputs, metadata and codec generation.
+// Non-file layers, user code and observers disable this shortcut; see
+// docs/design/perf.md for the full eligibility rules.
+func (m *Manager[T]) inputFingerprint(staged []stagedLayer, metaSum [32]byte, generation uint64) [32]byte {
+	o := &m.opts
+	// A concurrent registration may have changed a decoder during assembly.
+	// Do not stamp that mixed result with the newer registry generation.
+	if generation != codec.Generation() {
+		return [32]byte{}
+	}
+	if len(o.transforms) > 0 || len(o.secretResolvers) > 0 || len(o.typedHooks) > 0 ||
+		len(o.validators) > 0 || len(o.policies) > 0 || m.hasStageDependentObserver() {
+		return [32]byte{}
+	}
+	if _, ok := any(new(T)).(Defaulter); ok || m.customEncoding {
+		return [32]byte{}
+	}
+	for _, l := range staged {
+		if l.fileSum == ([32]byte{}) {
+			return [32]byte{}
+		}
+	}
+	buf := make([]byte, 0, 64+len(staged)*96)
+	buf = append(buf, metaSum[:]...)
+	buf = binary.LittleEndian.AppendUint64(buf, generation)
+	for _, l := range staged {
+		buf = append(append(buf, l.src.Path...), 0)
+		buf = binary.LittleEndian.AppendUint64(buf, uint64(int64(l.src.Priority)))
+		buf = append(append(buf, l.src.Profile...), 0)
+		buf = append(append(buf, l.src.Codec...), 0)
+		buf = append(buf, l.fileSum[:]...)
+	}
+	return sha256.Sum256(buf)
 }
