@@ -15,11 +15,11 @@ import (
 
 	registry "github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Doer permits custom clients, authenticated transports and test doubles.
-type Doer = providerutil.Doer
+type Doer = providerkit.Doer
 
 // Provider polls an HTTP endpoint on a configurable interval and emits a change event whenever the
 // response payload (or its ETag) differs from the last accepted one.
@@ -94,7 +94,7 @@ func New(name, url string, codec contracts.Decoder, opts ...Option) (*Provider, 
 		url:          url,
 		priority:     contracts.PriorityKV,
 		codec:        codec,
-		client:       providerutil.HTTPClient(10 * time.Second),
+		client:       providerkit.HTTPClient(10 * time.Second),
 		interval:     30 * time.Second,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
 	}
@@ -157,7 +157,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	}
 	out, derr := decoder.Decode(body)
 	if derr != nil {
-		return contracts.Snapshot{}, contracts.SafeError("fastconf/http: decode failed", derr)
+		return contracts.Snapshot{}, providerkit.SafeError("fastconf/http: decode failed", derr)
 	}
 	p.etag = etag
 	p.bodyHash = hash
@@ -179,7 +179,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 		defer close(out)
 		t := time.NewTicker(p.interval)
 		defer t.Stop()
-		reporter := providerutil.PollReporter{Handler: p.onError}
+		reporter := providerkit.PollReporter{Handler: p.onError}
 		for {
 			select {
 			case <-ctx.Done():
@@ -188,7 +188,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 				changed, revision, err := p.poll(ctx)
 				reporter.Report(ctx, err)
 				if changed {
-					providerutil.Offer(out, contracts.Event{
+					providerkit.Offer(out, contracts.Event{
 						Source:   p.name,
 						Reason:   "http-poll-diff",
 						Revision: revision,
@@ -240,7 +240,7 @@ func (p *Provider) matchesDocument(hash [32]byte, contentType string, generation
 func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, etag, contentType string, notModified bool, err error) {
 	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, p.url, nil)
 	if err != nil {
-		return nil, "", "", false, contracts.SafeError("fastconf/http: request failed", err)
+		return nil, "", "", false, providerkit.SafeError("fastconf/http: request failed", err)
 	}
 	for k, v := range p.headers {
 		req.Header.Set(k, v)
@@ -252,16 +252,16 @@ func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, e
 	p.mu.Unlock()
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, "", "", false, contracts.SafeError("fastconf/http: request failed", err)
+		return nil, "", "", false, providerkit.SafeError("fastconf/http: request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == nethttp.StatusNotModified:
 		return nil, resp.Header.Get("ETag"), "", true, nil
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		b, rerr := contracts.ReadAllMax(resp.Body, p.maxBodyBytes)
+		b, rerr := providerkit.ReadAllMax(resp.Body, p.maxBodyBytes)
 		if rerr != nil {
-			return nil, "", "", false, contracts.SafeError("fastconf/http: read failed", rerr)
+			return nil, "", "", false, providerkit.SafeError("fastconf/http: read failed", rerr)
 		}
 		return b, resp.Header.Get("ETag"), resp.Header.Get("Content-Type"), false, nil
 	default:

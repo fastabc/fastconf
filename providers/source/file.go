@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // File reads a single auxiliary file (yaml/json/toml/ini/...) at load time and decodes it by
@@ -65,7 +66,7 @@ func (f *File) read(_ context.Context) ([]byte, string, string, error) {
 	if !st.Mode().IsRegular() {
 		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %s is not a regular file", f.path)
 	}
-	data, err := contracts.ReadAllMax(file, f.maxBodyBytes)
+	data, err := providerkit.ReadAllMax(file, f.maxBodyBytes)
 	if err != nil {
 		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
 	}

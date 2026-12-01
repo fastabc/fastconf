@@ -78,8 +78,7 @@ type TypedHookPlan struct {
 type typePlan struct {
 	// hook applies to this node when non-nil; it excludes fields and elem.
 	hook TypedHook
-	// target is the destination type associated with hook; passed to
-	// hooks that implement TypedHookWithTarget.
+	// target is the destination type associated with hook; passed to hook.Convert.
 	target reflect.Type
 	// direct marks targets with no scalar wire form: a converted value of
 	// exactly this type is assigned after decoding.

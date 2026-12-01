@@ -1,7 +1,8 @@
-// Package providerutil holds helpers shared by the root module's providers:
-// a redirect-safe HTTP client, the latest-document holder for streaming
-// providers, nonblocking event offers and retry backoff.
-package providerutil
+// Package providerkit provides reusable helpers for built-in, optional-module
+// and custom FastConf providers: bounded reads, sanitized error wrappers,
+// context-aware load gates, redirect-safe HTTP clients, streaming document
+// caches, nonblocking event offers, polling error reporters and retry backoff.
+package providerkit
 
 import (
 	"context"

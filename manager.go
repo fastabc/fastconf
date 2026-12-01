@@ -17,6 +17,7 @@ import (
 	"github.com/fastabc/fastconf/internal/secret"
 	"github.com/fastabc/fastconf/internal/typeinfo"
 	"github.com/fastabc/fastconf/internal/watcher"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Manager publishes immutable typed snapshots with lock-free reads and one writer.
@@ -434,7 +435,7 @@ func readAndDecodeSingleFile(fsys fs.FS, path string) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s: %w: extension %q", ErrDecode, path, codec.ErrUnknownCodec, ext)
 	}
-	data, err := contracts.ReadAllMax(file, contracts.DefaultMaxBodyBytes)
+	data, err := providerkit.ReadAllMax(file, contracts.DefaultMaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrProvider, path, err)
 	}

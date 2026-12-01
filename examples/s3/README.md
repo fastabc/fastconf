@@ -14,7 +14,7 @@ typed port=9090
 ```
 
 [main.go](main.go) uses the real AWS SDK with an anonymous local S3-compatible
-HTTP endpoint. `NewWithClient` selects the bucket/key separately from client
+HTTP endpoint. `s3.New` selects the bucket/key separately from client
 construction; `WithMaxBodyBytes(4<<20)` bounds document size. The example first
 inspects the decoded provider map, then passes the provider through
 `fastconf.Load[Config]` with field validation and `UnknownError`. A bounded

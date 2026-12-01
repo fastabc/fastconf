@@ -10,7 +10,8 @@ inventory when changing implementation files.
 | Location | Responsibility |
 |---|---|
 | Root `fastconf` package | `LoadFile`, `Load`, `New`, Manager lifecycle, serialized reload/Plan/rollback and immutable snapshots |
-| [`contracts/`](../contracts) | Provider, watcher, notifier, decoder and generator interfaces |
+| [`contracts/`](../contracts) | Pure provider, watcher, notifier, decoder and generator interfaces and constants |
+| [`providerkit/`](../providerkit) | Reusable provider helpers: bounded reads, sanitized errors, load gates, HTTP client, polling and retry backoff |
 | [`codec/`](../codec) | Document decoders, registry and typed hooks |
 | [`confmap/`](../confmap) | Merge, patch, paths, cloning and coercion |
 | [`transform/`](../transform) | Raw-tree transformations and schema migration chains |
@@ -63,11 +64,12 @@ specified in the [runtime contract](design/spec.md#reads-and-writes).
 ## Dependency direction
 
 ```text
-fastconf -> contracts, codec, confmap, policy, internal/*
+fastconf -> contracts, providerkit, codec, confmap, policy, internal/*
+providerkit -> contracts, confmap
 codec -> contracts
 transform -> confmap
-providers/* (root module) -> contracts, codec, confmap, internal/*
-independent cloud provider modules -> contracts, codec, confmap
+providers/* (root module) -> contracts, providerkit, codec, confmap, internal/*
+independent cloud provider modules -> contracts, providerkit, codec, confmap
 observe -> fastconf
 ```
 
@@ -81,8 +83,8 @@ optional external dependencies stay in their adapter modules.
 Submodules must use public packages rather than root-module `internal/`
 packages. `tools/check-repo.sh deps` enforces this boundary, allowing only
 each module's own internal packages. Shared logging adapter helpers live in
-the public `integrations/log/slogbridge` package, and provider helpers live
-in `contracts`.
+the public `integrations/log/slogbridge` package, and shared provider helpers
+live in the public `providerkit` package while `contracts` stays pure declarations.
 
 ## Tests and checks
 

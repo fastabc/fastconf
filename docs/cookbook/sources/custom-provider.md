@@ -1,7 +1,7 @@
 # Custom providers
 
-`contracts.ReadAllMax` and `contracts.SafeError` are added in v1.3.0.
-This complete program loads a small document from a custom source:
+This complete program loads a small document from a custom source using
+`providerkit.ReadAllMax` and `providerkit.SafeError`:
 
 ```go
 package main
@@ -14,6 +14,7 @@ import (
 
     "github.com/fastabc/fastconf"
     "github.com/fastabc/fastconf/contracts"
+    "github.com/fastabc/fastconf/providerkit"
 )
 
 type document struct{}
@@ -26,13 +27,13 @@ func (document) Load(ctx context.Context) (contracts.Snapshot, error) {
     if err := ctx.Err(); err != nil {
         return contracts.Snapshot{}, err
     }
-    body, err := contracts.ReadAllMax(strings.NewReader(`{"port":8080}`), 0)
+    body, err := providerkit.ReadAllMax(strings.NewReader(`{"port":8080}`), 0)
     if err != nil {
-        return contracts.Snapshot{}, contracts.SafeError("custom: read failed", err)
+        return contracts.Snapshot{}, providerkit.SafeError("custom: read failed", err)
     }
     var tree map[string]any
     if err := json.Unmarshal(body, &tree); err != nil {
-        return contracts.Snapshot{}, contracts.SafeError("custom: decode failed", err)
+        return contracts.Snapshot{}, providerkit.SafeError("custom: decode failed", err)
     }
     return contracts.Snapshot{Map: tree}, nil
 }

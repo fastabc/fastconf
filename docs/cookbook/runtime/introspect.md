@@ -7,10 +7,11 @@ a generic tree. `State[T]` diagnostic views mask secrets by default;
 
 | API | Returns | When to use |
 |-----|---------|-------------|
-| `state.Map()` | fresh `map[string]any`, secrets masked | debug endpoints, diff tools, dotted lookups |
+| `state.Map()` | fresh `map[string]any`, secrets masked | debug endpoints, diff tools, full-tree inspection |
+| `state.RawPath("database.dsn")` | JSON bytes for one dotted path (supports slice indices), secrets masked | single-path lookups without copying the whole tree |
 | `state.Dump(format)` | deterministic YAML / JSON / TOML bytes, secrets masked | operator dumps, golden files |
 | `state.Explain("database.dsn")` | the layers that wrote a path, values masked for secrets | "where did this value come from?" (needs `WithProvenance`) |
-| `state.Unredacted().Map()` / `.Dump(f)` | the same without masking | code that must see plaintext — greppable on purpose |
+| `state.Unredacted().Map()` / `.RawPath(p)` / `.Dump(f)` | the same without masking | code that must see plaintext — greppable on purpose |
 | `&state.Value().Database` | typed pointer into the snapshot | strong-typed DI for a sub-struct (read-only) |
 
 ## Examples
@@ -127,10 +128,9 @@ than replacing the original layer history.
 
 Configure `WithHistory(4)` before creating a manager. `mgr.History()` is nil
 when history is disabled; `List()` returns retained previous snapshots, oldest
-first, excluding the live snapshot. Pass a retained snapshot to
-`RollbackContext`, which bounds the wait for a writer that may still be busy
-with an earlier reload. `Rollback(target)` is the same call without a deadline.
-This fragment imports `context` and `time`:
+first, excluding the live snapshot. Pass a context and a retained snapshot to
+`Rollback(ctx, target)`, which bounds the wait for a writer that may still be busy
+with an earlier reload. This fragment imports `context` and `time`:
 
 ```go
 history := mgr.History()
@@ -139,7 +139,7 @@ if history != nil {
     if len(states) > 0 {
         rollbackCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
         defer cancel()
-        if err := history.RollbackContext(rollbackCtx, states[len(states)-1]); err != nil {
+        if err := history.Rollback(rollbackCtx, states[len(states)-1]); err != nil {
             return err
         }
     }

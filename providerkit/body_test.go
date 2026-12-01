@@ -1,4 +1,4 @@
-package contracts
+package providerkit
 
 import (
 	"errors"
@@ -6,6 +6,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/fastabc/fastconf/contracts"
 )
 
 func TestReadAllMax(t *testing.T) {
@@ -20,7 +22,7 @@ func TestReadAllMax(t *testing.T) {
 	} {
 		body, err := ReadAllMax(strings.NewReader("abc"), tc.limit)
 		if tc.large {
-			if !errors.Is(err, ErrTooLarge) {
+			if !errors.Is(err, contracts.ErrTooLarge) {
 				t.Fatalf("limit=%d: error=%v; want ErrTooLarge", tc.limit, err)
 			}
 		} else if err != nil || string(body) != "abc" {

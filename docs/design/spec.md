@@ -257,14 +257,13 @@ that manager's `Reload`, `Plan`, rollback, `Close` or `Shutdown`; hand those
 operations to the owner or another goroutine.
 
 `Plan` runs the pipeline without publication and collects validator and policy
-findings, preserving policy severity. `History().Rollback` republishes a
+findings, preserving policy severity. `History().Rollback(ctx, target)` republishes a
 retained snapshot as a new generation without rerunning validation. Membership
 is checked on the writer immediately before publication; a target evicted while
-queued returns `ErrUnknownGeneration` without modifying state.
-`History().RollbackContext(ctx, target)` bounds the wait for the writer; a
-context that ends while the request is queued skips the rollback and returns the
-context error. Publication is not interruptible once it starts. `Rollback(target)`
-is `RollbackContext` with `context.Background()`.
+queued returns `ErrUnknownGeneration` without modifying state. The context
+bounds the wait for the writer; a context that ends while the request is queued
+skips the rollback and returns the context error. Publication is not
+interruptible once it starts.
 Plan can return nil error with failing validator reports or error-severity policy
 findings; call `PlanResult.Err()` to aggregate rejections, and inspect the reports
 for details. Warning-only findings do not reject a preview.

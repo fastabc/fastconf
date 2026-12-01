@@ -17,6 +17,7 @@ import (
 
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 	"go.yaml.in/yaml/v3"
 )
 
@@ -422,7 +423,7 @@ func openFile(fsys fs.FS, p string) (fs.File, error) {
 // readBounded preallocates from size, but reads growing files completely up to MaxFileBytes+1.
 func readBounded(f fs.File, size int64) ([]byte, error) {
 	if size < 0 || size > MaxFileBytes {
-		return contracts.ReadAllMax(f, MaxFileBytes)
+		return providerkit.ReadAllMax(f, MaxFileBytes)
 	}
 	data := make([]byte, size+1)
 	n := 0
@@ -440,7 +441,7 @@ func readBounded(f fs.File, size int64) ([]byte, error) {
 	}
 	data = data[:n]
 	if err != io.EOF {
-		tail, err := contracts.ReadAllMax(io.LimitReader(f, MaxFileBytes-int64(n)+1), MaxFileBytes)
+		tail, err := providerkit.ReadAllMax(io.LimitReader(f, MaxFileBytes-int64(n)+1), MaxFileBytes)
 		if err != nil {
 			return nil, err
 		}

@@ -34,6 +34,6 @@ Place defaults needed by references in a base layer. Mark environment-expanded
 secrets with `fc:"secret"` or `WithSecretPaths`; resolver prefixes introduced by
 references are processed by the subsequent secret stage.
 
-`EnvSubst`/`EnvSubstWith` remain compatible with their original environment-only
-syntax, including `:-` and `:?`. Use `Interpolate` for cross-field references,
-`:default` fallbacks or `$${` escapes.
+`transform.Env()` is a convenience wrapper around `Interpolate(InterpolateOptions{})`
+for environment-only expansion (including `:-`, `:default`, `:?`, and `$${` escapes).
+Enable `Refs: true` in `Interpolate` for cross-field scalar references.

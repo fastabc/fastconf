@@ -11,20 +11,19 @@ This fragment imports `context`, `github.com/fastabc/fastconf` and
 `github.com/fastabc/fastconf/policy`. `MyApp` has `Profile` and `Debug` fields:
 
 ```go
-mgr, err := fastconf.New[MyApp](ctx,
-    fastconf.WithPolicy(policy.Func[MyApp]{
-        N: "no-debug-in-prod",
-        Fn: func(_ context.Context, in policy.Input[MyApp]) ([]policy.Violation, error) {
-            if in.Config.Profile == "prod" && in.Config.Debug {
-                return []policy.Violation{{
-                    Path: "debug", Message: "debug is disabled in prod",
-                    Severity: policy.SeverityError,
-                }}, nil
-            }
-            return nil, nil
-        },
-    }),
-)
+noDebug, err := policy.NewFunc[MyApp]("no-debug-in-prod", func(_ context.Context, in policy.Input[MyApp]) ([]policy.Violation, error) {
+    if in.Config.Profile == "prod" && in.Config.Debug {
+        return []policy.Violation{{
+            Path: "debug", Message: "debug is disabled in prod",
+            Severity: policy.SeverityError,
+        }}, nil
+    }
+    return nil, nil
+})
+if err != nil {
+    return err
+}
+mgr, err := fastconf.New[MyApp](ctx, fastconf.WithPolicy(noDebug))
 if err != nil {
     return err
 }

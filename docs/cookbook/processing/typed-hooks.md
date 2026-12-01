@@ -4,11 +4,12 @@
 
 ## Default
 
-`codec.DefaultTypedHooks()` installs `DurationHook` and `StringPrimitiveHook`.
-Duration strings become `time.Duration`; strings for built-in bool/integer/float
-fields convert to their destination types. Since v1.6.0,
-Manager also coerces scalar lists and installs `NamedPrimitiveHook` after
-application hooks for named numeric/boolean types without custom unmarshalers.
+`codec.DefaultTypedHooks()` installs `DurationHook`, `URLHook`, `StringPrimitiveHook`,
+and `NamedPrimitiveHook`. Duration strings become `time.Duration`, URL strings fill
+`url.URL` / `*url.URL` fields, and strings for built-in or named numeric/boolean types
+without custom unmarshalers convert to their destination types. Manager also enables
+scalar list coercion by default. Custom hooks registered with `WithTypedHook` run
+before the built-in defaults so applications can override built-in conversions.
 For example:
 
 ```yaml
@@ -57,7 +58,7 @@ type moodHook struct{}
 func (moodHook) Match(t reflect.Type) bool {
     return t == reflect.TypeOf(Mood(0))
 }
-func (moodHook) Convert(raw any) (any, error) {
+func (moodHook) Convert(raw any, _ reflect.Type) (any, error) {
     if s, ok := raw.(string); ok {
         switch s {
         case "happy": return 1, nil
@@ -96,9 +97,7 @@ such a hook with an error naming the field instead of decoding it field by field
 
 ## URL / IP / Regex
 
-`codec.URLHook` is opt-in and fills `url.URL` / `*url.URL` fields: a hook result whose type is the destination type itself is assigned directly after decoding, because `url.URL` has no JSON/YAML string form. `codec.IPHook` validates and canonicalizes IP strings; `codec.RegexHook`
-validates regex syntax. The destination types use the selected decoder's native
-text-unmarshaling support.
+`codec.URLHook` is included in `DefaultTypedHooks()` and fills `url.URL` / `*url.URL` fields: a hook result whose type is the destination type itself is assigned directly after decoding, because `url.URL` has no JSON/YAML string form. `net.IP` and `regexp.Regexp` implement `encoding.TextUnmarshaler` in the standard library and decode natively without a typed hook.
 
 ## Cost
 
@@ -108,10 +107,11 @@ reflection. These operations do not run on the `Get()` read path.
 
 ## String-valued KV leaves
 
-Default manager hooks support scalar lists and named numeric/boolean types
-without custom unmarshalers. Application hooks run before `NamedPrimitiveHook`;
-`codec.DefaultTypedHooks()` itself is unchanged. Standalone
-`codec.BuildTypedHookPlan` callers enable lists with `codec.WithListCoercion()`.
+`codec.DefaultTypedHooks()` includes `NamedPrimitiveHook` for named numeric/boolean
+types without custom unmarshalers, and Manager enables scalar list coercion by
+default. Application hooks registered with `WithTypedHook` run before the built-in
+defaults. Standalone `codec.BuildTypedHookPlan` callers enable lists with
+`codec.WithListCoercion()`.
 
 | Input | Destination | Result |
 | --- | --- | --- |

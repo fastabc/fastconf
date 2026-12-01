@@ -17,7 +17,7 @@ and immediately returning nil can acknowledge an update before it loads.
 
 See [cloud sources](cloud.md) for loading, value types and client ownership.
 The application configures SDK authentication and closes clients after workers
-stop. FastConf creates no cloud resources. For AWS, `s3.NewWithClient` accepts an
+stop. FastConf creates no cloud resources. For AWS, `s3.New` accepts an
 SDK client with the application's credential chain.
 
 ## Managed lifecycle and recovery

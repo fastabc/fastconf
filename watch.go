@@ -15,8 +15,8 @@ import (
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/coalesce"
 	"github.com/fastabc/fastconf/internal/fcerr"
-	"github.com/fastabc/fastconf/internal/providerutil"
 	"github.com/fastabc/fastconf/internal/watcher"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 type dirReloadSlot struct {
@@ -258,7 +258,7 @@ func (m *Manager[T]) callProviderWatch(ctx context.Context, name string, w contr
 
 func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provider, watcher contracts.Watcher) {
 	defer m.bgWG.Done()
-	backoff := providerutil.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
+	backoff := providerkit.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
 	for {
 		if ctx.Err() != nil {
 			return
@@ -397,7 +397,7 @@ func (m *Manager[T]) startNotifiers(ctx context.Context) {
 }
 func (m *Manager[T]) runNotifier(ctx context.Context, n contracts.Notifier, name string) {
 	defer m.bgWG.Done()
-	backoff := providerutil.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
+	backoff := providerkit.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
 	refresh := func(work context.Context) error {
 		if m.Paused() {
 			return ErrPaused

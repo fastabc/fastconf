@@ -1,16 +1,18 @@
-package contracts
+package providerkit
 
 import (
 	"fmt"
 	"io"
 	"math"
+
+	"github.com/fastabc/fastconf/contracts"
 )
 
-// ReadAllMax reads at most max+1 bytes and rejects oversized documents with ErrTooLarge.
-// Non-positive max uses DefaultMaxBodyBytes.
+// ReadAllMax reads at most max+1 bytes and rejects oversized documents with contracts.ErrTooLarge.
+// Non-positive max uses contracts.DefaultMaxBodyBytes.
 func ReadAllMax(r io.Reader, max int64) ([]byte, error) {
 	if max <= 0 {
-		max = DefaultMaxBodyBytes
+		max = contracts.DefaultMaxBodyBytes
 	}
 	limit := max
 	if limit < math.MaxInt64 {
@@ -21,7 +23,7 @@ func ReadAllMax(r io.Reader, max int64) ([]byte, error) {
 		return nil, err
 	}
 	if int64(len(b)) > max {
-		return nil, fmt.Errorf("%w: limit=%d bytes", ErrTooLarge, max)
+		return nil, fmt.Errorf("%w: limit=%d bytes", contracts.ErrTooLarge, max)
 	}
 	return b, nil
 }

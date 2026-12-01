@@ -44,10 +44,10 @@ See the [FS example](../../../examples/fs/README.md).
 
 ## AWS S3
 
-Use the application's configured `*s3.Client` with `s3.NewWithClient`:
+Use the application's configured `*s3.Client` with `s3.New`:
 
 ```go
-p, err := s3.NewWithClient(s3.Config{
+p, err := s3.New(s3.Config{
     Bucket: "configs", Key: "prod/app.yaml",
 }, s3Client, s3.WithMaxBodyBytes(4 << 20))
 if err != nil { return err }

@@ -18,6 +18,7 @@ import (
 	sdk "github.com/Azure/azure-sdk-for-go/sdk/data/azappconfig"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // API is implemented by *azappconfig.Client; the application owns its credentials.
@@ -117,7 +118,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		}
 		page, err := pager.NextPage(ctx)
 		if err != nil {
-			return contracts.Snapshot{}, contracts.SafeError("fastconf/azappconfig: "+"list"+" failed", err)
+			return contracts.Snapshot{}, providerkit.SafeError("fastconf/azappconfig: list failed", err)
 		}
 		for _, setting := range page.Settings {
 			if setting.Key == nil || setting.Value == nil {
@@ -186,7 +187,6 @@ func value(s *string) string {
 	}
 	return *s
 }
-
 
 var _ contracts.Provider = (*Provider)(nil)
 var _ contracts.Describer = (*Provider)(nil)

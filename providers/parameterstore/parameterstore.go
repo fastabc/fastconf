@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/ssm"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // API is implemented by *ssm.Client and test clients.
@@ -107,7 +108,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		}
 		page, err := p.client.GetParametersByPath(ctx, input)
 		if err != nil {
-			return contracts.Snapshot{}, contracts.SafeError(p.Name()+": load failed", err)
+			return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": load failed", err)
 		}
 		for _, item := range page.Parameters {
 			if item.Name == nil || item.Value == nil || !strings.HasPrefix(*item.Name, prefix) {

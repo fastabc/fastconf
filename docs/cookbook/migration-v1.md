@@ -154,13 +154,12 @@ including file-reload backpressure, Consul retries and YAML `inline` handling.
 | `WithMultiAxisOverlays(OverlayAxis{Dir, EnvVar, Priority, DefaultFromHostname})` | `WithAxes(Axis{Dir, Env, Priority, FromHostname})` |
 | `WithStrict(b)` | `WithStrictMerge()` |
 | `WithCodecBridge(BridgeJSON/BridgeYAML)` | `WithDecodeFormat(JSON/YAML)` |
-| `WithValidator[T](fn)` | `WithValidator[T](fn)` |
 | `WithStructDefaults[T]()` | Remove; use `default:"…"` tags or `Defaults()` (`fc:"default=…"` was removed in v1.7.0) |
 | `WithDefaults[T](fn)` | Implement `Defaults()` on `*T` (`Defaulter`) |
 | `WithSecretRedactor(r)` | `WithRedactor(r)` |
 | `WithSourceOverride(m)`, `WithReloadReason(s)` | `WithOverride(m)`, `WithReason(s)` |
 | `WithProviderOrdered(a, b, c)` | `WithProvider(a, b, c)`; equal priorities keep registration order |
-| `WithDotEnvAuto(prefix)` | `WithProvider(dotenv.New(prefix, dotenv.AutoDotEnvPaths(dir)...))` |
+| `WithDotEnvAuto(prefix)` | `WithProvider(dotenv.New(prefix, dotenv.AutoPaths(dir)...))` |
 | `PresetK8s`, `PresetSidecar`, `PresetTesting`, `PresetHierarchical` | Register explicit directory, profile, watcher, history, FS and axis options |
 | Provider registry/factory APIs and `WithProviderByName` | Construct providers in the application and pass them to `WithProvider` |
 
@@ -225,7 +224,7 @@ HTTP's nil decoder selects from Content-Type. `WithInterval(0)` retains
 manual-only fetching; omit it for 30-second polling. Replace HTTP source setters
 with constructor options `WithClient`, `WithPriority` and `WithMaxBodyBytes`.
 Root file/byte and HTTP/KV provider readers default to a 4 MiB limit and reject
-oversized input with `ErrTooLarge`; S3 defaults to 10 MiB. Directory discovery
+oversized input with `ErrTooLarge`; S3 also defaults to 4 MiB as of v1.8.0 (10 MiB in earlier releases). Directory discovery
 is a separate reader path. Adjust provider limits for larger documents.
 Multi-document YAML is rejected rather than silently truncated.
 
@@ -280,14 +279,13 @@ in `/version.loaded_at` and SSE causes are RFC 3339 strings rather than numbers.
 | `DiffEvent` | `Committed`: use `Prev`, `Next`, `Cause` and `Diff()` |
 
 Stateless built-in transforms return functions directly; remove their `.Transform`
-selector. `RawCapture` retains its `Transform` method. `Chain.Run` returns
-`(int, error)`, so wrap it before passing it to `WithTransform`:
+selector. `Chain.Run` returns `(int, error)`, so wrap it before passing it to `WithTransform`:
 
 ```go
 fastconf.WithTransform(func(m map[string]any) error {
     _, err := chain.Run(m)
     return err
-}, transform.EnvSubst())
+}, transform.Env())
 ```
 
 Observers run synchronously unless wrapped in caller-owned `observe.Async`.
@@ -331,12 +329,14 @@ when retaining UnknownWarn during a migration.
 
 v1.8.0 cleans up deprecated shims, unifies extension signatures, and tightens runtime safety:
 
+- **`WithValidator[T](fn)`**: Renamed from `WithValidate[T](fn)`.
+- **`providerkit` package**: `contracts.ReadAllMax`, `contracts.SafeError`, `contracts.LoadGate` (`NewLoadGate`), and previously internal provider helpers (`HTTPClient`, `Doer`, `PollReporter`, `Latest`, `Offer`, `Backoff`, `GraftAt`, `SetEnvValue`, `MaybeCoerce`) moved into the public `github.com/fastabc/fastconf/providerkit` package so `contracts` remains pure interfaces, value types, and constants.
 - **`History.Rollback(ctx, target)`**: `RollbackContext` has been merged into `Rollback(ctx, target)` so every rollback call accepts a `context.Context`.
 - **`WithSecretResolver(r ...SecretResolver)`**: `WithSecretResolvers` was merged into variadic `WithSecretResolver`. Pass resolvers obtained from `PrefixSecretResolver(name, prefix, fn)` (which returns `(SecretResolver, error)`).
 - **`codec.TypedHook`**: Unified to `Convert(raw any, target reflect.Type) (any, error)` and removed `TypedHookWithTarget`. `DefaultTypedHooks()` now includes `URLHook` and `NamedPrimitiveHook`; user hooks registered via `WithTypedHook` take precedence over defaults. Unused `IPHook` and `RegexHook` were removed.
 - **`policy.NewFunc[T](name, fn)`**: Replaces the exported `policy.Func[T]{N, Fn}` struct literal and validates non-empty names and non-nil functions.
 - **`observe.MetricsSink`**: `ReloadFinished(trigger, dur, ok)` and `StageDuration(stage, trigger, dur, ok)` now include the bounded `trigger` label (propagated to `observability/metrics/prometheus`).
 - **`transform.Env()`**: Replaces `transform.EnvSubst` / `transform.EnvSubstWith` (use `transform.Interpolate` for full `${VAR:default}` and cross-field expansion).
-- **`providers/s3.New(cfg, client, opts...)`**: Unified constructor requiring an application-owned S3 client; removed static `Credentials`, `NewWithClient`, and `FromURL`.
+- **`providers/s3.New(cfg, client, opts...)`**: Unified constructor requiring an application-owned S3 client, defaulting to `contracts.DefaultMaxBodyBytes` (4 MiB), and using `providerkit.LoadGate`; removed static `Credentials`, `NewWithClient`, and `FromURL`.
 - **Naming alignments**: `ReloadCause.Key` → `ReloadCause.WatchDir`; `dotenv.AutoDotEnvPaths` → `dotenv.AutoPaths`; `k8s.DownwardProvider` → `k8s.Provider`; `cliflag.New(data, opts...)` now deep-clones `data` and accepts `cliflag.WithPriority`.
 - **`integrations/render.Wire`**: Now returns initial render/write errors synchronously (and cleans up subscriptions on failure); use `Options.Async = true` for asynchronous post-initial updates.

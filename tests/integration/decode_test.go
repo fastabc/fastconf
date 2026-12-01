@@ -656,7 +656,7 @@ func TestKVStringLeaves_DecodeIntoTypedFields(t *testing.T) {
 type kvLevel int
 type kvLevelHook struct{}
 
-func (kvLevelHook) Match(t reflect.Type) bool { return t == reflect.TypeFor[kvLevel]() }
+func (kvLevelHook) Match(t reflect.Type) bool              { return t == reflect.TypeFor[kvLevel]() }
 func (kvLevelHook) Convert(any, reflect.Type) (any, error) { return int64(7), nil }
 func TestKVStringLeaves_UserHookWinsOverNamedPrimitive(t *testing.T) {
 	type C struct {

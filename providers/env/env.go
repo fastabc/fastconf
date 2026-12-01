@@ -8,7 +8,7 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // KeyReplacer transforms the post-prefix portion of an env var name into a dotted-path string.
@@ -62,7 +62,7 @@ var DoubleUnderscoreReplacer KeyReplacer = KeyReplacerFunc(func(s string) string
 
 // Provider maps matching environment keys through its KeyReplacer. Values remain strings
 // unless WithCoerce is enabled; typed hooks can convert them during decoding. At grafts the tree
-// below a dotted path. For variable expansion inside values, register transform.EnvSubst
+// below a dotted path. For variable expansion inside values, register transform.Env or transform.Interpolate
 // separately.
 type Provider struct {
 	prefix   string
@@ -131,7 +131,7 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 		if !ok {
 			continue
 		}
-		providerutil.SetEnvValue(inner, k, v, p.prefix, p.replacer, p.coerce)
+		providerkit.SetEnvValue(inner, k, v, p.prefix, p.replacer, p.coerce)
 	}
-	return providerutil.GraftAt(inner, p.root), nil
+	return providerkit.GraftAt(inner, p.root), nil
 }

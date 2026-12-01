@@ -20,7 +20,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Renderer converts a typed configuration snapshot to file contents.
@@ -282,7 +282,7 @@ func SignalProcess(pidFile string, sig os.Signal) Hook {
 // after 10 seconds or when ctx is canceled. Use it to poke a webhook or kick off
 // an external orchestrator after every config change.
 func HTTPGet(url string) Hook {
-	client := providerutil.HTTPClient(10 * time.Second)
+	client := providerkit.HTTPClient(10 * time.Second)
 	return func(ctx context.Context, _ string) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {

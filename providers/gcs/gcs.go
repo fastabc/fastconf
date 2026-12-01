@@ -13,6 +13,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Config selects an object. Codec defaults to the key's extension; Priority
@@ -32,7 +33,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	priority     int
 	maxBodyBytes int64
-	loadGate     contracts.LoadGate
+	loadGate     providerkit.LoadGate
 	generation   int64
 	data         map[string]any
 }
@@ -82,7 +83,7 @@ func New(cfg Config, client *storage.Client, opts ...Option) (*Provider, error) 
 		codec:        dec,
 		priority:     priority,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     contracts.NewLoadGate(),
+		loadGate:     providerkit.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -113,7 +114,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	object := p.client.Bucket(p.bucket).Object(p.key)
 	attrs, err := object.Attrs(ctx)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": metadata failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": metadata failed", err)
 	}
 	if p.data != nil && attrs.Generation == p.generation {
 		return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: strconv.FormatInt(p.generation, 10), Owned: true}, nil
@@ -121,17 +122,17 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 
 	reader, err := object.Generation(attrs.Generation).NewReader(ctx)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": read failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": read failed", err)
 	}
 	defer func() { _ = reader.Close() }()
-	body, err := contracts.ReadAllMax(reader, p.maxBodyBytes)
+	body, err := providerkit.ReadAllMax(reader, p.maxBodyBytes)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": read failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": read failed", err)
 	}
 
 	data, err := p.codec.Decode(body)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError(p.Name()+": decode failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": decode failed", err)
 	}
 
 	p.generation, p.data = attrs.Generation, data

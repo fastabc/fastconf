@@ -448,7 +448,7 @@ const (
 	TriggerNotify ReloadTrigger = "notify"
 	// TriggerResync is the periodic reconciliation configured by WithResync.
 	TriggerResync ReloadTrigger = "resync"
-	// TriggerRollback is History.Rollback or History.RollbackContext.
+	// TriggerRollback is History.Rollback.
 	TriggerRollback ReloadTrigger = "rollback"
 	// TriggerPlan is Manager.Plan. It appears on PlanResult.Proposed and on
 	// Errors entries for failed plans; plans never publish.

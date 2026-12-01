@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Entry is one Redis Streams entry, normalised to what the provider
@@ -41,7 +41,7 @@ type Provider struct {
 	block        time.Duration
 	payloadField string
 
-	latest  providerutil.Latest
+	latest  providerkit.Latest
 	dropped atomic.Uint64
 }
 
@@ -160,7 +160,7 @@ func (p *Provider) loop(ctx context.Context, startID string) (<-chan contracts.E
 					Revision: e.ID,
 					At:       time.Now(),
 				}
-				if !providerutil.Offer(out, ev) {
+				if !providerkit.Offer(out, ev) {
 					p.dropped.Add(1)
 				}
 			}

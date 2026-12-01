@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Auth abstracts how a Vault token is acquired (and re-acquired). Real deployments rarely use
@@ -36,7 +36,7 @@ func (f AuthFunc) Login(ctx context.Context) (string, time.Duration, error) { re
 func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
 	addr = strings.TrimRight(addr, "/")
 	if client == nil {
-		client = providerutil.HTTPClient(10 * time.Second)
+		client = providerkit.HTTPClient(10 * time.Second)
 	}
 	return AuthFunc(func(ctx context.Context) (string, time.Duration, error) {
 		body := map[string]string{"role_id": roleID, "secret_id": secretID}
@@ -44,20 +44,20 @@ func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
 		url := fmt.Sprintf("%s/v1/auth/approle/login", addr)
 		req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodPost, url, bytes.NewReader(buf))
 		if err != nil {
-			return "", 0, contracts.SafeError("approle: request failed", err)
+			return "", 0, providerkit.SafeError("approle: request failed", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return "", 0, contracts.SafeError("approle: request failed", err)
+			return "", 0, providerkit.SafeError("approle: request failed", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		raw, err := contracts.ReadAllMax(resp.Body, 64<<10)
+		raw, err := providerkit.ReadAllMax(resp.Body, 64<<10)
 		if err != nil {
-			return "", 0, contracts.SafeError("approle: read failed", err)
+			return "", 0, providerkit.SafeError("approle: read failed", err)
 		}
 		if resp.StatusCode != nethttp.StatusOK {
-			return "", 0, contracts.SafeError(fmt.Sprintf("approle: status %d", resp.StatusCode), errors.New(string(raw)))
+			return "", 0, providerkit.SafeError(fmt.Sprintf("approle: status %d", resp.StatusCode), errors.New(string(raw)))
 		}
 		var out struct {
 			Auth struct {
@@ -66,7 +66,7 @@ func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
 			} `json:"auth"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
-			return "", 0, contracts.SafeError("approle: decode failed", err)
+			return "", 0, providerkit.SafeError("approle: decode failed", err)
 		}
 		if out.Auth.ClientToken == "" {
 			return "", 0, errors.New("approle: empty client_token")
@@ -166,7 +166,7 @@ func (p *Provider) ensureToken(ctx context.Context) error {
 	}
 	tok, ttl, err := p.auth.Login(ctx)
 	if err != nil {
-		return contracts.SafeError("vault: auth login failed", err)
+		return providerkit.SafeError("vault: auth login failed", err)
 	}
 	p.mu.Lock()
 	p.token = tok

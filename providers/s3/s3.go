@@ -22,6 +22,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Config holds S3 object selection settings. Bucket and Key are required.
@@ -51,7 +52,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	client       API
 	maxBodyBytes int64
-	loadGate     contracts.LoadGate
+	loadGate     providerkit.LoadGate
 
 	etag     string
 	lastBody map[string]any
@@ -105,7 +106,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		codec:        dec,
 		client:       client,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     contracts.NewLoadGate(),
+		loadGate:     providerkit.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -149,17 +150,17 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 		if isNotModified(err) {
 			return contracts.Snapshot{Map: confmap.DeepClone(p.lastBody), Revision: p.etag, Owned: true}, nil
 		}
-		return contracts.Snapshot{}, contracts.SafeError("fastconf/s3: get "+p.name+" failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: get "+p.name+" failed", err)
 	}
 	defer func() { _ = out.Body.Close() }()
-	body, err := contracts.ReadAllMax(out.Body, p.maxBodyBytes)
+	body, err := providerkit.ReadAllMax(out.Body, p.maxBodyBytes)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError("fastconf/s3: read "+p.name+" failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: read "+p.name+" failed", err)
 	}
 
 	m, derr := p.codec.Decode(body)
 	if derr != nil {
-		return contracts.Snapshot{}, contracts.SafeError("fastconf/s3: decode "+p.name+" failed", derr)
+		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: decode "+p.name+" failed", derr)
 	}
 
 	p.etag = aws.ToString(out.ETag)

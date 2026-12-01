@@ -9,14 +9,14 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 	envprovider "github.com/fastabc/fastconf/providers/env"
 )
 
 // Provider loads .env files at PriorityDotEnv with env.DotReplacer by default.
 // Later files win; present process keys suppress .env values, even when empty.
 // Register env.New to load those values. It never calls os.Setenv; references stay
-// literal (use transform.EnvSubst). Quoting, export prefixes and comments are defined
+// literal (use transform.Env or transform.Interpolate). Quoting, export prefixes and comments are defined
 // in docs/cookbook/sources/env-replacer.md.
 type Provider struct {
 	prefix   string
@@ -107,7 +107,7 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 			}
 			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, err)
 		}
-		data, rerr := contracts.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
+		data, rerr := providerkit.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
 		_ = f.Close()
 		if rerr != nil {
 			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, rerr)
@@ -123,10 +123,10 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 					continue
 				}
 			}
-			providerutil.SetEnvValue(inner, pair.key, pair.value, p.prefix, p.replacer, p.coerce)
+			providerkit.SetEnvValue(inner, pair.key, pair.value, p.prefix, p.replacer, p.coerce)
 		}
 	}
-	return providerutil.GraftAt(inner, p.root), nil
+	return providerkit.GraftAt(inner, p.root), nil
 }
 
 // parseDotEnv parses .env file bytes and returns KEY → raw-string pairs. Keys retain their

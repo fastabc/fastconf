@@ -19,7 +19,7 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/internal/providerutil"
+	"github.com/fastabc/fastconf/providerkit"
 )
 
 // Mode selects how the values returned by Consul are interpreted.
@@ -36,7 +36,7 @@ const (
 )
 
 // Doer matches *nethttp.Client; injected for tests / instrumented transports.
-type Doer = providerutil.Doer
+type Doer = providerkit.Doer
 
 // Provider is a contracts.Provider backed by the Consul HTTP API.
 type Provider struct {
@@ -111,7 +111,7 @@ func New(addr, prefix string, opts ...Option) (*Provider, error) {
 		wait:         5 * time.Minute,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
 		// Blocking queries use caller cancellation, not a fixed client timeout.
-		client: providerutil.HTTPClient(0),
+		client: providerkit.HTTPClient(0),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -152,7 +152,7 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	m, idx, err := p.loadMap(ctx)
 	if err != nil {
-		return contracts.Snapshot{}, contracts.SafeError("consul: load failed", err)
+		return contracts.Snapshot{}, providerkit.SafeError("consul: load failed", err)
 	}
 	var rev string
 	if idx > 0 {
@@ -190,8 +190,8 @@ func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Eve
 
 func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event, initialCursor uint64) {
 	defer close(out)
-	backoff := providerutil.Backoff{Min: 250 * time.Millisecond, Max: 30 * time.Second}
-	reporter := providerutil.PollReporter{Handler: p.onError}
+	backoff := providerkit.Backoff{Min: 250 * time.Millisecond, Max: 30 * time.Second}
+	reporter := providerkit.PollReporter{Handler: p.onError}
 	cursor := initialCursor
 	var loaded uint64
 	for {
@@ -211,7 +211,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event, in
 			if ctx.Err() != nil {
 				return
 			}
-			reporter.Report(ctx, contracts.SafeError("consul: watch failed", err))
+			reporter.Report(ctx, providerkit.SafeError("consul: watch failed", err))
 			if !backoff.Wait(ctx, 0, 0) {
 				return
 			}
@@ -303,7 +303,7 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return nil, 0, fmt.Errorf("consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
-	body, err := contracts.ReadAllMax(resp.Body, p.maxBodyBytes)
+	body, err := providerkit.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
 		return nil, 0, fmt.Errorf("consul: read body: %w", err)
 	}

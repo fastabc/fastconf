@@ -12,11 +12,18 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 ### Removed
 
 - `providers/s3/s3events` (deprecated in v1.3.0); use `integrations/notify/sns`.
+- `providers/s3`: static `Credentials`, `NewWithClient`, `FromURL`, and the
+  standalone `providers/s3/CHANGELOG.md` (consolidated into this root changelog).
 - `providers/vault.TokenAuth`; pass static tokens directly to `vault.New`.
 - `observability/metrics/prometheus`: `(*Sink).ReloadStarted()` no-op shim.
 - `WithSecretResolvers` (merged into variadic `WithSecretResolver`).
-- `codec.WithJSONFields()` (JSON field selection is now the default).
-- `transform.RawCapture` and `transform.CaptureRaw`.
+- `codec.WithJSONFields()` (JSON field selection is now the default),
+  `codec.TypedHookWithTarget`, `codec.IPHook`, and `codec.RegexHook`.
+- `transform.RawCapture`, `transform.CaptureRaw`, `transform.EnvSubst`, and
+  `transform.EnvSubstWith` (use `transform.Env()` or `transform.Interpolate`).
+- `confmap.LabelOptions.Separator` (use `Separators`).
+- `History.RollbackContext` (merged into `History.Rollback(ctx, target)`).
+- Unused `-watch` flag on one-shot `fastconfctl` subcommands.
 
 ### Changed
 
@@ -25,27 +32,51 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 - `PrefixSecretResolver` now returns `(SecretResolver, error)`.
 - `Format` zero value is now `FormatUnspecified` instead of `YAML`; `CoalesceProfile`
   adds `ProfileUnspecified`.
-- `History[T]` is now a distinct struct type rather than a type alias over `Manager[T]`.
+- `History[T]` is now a distinct struct type rather than a type alias over `Manager[T]`,
+  and `History.Rollback(ctx, target)` takes a `context.Context`.
+- `codec.TypedHook.Convert` now receives `(raw any, target reflect.Type) (any, error)`;
+  user hooks registered via `WithTypedHook` run before `DefaultTypedHooks()` (which now
+  includes `URLHook` and `NamedPrimitiveHook`).
+- `policy.Func[T]{N, Fn}` is replaced by `policy.NewFunc[T](name, fn)`.
+- `observe.MetricsSink` adds the bounded `trigger` label to `ReloadFinished` and
+  `StageDuration` (propagated to `observability/metrics/prometheus`).
+- `providers/s3.New(cfg, client, opts...)` requires an application-owned S3 client,
+  defaults to `contracts.DefaultMaxBodyBytes` (4 MiB), and serializes loads with
+  `providerkit.LoadGate`.
 - `providers/env`: `EnvKeyReplacer` / `EnvKeyReplacerFunc` are renamed to
   `KeyReplacer` / `KeyReplacerFunc`.
+- `ReloadCause.Key` is renamed to `ReloadCause.WatchDir`; `dotenv.AutoDotEnvPaths`
+  to `dotenv.AutoPaths`; `k8s.DownwardProvider` to `k8s.Provider`; `cliflag.New`
+  deep-clones input maps and accepts `cliflag.WithPriority`.
+- `contracts` now contains pure interfaces, value types, and constants; helper
+  implementations (`ReadAllMax`, `SafeError`, `LoadGate`, `NewLoadGate`, `HTTPClient`,
+  `Doer`, `PollReporter`, `Latest`, `Offer`, `Backoff`, `GraftAt`, `SetEnvValue`,
+  `MaybeCoerce`) live in the public `providerkit` package.
+- `integrations/render.Wire` returns initial render/write errors synchronously and
+  cleans up subscriptions on failure.
 - `policy/opa` compiles policies with Rego v1 (`ast.RegoV1`) and preserves JSON
   numbers via `UseNumber()`.
 - `integrations/log/phuslu.Options` and `integrations/log/zerolog.Options` alias
   the shared `integrations/log/slogbridge.Options`.
 - `cmd/fastconfd` enforces explicit HTTP methods on routes (`GET` for read/stream
-  endpoints, `POST /reload`) and adds `IdleTimeout` / `MaxHeaderBytes` hardening.
+  endpoints, `POST /reload`), adds `-version`, and adds `IdleTimeout` /
+  `MaxHeaderBytes` hardening.
 - Consolidated root package from 23 files into 14 cohesive domain files.
 
 ### Added
 
-- `LoadFile[T](path, opts...)` accepts optional `Option` values and checks regular files.
+- Public `providerkit` package for built-in, optional-module, and custom providers
+  (including `LoadGate`, `ReadAllMax`, `SafeError`, `HTTPClient`, `PollReporter`,
+  `Latest`, `Offer`, and `Backoff`) and `contracts.Snapshot.Owned` to avoid
+  redundant deep clones.
+- `LoadFile[T](path, opts...)` accepts optional `Option` values, honors `WithFS`,
+  checks regular files, and skips full `Manager` / `canonicalHash` allocation.
 - `WithBaseOnly()` to load only base layers, ignoring profile overlays and env defaults.
-- `State.RawPath` and `Unredacted.RawPath` for dotted-path JSON lookups without
-  full-tree copying (adopted by `fastconfd /config?path=`).
+- `State.RawPath` and `Unredacted.RawPath` for dotted-path JSON lookups with slice
+  indexing and ancestor-secret isolation (adopted by `fastconfd /config?path=`).
 - `StageDependentObserver`, `observe.Async` variadic `AsyncOption`, `observe.WithPanicHandler`,
   and `(*AsyncObserver).Shutdown(ctx)`.
-- `contracts.LoadGate` (adopted by `appconfig`, `azblob`, `gcs`, and `vault`) and
-  `contracts.Snapshot.Owned` to avoid redundant deep clones.
+- `transform.Env()` convenience wrapper over `transform.Interpolate`.
 - `confmap.SetStrict` for strict tree insertion rejecting key/branch conflicts.
 - `providers/consul.WithErrorHandler` and `integrations/render.Options.Async`.
 
@@ -407,9 +438,9 @@ be rewritten.
 
 ### Added
 
-- S3 `WithMaxBodyBytes` for configurable object limits; the default remains
-  10 MiB. Both constructors accept options, with non-positive limits restoring
-  the default. See the [S3 changelog](providers/s3/CHANGELOG.md).
+- S3 `WithMaxBodyBytes` for configurable object limits; the default remained
+  10 MiB until v1.8.0. Both constructors accepted options, with non-positive limits
+  restoring the default. (The standalone S3 changelog was merged into this file in v1.8.0.)
 - Built-in INI input for directory layers and document providers, with literal
   section/key names, string values and existing typed-hook conversion.
 - Runnable `examples/ini` and a recipe covering syntax and strict mixed-format merging.
