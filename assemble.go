@@ -21,7 +21,6 @@ import (
 	"github.com/fastabc/fastconf/internal/fcerr"
 	"github.com/fastabc/fastconf/internal/scan"
 	"github.com/fastabc/fastconf/internal/typeinfo"
-	"go.yaml.in/yaml/v3"
 )
 
 // Diagnostic rank offsets for non-file layers. Precedence is determined by
@@ -475,11 +474,9 @@ func (c *metaKeysCache) getOrParse(metaBytes []byte, sum [32]byte, extraKeys map
 	if c.set && c.sum == sum {
 		return c.meta, c.keys, nil
 	}
-	var meta scan.MetaFile
-	if len(metaBytes) > 0 {
-		if err := yaml.Unmarshal(metaBytes, &meta); err != nil {
-			return meta, nil, fmt.Errorf("%w: _meta.yaml: %v", fcerr.ErrDecode, err)
-		}
+	meta, err := scan.ParseMeta(metaBytes)
+	if err != nil {
+		return meta, nil, fmt.Errorf("%w: _meta.yaml: %v", fcerr.ErrDecode, err)
 	}
 	// Programmatic entries (WithMergeKeys) win on conflict.
 	keys := maps.Clone(meta.Spec.MergeKeys)

@@ -17,6 +17,8 @@ import (
 	"github.com/fastabc/fastconf/integrations/notify/sns"
 )
 
+var _ contracts.Notifier = (*sns.Consumer)(nil)
+
 // The in-memory source and SQS double make the lifecycle runnable without AWS.
 // Production uses a cloud provider and an application-configured *sqs.Client.
 type source struct{ value string }

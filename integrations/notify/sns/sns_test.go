@@ -7,14 +7,11 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"testing/fstest"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	"github.com/fastabc/fastconf"
-	"github.com/fastabc/fastconf/contracts"
 )
 
 // Shapes follow the AWS notification examples linked in match.go and the cloud
@@ -164,126 +161,111 @@ func TestAckWaitsForRefreshAndReportsPartialFailure(t *testing.T) {
 	}
 }
 
-type flakyLoader struct{ calls atomic.Int32 }
-
-func (*flakyLoader) Name() string { return "flaky" }
-func (p *flakyLoader) Load(context.Context) (contracts.Snapshot, error) {
-	n := p.calls.Add(1)
-	if n == 2 {
-		return contracts.Snapshot{}, errors.New("temporary failure")
+func awaitSignal[T any](t *testing.T, ctx context.Context, ch <-chan T, what string) T {
+	t.Helper()
+	select {
+	case event := <-ch:
+		return event
+	case <-ctx.Done():
+		t.Fatalf("timeout waiting for %s: %v", what, ctx.Err())
+		var zero T
+		return zero
 	}
-	value := "new"
-	if n == 1 {
-		value = "old"
-	}
-	return contracts.Snapshot{Map: map[string]any{"value": value}}, nil
 }
 
-func TestManagerRecoversFromRedelivery(t *testing.T) {
+func TestConsumerRecoversFromRedelivery(t *testing.T) {
 	q := &fakeQueue{messages: make(chan string, 1), ack: make(chan struct{}, 1)}
 	reported := make(chan error, 1)
-	c, _ := New(Config{QueueURL: "q", Source: S3, Bucket: "b", Key: "app +.json", OnError: func(e error) { reported <- e }}, q)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	type config struct {
-		Value string `json:"value"`
-	}
-	m, err := fastconf.New[config](ctx, fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(&flakyLoader{}))
+	c, err := New(Config{QueueURL: "q", Source: S3, Bucket: "b", Key: "app +.json", OnError: func(e error) { reported <- e }}, q)
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() {
-		if err := m.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	var calls, published atomic.Int32
+	refreshErr := errors.New("temporary failure")
 	done := make(chan error, 1)
-	go func() { done <- c.Run(ctx, func(ctx context.Context) error { return m.Reload(ctx) }) }()
+	go func() {
+		done <- c.Run(ctx, func(context.Context) error {
+			if calls.Add(1) == 1 {
+				return refreshErr
+			}
+			// Model an idempotent refresh without importing the Manager.
+			published.CompareAndSwap(0, 1)
+			return nil
+		})
+	}()
+
 	q.messages <- bridge
-	select {
-	case <-reported:
-	case <-ctx.Done():
-		t.Fatal("missing refresh failure")
+	if err := awaitSignal(t, ctx, reported, "refresh failure"); !errors.Is(err, refreshErr) {
+		t.Fatalf("refresh error = %v", err)
 	}
-	if m.Get().Value != "old" || len(q.ack) != 0 {
-		t.Fatal("failed refresh acknowledged or published")
-	}
-	q.messages <- bridge // SQS redelivery, without another upstream mutation.
 	select {
 	case <-q.ack:
-	case <-ctx.Done():
-		t.Fatal("no recovery")
+		t.Fatal("failed refresh was acknowledged")
+	default:
 	}
-	if m.Get().Value != "new" {
-		t.Fatal("stuck on old configuration")
+	if published.Load() != 0 {
+		t.Fatal("failed refresh advanced state")
 	}
-	snapshot := m.Snapshot()
-	q.messages <- bridge // Duplicate delivery must not publish a second commit.
-	select {
-	case <-q.ack:
-	case <-ctx.Done():
-		t.Fatal("duplicate not acknowledged")
+
+	q.messages <- bridge
+	awaitSignal(t, ctx, q.ack, "redelivery acknowledgement")
+	if published.Load() != 1 {
+		t.Fatal("redelivery did not publish")
 	}
-	if m.Snapshot() != snapshot {
-		t.Fatal("duplicate published a new snapshot")
+	q.messages <- bridge
+	awaitSignal(t, ctx, q.ack, "duplicate acknowledgement")
+	if calls.Load() != 3 || published.Load() != 1 {
+		t.Fatal("duplicate was not refreshed idempotently")
 	}
 	cancel()
-	<-done
-}
-
-type sharedSource struct{ value atomic.Int32 }
-
-func (*sharedSource) Name() string { return "shared" }
-func (s *sharedSource) Load(context.Context) (contracts.Snapshot, error) {
-	return contracts.Snapshot{Map: map[string]any{"value": int(s.value.Load())}}, nil
+	wait, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
+	if err := awaitSignal(t, wait, done, "consumer shutdown"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("shutdown: %v", err)
+	}
 }
 
 func TestIndependentQueuesUpdateBothReplicas(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
-	source := &sharedSource{}
-	type config struct {
-		Value int `json:"value"`
-	}
-	var managers []*fastconf.Manager[config]
-	var queues []*fakeQueue
-	done := make(chan error, 2)
-	for range 2 {
-		m, err := fastconf.New[config](ctx, fastconf.WithFS(fstest.MapFS{}), fastconf.WithProvider(source))
-		if err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() {
-			if err := m.Close(); err != nil {
-				t.Error(err)
-			}
-		})
-		managers = append(managers, m)
+	var source atomic.Int32
+	var replicas [2]atomic.Int32
+	var queues [2]*fakeQueue
+	done := make(chan error, len(queues))
+	for i := range queues {
 		q := &fakeQueue{messages: make(chan string, 1), ack: make(chan struct{}, 1)}
-		queues = append(queues, q)
+		queues[i] = q
 		c, err := New(Config{QueueURL: "dedicated", Source: S3, Bucket: "b", Key: "app +.json"}, q)
 		if err != nil {
 			t.Fatal(err)
 		}
-		go func() { done <- c.Run(ctx, func(work context.Context) error { return m.Reload(work) }) }()
+		go func() {
+			done <- c.Run(ctx, func(context.Context) error {
+				replicas[i].Store(source.Load())
+				return nil
+			})
+		}()
 	}
-	source.value.Store(2)
-	for _, q := range queues {
-		q.messages <- native
+	source.Store(2)
+	queues[0].messages <- native
+	awaitSignal(t, ctx, queues[0].ack, "first acknowledgement")
+	if replicas[0].Load() != 2 || replicas[1].Load() != 0 {
+		t.Fatal("first queue did not update only its replica")
 	}
-	for i, q := range queues {
-		select {
-		case <-q.ack:
-			if managers[i].Get().Value != 2 {
-				t.Fatal("replica remained stale")
-			}
-		case <-ctx.Done():
-			t.Fatal("replica did not acknowledge")
-		}
+	queues[1].messages <- native
+	awaitSignal(t, ctx, queues[1].ack, "second acknowledgement")
+	if replicas[1].Load() != 2 {
+		t.Fatal("second replica did not converge")
 	}
 	cancel()
+	wait, stop := context.WithTimeout(context.Background(), time.Second)
+	defer stop()
 	for range queues {
-		<-done
+		if err := awaitSignal(t, wait, done, "consumer shutdown"); !errors.Is(err, context.Canceled) {
+			t.Fatalf("shutdown: %v", err)
+		}
 	}
 }
 

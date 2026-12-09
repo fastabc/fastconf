@@ -433,3 +433,34 @@ func TestReadLayerDataPreservesReadErrors(t *testing.T) {
 		}
 	}
 }
+
+func TestParseMeta(t *testing.T) {
+	for _, tc := range []struct {
+		name, input string
+		wantErr     bool
+	}{
+		{name: "empty"},
+		{name: "metadata", input: "apiVersion: v1\nkind: Meta\nspec:\n  baseDir: defaults\n  overlayDir: regions\n  profileEnv: REGION\n  defaultProfile: local\n  patchSuffixes: [.patch.json]\n  strict: true\n  appendSlices: true\n  mergeKeys: {servers: name}\n  futureField: allowed"},
+		{name: "invalid", input: "spec: [", wantErr: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseMeta([]byte(tc.input))
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("ParseMeta: %v", err)
+			}
+			switch tc.name {
+			case "empty":
+				if got.APIVersion != "" || got.Kind != "" || got.Spec.MergeKeys != nil {
+					t.Fatalf("empty metadata = %#v", got)
+				}
+			case "metadata":
+				s := got.Spec
+				if got.APIVersion != "v1" || got.Kind != "Meta" || s.BaseDir != "defaults" || s.OverlayDir != "regions" ||
+					s.ProfileEnv != "REGION" || s.DefaultProfile != "local" || !s.Strict || !s.AppendSlices ||
+					len(s.PatchSuffixes) != 1 || s.PatchSuffixes[0] != ".patch.json" || s.MergeKeys["servers"] != "name" {
+					t.Fatalf("metadata = %#v", got)
+				}
+			}
+		})
+	}
+}

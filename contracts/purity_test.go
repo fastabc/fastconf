@@ -19,13 +19,10 @@ func TestContractsPackageRemainsPureDeclarations(t *testing.T) {
 		t.Fatalf("read contracts directory: %v", err)
 	}
 
-	forbiddenImports := map[string]bool{
-		"fmt":      true,
-		"io":       true,
-		"net/http": true,
-		"os":       true,
-		"reflect":  true,
-		"sync":     true,
+	allowedImports := map[string]bool{
+		"context": true,
+		"time":    true,
+		"github.com/fastabc/fastconf/internal/fcerr": true,
 	}
 
 	fset := token.NewFileSet()
@@ -43,8 +40,8 @@ func TestContractsPackageRemainsPureDeclarations(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unquote import in %s: %v", fname, err)
 			}
-			if forbiddenImports[importPath] {
-				t.Errorf("%s imports forbidden runtime package %q; move helpers to providerkit", fname, importPath)
+			if !allowedImports[importPath] {
+				t.Errorf("%s imports outside the declarations allowlist: %q; move helpers to providerkit", fname, importPath)
 			}
 		}
 		for _, decl := range file.Decls {

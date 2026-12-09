@@ -4,6 +4,8 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // MetaFile is the deserialization target for conf.d/_meta.yaml. Compile-time defaults are used
@@ -66,4 +68,17 @@ func LoadMeta(fsys fs.FS, root string) ([]byte, error) {
 		return nil, fmt.Errorf("scan: read _meta.yaml: %w", err)
 	}
 	return data, nil
+}
+
+// ParseMeta decodes root metadata. Empty input has the same meaning as absent metadata.
+// Keep overlay match metadata separate because it uses a different schema.
+func ParseMeta(data []byte) (MetaFile, error) {
+	var meta MetaFile
+	if len(data) == 0 {
+		return meta, nil
+	}
+	if err := yaml.Unmarshal(data, &meta); err != nil {
+		return MetaFile{}, err
+	}
+	return meta, nil
 }
