@@ -12,6 +12,7 @@ import (
 
 	"github.com/fastabc/fastconf"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providers/dotenv"
 	k8s "github.com/fastabc/fastconf/providers/k8s"
 	"github.com/fastabc/fastconf/providers/source"
 )
@@ -71,6 +72,25 @@ func TestFileWatch_ChurnDoesNotBuildBacklog(t *testing.T) {
 		t.Errorf("file reload backlog: %d loads after writes stopped, want <= 2", delta)
 	}
 	waitFor(t, func() bool { return (*mgr.Get())["v"] == "last" }, "last file change")
+}
+
+// A provider can explicitly opt a dotfile into native file watching.
+func TestWatcher_ExplicitDotEnvFile(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".env")
+	writeFile(t, path, "APP_NAME=first\n")
+	provider := dotenv.New("APP_", path).WithLookup(func(string) (string, bool) { return "", false })
+	mgr, err := fastconf.New[map[string]string](t.Context(),
+		fastconf.WithDir(t.TempDir()), fastconf.WithProvider(provider), fastconf.WithWatch(fastconf.Watch{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = mgr.Close() })
+	if got := (*mgr.Get())["name"]; got != "first" {
+		t.Fatalf("initial dotenv name = %q", got)
+	}
+	writeFile(t, path, "APP_NAME=second\n")
+	waitFor(t, func() bool { return (*mgr.Get())["name"] == "second" }, "updated explicit .env")
 }
 
 func TestWatcher_HotReloadOnFileChange(t *testing.T) {

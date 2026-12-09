@@ -25,8 +25,8 @@ selection variables so strict decoding does not treat them as unknown fields.
 ## Policy checks
 
 Complete program: [examples/reload](../../examples/reload/README.md).
-Import `github.com/fastabc/fastconf/policy` and add business rules with
-`WithPolicy(policy.NewFunc[Config](...))`. Run `go run ./examples/reload` to see field
+Construct the rule with `p, err := policy.NewFunc[Config](name, check)`. Handle
+`err` before passing `p` to `fastconf.WithPolicy(p)`; the [inline policy example](../cookbook/processing/policy.md#inline-go-policy) shows the full sequence. Run `go run ./examples/reload` to see field
 validation rejection, policy rejection, policy warnings, a successful commit,
 rollback, and source-file repair.
 
@@ -44,7 +44,7 @@ Extensions in the root module need no separate installation. Choose by use case:
 | Extra files, `fs.FS`, bytes and environment variables | `providers/source`, `providers/env`, `providers/dotenv` | [Sources and layering recipes](../cookbook/README.md#sources-and-layering) |
 | Explicit CLI arguments | `providers/cliflag` | `cliflag.New(values)` accepts a nested map without expanding dotted keys; the pflag adapter performs that conversion |
 | Remote configuration | `providers/http`, `providers/vault`, `providers/consul` | Native watchers run independently of the file-watching option |
-| Custom sources | `contracts.Provider`, optional `contracts.Watcher` / `Describer` | [Custom providers](../cookbook/sources/custom-provider.md), including v1.3.0 helpers |
+| Custom sources | `contracts.Provider`, optional `contracts.Watcher` / `Describer` | [Custom providers](../cookbook/sources/custom-provider.md), including the `providers/support` helpers |
 | Encoded document generation | `contracts.Generator` / `WithGenerator` | [Generators](../cookbook/processing/generators.md) |
 | Post-merge transformations | `transform` / `WithTransform` | Environment substitution, field aliases, deletion and schema migration chains |
 | Type conversion and business validation | `codec` / `WithTypedHook`, `WithValidator`, `policy.NewFunc` | [Conversion and validation recipes](../cookbook/README.md#merge-conversion-and-validation) |
@@ -52,10 +52,10 @@ Extensions in the root module need no separate installation. Choose by use case:
 
 ## Optional modules
 
-Install only the adapters your application imports, for example:
+After the coordinated tags are published, install the matching version of each adapter you import, for example:
 
 ```sh
-go get github.com/fastabc/fastconf/providers/s3@v1.7.0
+go get github.com/fastabc/fastconf/providers/s3@v1.8.0
 ```
 
 The table below helps locate modules. Each linked `go.mod` is authoritative for
@@ -109,7 +109,10 @@ The renderer, write and subsequent hooks run synchronously by default and can
 delay the writer; set `Options.Async = true` to run post-initial updates
 asynchronously, and bound external operations. Initial render or write failures
 are returned directly by `Wire` (which also cleans up the subscription);
-subsequent failures are reported through `Options.OnError`. Call the returned
-cancel function to unsubscribe, and close the Manager when the service exits.
+subsequent failures are reported through `Options.OnError`. Each hook receives
+a fresh `Options.HookTimeout` deadline (default 5s) and must honor cancellation;
+a failed hook does not stop later hooks. A panic in the renderer or a hook is
+reported as `ErrPanic`, without the panic payload. Panics in `OnError` itself
+do not stop rendering. Call the returned cancel function to unsubscribe, and close the Manager when the service exits.
 Full interfaces and contract tests are in
 [`integrations/render`](../../integrations/render).

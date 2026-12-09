@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"net/http"
 	nethttp "net/http"
 	"net/http/httptest"
 	"sync"
@@ -456,13 +455,13 @@ func TestCredentialRedirectIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.client.(*http.Client).Transport = origin.Client().Transport
+		p.client.(*nethttp.Client).Transport = origin.Client().Transport
 		return p
 	})
 }
 
 func TestInjectedClientIsNotMutated(t *testing.T) {
-	client := &http.Client{}
+	client := &nethttp.Client{}
 	_, err := New("http://localhost", "app", "token", WithClient(client))
 	if err != nil {
 		t.Fatal(err)
@@ -473,16 +472,16 @@ func TestInjectedClientIsNotMutated(t *testing.T) {
 }
 
 func TestAppRoleDoesNotReplaySecretOnRedirect(t *testing.T) {
-	for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+	for _, status := range []int{nethttp.StatusTemporaryRedirect, nethttp.StatusPermanentRedirect} {
 		t.Run(fmt.Sprint(status), func(t *testing.T) {
 			var requests atomic.Int32
-			target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			target := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 				requests.Add(1)
 				_, _ = fmt.Fprint(w, `{"auth":{"client_token":"token","lease_duration":60}}`)
 			}))
 			defer target.Close()
-			origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Redirect(w, r, target.URL, status)
+			origin := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+				nethttp.Redirect(w, r, target.URL, status)
 			}))
 			defer origin.Close()
 			if _, _, err := AppRoleAuth(origin.URL, "role", "canary-secret", nil).Login(context.Background()); err == nil {

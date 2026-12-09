@@ -11,7 +11,7 @@ inventory when changing implementation files.
 |---|---|
 | Root `fastconf` package | `LoadFile`, `Load`, `New`, Manager lifecycle, serialized reload/Plan/rollback and immutable snapshots |
 | [`contracts/`](../contracts) | Pure provider, watcher, notifier, decoder and generator interfaces and constants |
-| [`providerkit/`](../providerkit) | Reusable provider helpers: bounded reads, sanitized errors, load gates, HTTP client, polling and retry backoff |
+| [`providers/support/`](../providers/support) | Shared public provider helpers only: bounded reads (`ReadAllMax`), sanitized errors (`SafeError`), and cancelable serialization (`LoadGate`, `NewLoadGate`) |
 | [`codec/`](../codec) | Document decoders, registry and typed hooks |
 | [`confmap/`](../confmap) | Merge, patch, paths, cloning and coercion |
 | [`transform/`](../transform) | Raw-tree transformations and schema migration chains |
@@ -23,7 +23,7 @@ inventory when changing implementation files.
 | [`feature/`](../feature) | Configuration-backed feature rule evaluation |
 | [`integrations/`](../integrations) | Rendering, CLI, logging and cloud notification adapters |
 | [`internal/`](../internal) | Private scanning, watching, coalescing, metadata, provenance, secret and shared utilities |
-| [`cmd/`](../cmd) | `fastconfctl`, `fastconfd` and independently versioned `fastconfgen` |
+| [`cmd/`](../cmd) | `fastconfctl`, `fastconfd` and `fastconfgen` (separate module, same coordinated release version) |
 | [`examples/`](../examples) | Complete programs, fixtures and transport reference implementations |
 | [`tests/`](../tests) | Public API integration scenarios and resource soak |
 | [`tools/`](../tools) | Repository checks and discovered module inventory |
@@ -44,9 +44,9 @@ The [extensions guide](getting-started/extensions.md) lists optional adapters;
 | Writer, reload, pipeline and decoding | [`reload.go`](../reload.go), [`pipeline.go`](../pipeline.go) |
 | Encoding, decode bridge and canonical hashing | [`encoding.go`](../encoding.go) |
 | Snapshots, provenance and diagnostics | [`state.go`](../state.go), [`diagnostics.go`](../diagnostics.go) |
-| Preview, recovery and callbacks | [`plan.go`](../plan.go), [`history.go`](../history.go), [`subscribe.go`](../subscribe.go) |
+| Preview and recovery | [`plan.go`](../plan.go), [`history.go`](../history.go) |
 | File/provider watches, notifiers and reconciliation | [`watch.go`](../watch.go) |
-| Lifecycle events and tracing | [`observe.go`](../observe.go) |
+| Lifecycle events, tracing and subscribers | [`observe.go`](../observe.go) |
 
 Initialization loads synchronously. Only `New` starts the writer, configured
 watchers, notifiers and periodic reconciliation; later reloads, plans and
@@ -65,12 +65,12 @@ specified in the [runtime contract](design/spec.md#reads-and-writes).
 ## Dependency direction
 
 ```text
-fastconf -> contracts, providerkit, codec, confmap, policy, internal/*
-providerkit -> contracts, confmap
+fastconf -> contracts, providers/support, codec, confmap, policy, internal/*
+providers/support -> contracts
 codec -> contracts
 transform -> confmap
-providers/* (root module) -> contracts, providerkit, codec, confmap, internal/*
-independent cloud provider modules -> contracts, providerkit, codec, confmap
+providers/* (root module) -> contracts, providers/support, codec, confmap, internal/*
+independent cloud provider modules -> contracts, providers/support, codec, confmap
 observe -> fastconf
 ```
 
@@ -84,8 +84,7 @@ optional external dependencies stay in their adapter modules.
 Submodules must use public packages rather than root-module `internal/`
 packages. `tools/check-repo.sh deps` enforces this boundary, allowing only
 each module's own internal packages. Shared logging adapter helpers live in
-the public `integrations/log/slogbridge` package, and shared provider helpers
-live in the public `providerkit` package while `contracts` stays pure declarations.
+the public `integrations/log/slogbridge` package. `providers/support` exports only the bounded read, safe error and load gate shared across module boundaries. Transport construction, polling and retry state, event delivery, env helpers and stream caches are private. Applications inject clients via the provider-specific `Doer` interfaces, not a shared transport abstraction. `contracts` contains declarations, not helper implementations.
 
 ## Tests and checks
 

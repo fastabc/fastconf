@@ -35,7 +35,7 @@ func (p *Policy[T]) Evaluate(_ context.Context, in policy.Input[T]) ([]policy.Vi
 		return nil, fmt.Errorf("cue: marshal: %w", err)
 	}
 	if err := p.schema.ValidateJSON(raw); err != nil {
-		return []policy.Violation{{
+		return []policy.Violation{{ //nolint:nilerr // A schema mismatch is a policy violation, not an evaluation failure.
 			Rule:     p.name,
 			Message:  err.Error(),
 			Severity: policy.SeverityError,

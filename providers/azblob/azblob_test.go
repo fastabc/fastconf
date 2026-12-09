@@ -257,3 +257,42 @@ func TestLoadWaitHonorsCancellation(t *testing.T) {
 		t.Fatal("active load ignored cancellation")
 	}
 }
+
+func TestNotModifiedRequiresAConditionalRequest(t *testing.T) {
+	// Seed data without a validator, then simulate a 304 from an API adapter.
+	srv := httptest.NewServer(&store{body: `{"key":"old"}`})
+	t.Cleanup(srv.Close)
+	client, err := sdk.NewClientWithNoCredential(srv.URL, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	api := &switchingClient{Client: client}
+	p, err := azblob.New(azblob.Config{Container: "configs", Key: "app.json"}, api)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Load(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	api.notModified = true
+	snap, err := p.Load(context.Background())
+	var response *azcore.ResponseError
+	if !errors.As(err, &response) || response.StatusCode != http.StatusNotModified || snap.Map != nil {
+		t.Fatalf("unconditional 304 returned snapshot=%+v error=%v", snap, err)
+	}
+}
+
+type switchingClient struct {
+	*sdk.Client
+	notModified bool
+}
+
+func (f *switchingClient) DownloadStream(ctx context.Context, container, key string, opts *sdk.DownloadStreamOptions) (sdk.DownloadStreamResponse, error) {
+	if f.notModified {
+		if opts.AccessConditions != nil {
+			return sdk.DownloadStreamResponse{}, errors.New("unexpected conditional request")
+		}
+		return sdk.DownloadStreamResponse{}, &azcore.ResponseError{StatusCode: http.StatusNotModified}
+	}
+	return f.Client.DownloadStream(ctx, container, key, opts)
+}

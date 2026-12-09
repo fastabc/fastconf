@@ -9,8 +9,9 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/envconfig"
 	envprovider "github.com/fastabc/fastconf/providers/env"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Provider loads .env files at PriorityDotEnv with env.DotReplacer by default.
@@ -107,7 +108,7 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 			}
 			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, err)
 		}
-		data, rerr := providerkit.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
+		data, rerr := support.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
 		_ = f.Close()
 		if rerr != nil {
 			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, rerr)
@@ -123,10 +124,10 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 					continue
 				}
 			}
-			providerkit.SetEnvValue(inner, pair.key, pair.value, p.prefix, p.replacer, p.coerce)
+			envconfig.SetEnvValue(inner, pair.key, pair.value, p.prefix, p.replacer, p.coerce)
 		}
 	}
-	return providerkit.GraftAt(inner, p.root), nil
+	return envconfig.GraftAt(inner, p.root), nil
 }
 
 // parseDotEnv parses .env file bytes and returns KEY → raw-string pairs. Keys retain their

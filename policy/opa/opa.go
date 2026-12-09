@@ -30,7 +30,8 @@ func New[T any](name, module string) (*Policy[T], error) {
 }
 
 // NewWithQuery compiles Rego using OPA v1 syntax. The query must yield
-// a string or array of strings; each element becomes one Violation.
+// a string or array of strings; each element becomes one Violation. Undefined
+// queries produce no violations. Other defined result types return an error.
 func NewWithQuery[T any](name, module, query string) (*Policy[T], error) {
 	q, err := rego.New(
 		rego.SetRegoVersion(ast.RegoV1),
@@ -70,12 +71,16 @@ func (p *Policy[T]) Evaluate(ctx context.Context, in policy.Input[T]) ([]policy.
 			switch v := e.Value.(type) {
 			case []any:
 				for _, item := range v {
-					if s, ok := item.(string); ok {
-						out = append(out, policy.Violation{Rule: p.name, Message: s, Severity: policy.SeverityError})
+					s, ok := item.(string)
+					if !ok {
+						return nil, fmt.Errorf("opa: expected denial message string, got %T", item)
 					}
+					out = append(out, policy.Violation{Rule: p.name, Message: s, Severity: policy.SeverityError})
 				}
 			case string:
 				out = append(out, policy.Violation{Rule: p.name, Message: v, Severity: policy.SeverityError})
+			default:
+				return nil, fmt.Errorf("opa: expected denial string or collection of strings, got %T", v)
 			}
 		}
 	}

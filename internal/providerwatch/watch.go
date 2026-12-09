@@ -1,19 +1,16 @@
-// Package providerkit provides reusable helpers for built-in, optional-module
-// and custom FastConf providers: bounded reads, sanitized error wrappers,
-// context-aware load gates, redirect-safe HTTP clients, streaming document
-// caches, nonblocking event offers, polling error reporters and retry backoff.
-package providerkit
+// Package providerwatch contains FastConf-owned watch and polling helpers.
+package providerwatch
 
 import (
 	"context"
+	"log/slog"
 	"maps"
 	"math/rand/v2"
-	"strings"
 	"sync"
 	"time"
 
-	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/internal/obs"
 )
 
 // Latest retains the most recently decoded streaming document. Callers must
@@ -55,35 +52,6 @@ func Offer(ch chan<- contracts.Event, ev contracts.Event) bool {
 	default:
 		return false
 	}
-}
-
-// GraftAt wraps inner below root, or returns inner when root is empty.
-func GraftAt(inner map[string]any, root []string) map[string]any {
-	if len(root) == 0 {
-		return inner
-	}
-	out := map[string]any{}
-	confmap.Set(out, root, inner)
-	return out
-}
-
-// SetEnvValue writes a matching environment key to the path chosen by replacer.
-func SetEnvValue(dst map[string]any, key, value, prefix string, replacer interface{ Replace(string) string }, coerce bool) {
-	key, ok := strings.CutPrefix(key, prefix)
-	if !ok || key == "" {
-		return
-	}
-	if path := replacer.Replace(key); path != "" {
-		confmap.SetDotted(dst, path, MaybeCoerce(value, coerce))
-	}
-}
-
-// MaybeCoerce converts scalar strings only when enabled.
-func MaybeCoerce(s string, enabled bool) any {
-	if !enabled {
-		return s
-	}
-	return confmap.Coerce(s, confmap.CoerceOptions{IgnoreCase: true})
 }
 
 // Backoff doubles Min up to Max; callers must set 0 < Min <= Max.
@@ -132,3 +100,27 @@ func (b *Backoff) Wait(ctx context.Context, lived, healthyWindow time.Duration) 
 
 // Reset makes the next delay Min again.
 func (b *Backoff) Reset() { b.cur = 0 }
+
+// PollReporter passes polling failure transitions to an optional handler: the
+// error when polls start failing and nil on the first success after that.
+// Errors after ctx is canceled are not polling failures. Handler panics are
+// logged without changing the poll result or interrupting polling. Use one value
+// per polling goroutine; it is not safe for concurrent use.
+type PollReporter struct {
+	Handler func(error)
+	failing bool
+}
+
+// Report records the result of one poll.
+func (r *PollReporter) Report(ctx context.Context, err error) {
+	if r.Handler == nil || ctx.Err() != nil || (err != nil) == r.failing {
+		return
+	}
+	r.failing = err != nil
+	defer func() {
+		if recover() != nil {
+			obs.GuardLogger(slog.Default()).Error("fastconf/providerwatch: polling error handler panicked")
+		}
+	}()
+	r.Handler(err)
+}

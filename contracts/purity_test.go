@@ -12,7 +12,7 @@ import (
 
 // TestContractsPackageRemainsPureDeclarations ensures the contracts package
 // stays limited to interface/value declarations and does not accumulate
-// runtime or I/O helpers (which belong in providerkit).
+// runtime or I/O helpers (which belong in providers/support).
 func TestContractsPackageRemainsPureDeclarations(t *testing.T) {
 	entries, err := os.ReadDir(".")
 	if err != nil {
@@ -41,7 +41,7 @@ func TestContractsPackageRemainsPureDeclarations(t *testing.T) {
 				t.Fatalf("unquote import in %s: %v", fname, err)
 			}
 			if !allowedImports[importPath] {
-				t.Errorf("%s imports outside the declarations allowlist: %q; move helpers to providerkit", fname, importPath)
+				t.Errorf("%s imports outside the declarations allowlist: %q; move helpers to providers/support", fname, importPath)
 			}
 		}
 		for _, decl := range file.Decls {
@@ -49,7 +49,7 @@ func TestContractsPackageRemainsPureDeclarations(t *testing.T) {
 			if !ok || fn.Recv == nil {
 				continue
 			}
-			t.Errorf("%s defines method %s; contracts must stay free of helper implementations (move to providerkit)", fname, fn.Name.Name)
+			t.Errorf("%s defines method %s; contracts must stay free of helper implementations (move to providers/support)", fname, fn.Name.Name)
 		}
 	}
 }

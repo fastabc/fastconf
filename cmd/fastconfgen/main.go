@@ -11,6 +11,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"unicode"
@@ -19,10 +20,18 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// version is injected at build time via `-ldflags "-X main.version=<tag>"`
-// by the dist pipeline. Default "dev" is reported when building from source
-// without -ldflags (e.g. `go install`).
-var version = "dev"
+// Set by the distribution build with -X main.version=<tag>.
+var version string
+
+func displayVersion() string {
+	if version != "" {
+		return version
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
+		return info.Main.Version
+	}
+	return "dev"
+}
 
 func main() {
 	in := flag.String("in", "", "input YAML/JSON file (default stdin)")
@@ -33,7 +42,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Printf("fastconfgen %s\n", version)
+		fmt.Printf("fastconfgen %s\n", displayVersion())
 		return
 	}
 
@@ -116,7 +125,7 @@ func normalizeYAMLValue(v any) any {
 }
 
 func renderSource(pkg, typ string, root map[string]any) ([]byte, error) {
-	if !token.IsIdentifier(pkg) || token.IsKeyword(pkg) {
+	if pkg == "_" || !token.IsIdentifier(pkg) || token.IsKeyword(pkg) {
 		return nil, fmt.Errorf("-pkg %q is not a valid Go identifier", pkg)
 	}
 	if err := validateTypeIdent(typ); err != nil {
@@ -322,6 +331,8 @@ func mergeSampleValue(a, b any) any {
 		return false
 	case "int64":
 		return int64(0)
+	case "uint64":
+		return uint64(0)
 	case "float64":
 		return float64(0)
 	default:

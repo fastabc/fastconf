@@ -1,26 +1,17 @@
 # Releasing FastConf
 
-The API gate compares the candidate with the previous stable release (or `BASE=none` when establishing a new baseline, as in v1.8.0).
-The public v1.0.0 proxy content conflicts with its immutable Go
-checksum record, so that version cannot be corrected. Optional integrations live in separate Go modules; all
-modules use the same release version. Discover modules and minimum Go versions
-directly from their manifests:
+FastConf releases the root library and all independently published Go modules
+at one version and one commit. Discover the root and satellite modules from their
+manifests, rather than keeping a second list:
 
 ```sh
 bash tools/modules.sh list
 bash tools/modules.sh matrix
 ```
 
-Root tags use `vX.Y.Z`; satellite tags use `<directory>/vX.Y.Z`.
-Logging adapters,
-Prometheus and OpenTelemetry retain separate leaf modules.
-
-`secrets/age` is a new independent module in v1.6.0. It needs its own
-`secrets/age/vX.Y.Z` tag at the same commit as the root release, even though it
-does not import the root module. For example, a v1.6.0 release includes both
-`v1.6.0` and `secrets/age/v1.6.0`. The discovery, tagging and release-validation
-scripts already include it; no manual module list or separate GitHub Release
-is needed. Its minimum Go version is 1.26; the root module remains at Go 1.25.
+Use `vX.Y.Z` for the root and `<directory>/vX.Y.Z` for a satellite (including
+modules such as `secrets/age` and `cmd/fastconfgen` that do not depend on the
+root). The benchmark module is not published; the matrix reports module minimums.
 
 ## Prepare and verify
 
@@ -42,7 +33,8 @@ Prepare and verify a release as follows:
 
 ```sh
 export GOPROXY=direct
-export GOTOOLCHAIN=go1.26.11
+go version  # use Go 1.26.11 or a newer patched toolchain from PATH
+export GOTOOLCHAIN=local
 make tidy VERSION=v1.8.0
 make check VERSION=v1.8.0
 make lint VERSION=v1.8.0
@@ -84,8 +76,11 @@ path and migration notes. Tests and review must also cover behavioral changes.
 establishes a new baseline because public v1.0.0 proxy content conflicts with its
 immutable checksum record. The v1.4.0 release establishes another baseline:
 fields of the unexported option struct, which gorelease reaches through
-`Option`, were renamed. The v1.8.0 release establishes a new baseline (`BASE=none`)
-for its legacy shim removal and option API standardization.
+`Option`, were renamed. For v1.8.0 this repository deliberately uses `BASE=none`
+while removing legacy APIs. **That skips comparison with v1.7.0 and does not certify backward
+compatibility.** See the [v1.8.0 migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
+before changing dependency pins. Public users following normal Go semantic
+versioning should not treat this candidate as a drop-in minor upgrade.
 Advance `BASE` to the latest stable tag when preparing the next release so that
 newer modules and exports are also checked. For v1.8.0 run:
 
@@ -118,14 +113,25 @@ CI tests each at that floor. Use `tools/modules.sh matrix` rather than maintaini
 a separate version table.
 
 Build and scan v1.8.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
-is affected by GO-2026-6859 in net/http. For local commands, set
-`GOTOOLCHAIN=go1.26.11`; the library module Go minimums stay unchanged.
+is affected by GO-2026-6859 in net/http. Use the patched Go executable on `PATH` with `GOTOOLCHAIN=local` for candidate
+checks. When using asdf, put the directory from `asdf which go` on `PATH` before
+the shims so temporary candidate checkouts use the same binary. The library
+module Go minimums stay unchanged.
 
 Run the vulnerability check before every release and record the toolchain,
 database date and target platform. Require no reachable vulnerabilities in any
 module; distinguish module/package-only findings from reachable calls. After
 publication, `make vulnerabilities` scans independently resolved dependencies.
 Historical scans do not validate a later source or dependency set.
+
+The root-tag workflow checks out the pushed revision, verifies the satellite
+tags point to that commit, and runs the same isolated-candidate scan on Linux
+with CGO disabled. A scan failure, including an unavailable vulnerability
+database, blocks artifact publication. The validation and build job has read
+permissions only. Its artifact and commit are carried into the dependent
+publish job, which verifies the commit and checksums before uploading. Because
+pushing a public module tag already exposes its Go source version, the workflow
+is a second gate for release assets, not a substitute for the pre-push checks.
 
 The default scan covers the host platform. Check other release targets with a
 host-built scanner; setting `GOOS` while installing the scanner would build a
@@ -139,11 +145,14 @@ bash tools/check-candidate.sh env GOOS=windows GOARCH=amd64 \
 
 ## Tagging
 
-After preparing the v1.8.0 release commit and changelog section, preview and publish its module tags from a clean checkout:
+After preparing the v1.8.0 release commit and changelog section, preview the
+tags from a clean checkout. The command without `--push` creates local annotated
+tags only. Pass `--push` only when you intend to publish.
 
 ```sh
 bash tools/tag-release.sh v1.8.0 --dry-run
-bash tools/tag-release.sh v1.8.0 --push
+bash tools/tag-release.sh v1.8.0         # local tags only
+bash tools/tag-release.sh v1.8.0 --push  # publish remotely
 ```
 
 The script validates the exact changelog section and all version pins before creating tags at one commit. It
@@ -174,7 +183,15 @@ make dist VERSION=v1.8.0
 make dist-verify
 ```
 
-Use `fastconfctl version` or `fastconfgen -version` to inspect those binaries.
-The running daemon reports its version at `GET /version`; `fastconfd` has no
-version subcommand. `make dist-clean` removes build artifacts.
-Extend the matrix with `make dist EXTRA_TARGETS="freebsd/amd64 linux/386"`.
+Use `fastconfd -version`, `fastconfctl version`, or `fastconfgen -version` to
+inspect binaries. The daemon exposes the same binary version at `GET /version`.
+Release archives use the linker's explicit tag; `go install ...@vX.Y.Z` uses
+Go's main-module build information. A checkout build may display a Go-generated
+revision or `+dirty` suffix. The SDK also supports `dev-<revision>[-dirty]`
+when only FastConf's own VCS metadata is available; with neither it shows `dev`.
+Applications embedding the library can call `fastconf.Version()` to read the
+linked FastConf module version (not the application's own version). Do not
+hardcode the release tag in a library version constant.
+
+`make dist-clean` removes build artifacts. Extend the matrix with
+`make dist EXTRA_TARGETS="freebsd/amd64 linux/386"`.

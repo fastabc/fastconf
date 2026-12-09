@@ -4,7 +4,7 @@ Independent optional module; Go 1.26 or newer. The root module has no age depend
 
 This module was added in v1.6.0 and is not included in the root module archive.
 Its release tag is `secrets/age/vX.Y.Z`, coordinated with the root `vX.Y.Z` tag.
-Install v1.7.0 with `go get github.com/fastabc/fastconf/secrets/age@v1.7.0`.
+For v1.8.0, after tag publication: `go get github.com/fastabc/fastconf/secrets/age@v1.8.0`.
 From a checkout, run the [local example](../../examples/age/README.md) through
 the repository's temporary workspace.
 

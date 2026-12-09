@@ -52,8 +52,8 @@ if err != nil {
 ```
 
 Policies are compiled with Rego v1 syntax (`ast.RegoV1`). The default query is
-`data.fastconf.deny`. Each returned denial string becomes an error-severity
-violation. `NewWithQuery` selects an application-specific query.
+`data.fastconf.deny`. An undefined result or empty list yields no findings. Each returned denial string becomes an error-severity
+violation. A defined result of another type (including an array containing a non-string) returns an evaluation error; it is not an allow decision. `NewWithQuery` selects an application-specific query.
 See its [contract tests](../../../policy/opa/opa_test.go).
 
 CUE import: `cuepol "github.com/fastabc/fastconf/cue/policy"`:

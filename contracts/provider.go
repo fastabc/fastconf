@@ -16,8 +16,8 @@ type Provider interface {
 	Name() string
 
 	// Load returns a one-shot snapshot of this provider's contribution.
-	// Snapshot.Map MUST NOT be retained or mutated by the caller; the
-	// provider remains the owner.
+	// Unless Snapshot.Owned is true, the provider retains ownership: the
+	// caller must copy Map before retaining or modifying its contents.
 	Load(ctx context.Context) (Snapshot, error)
 }
 
@@ -31,7 +31,8 @@ type Watcher interface {
 	Watch(ctx context.Context, from string) (<-chan Event, error)
 }
 
-// Snapshot is a provider-owned document. Revision is retained for source and
+// Snapshot is a document borrowed from the provider unless Owned is set.
+// Revision is retained for source and
 // commit diagnostics; Watch resumption uses Event.Revision instead. Stale marks
 // unverified freshness, which is logged and included in source diagnostics.
 type Snapshot struct {

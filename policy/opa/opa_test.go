@@ -97,3 +97,24 @@ func TestPolicy_Errors(t *testing.T) {
 		t.Fatalf("Evaluate=%v; want marshal error", err)
 	}
 }
+
+func TestDefinedQueryResultMustContainOnlyDenialMessages(t *testing.T) {
+	for name, expression := range map[string]string{
+		"boolean": "true", "object": `{"detail":"private-value"}`,
+		"mixed": `["first", {"detail":"private-value"}]`, "null": "null",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, err := opa.New[cfg]("rules", "package fastconf\ndeny := "+expression)
+			if err != nil {
+				t.Fatal(err)
+			}
+			violations, err := p.Evaluate(context.Background(), policy.Input[cfg]{Config: &cfg{}})
+			if err == nil || len(violations) != 0 {
+				t.Fatalf("unexpected policy result: violations=%d error=%v", len(violations), err)
+			}
+			if strings.Contains(err.Error(), "private-value") {
+				t.Fatal("query data must not be included in errors")
+			}
+		})
+	}
+}

@@ -22,7 +22,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Config holds S3 object selection settings. Bucket and Key are required.
@@ -52,7 +52,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	client       API
 	maxBodyBytes int64
-	loadGate     providerkit.LoadGate
+	loadGate     support.LoadGate
 
 	etag     string
 	lastBody map[string]any
@@ -103,7 +103,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		codec:        dec,
 		client:       client,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     providerkit.NewLoadGate(),
+		loadGate:     support.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -144,20 +144,20 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 
 	out, err := p.client.GetObject(ctx, in)
 	if err != nil {
-		if isNotModified(err) {
+		if in.IfNoneMatch != nil && isNotModified(err) {
 			return contracts.Snapshot{Map: confmap.DeepClone(p.lastBody), Revision: p.etag, Owned: true}, nil
 		}
-		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: get "+p.name+" failed", err)
+		return contracts.Snapshot{}, support.SafeError("fastconf/s3: get "+p.name+" failed", err)
 	}
 	defer func() { _ = out.Body.Close() }()
-	body, err := providerkit.ReadAllMax(out.Body, p.maxBodyBytes)
+	body, err := support.ReadAllMax(out.Body, p.maxBodyBytes)
 	if err != nil {
-		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: read "+p.name+" failed", err)
+		return contracts.Snapshot{}, support.SafeError("fastconf/s3: read "+p.name+" failed", err)
 	}
 
 	m, derr := p.codec.Decode(body)
 	if derr != nil {
-		return contracts.Snapshot{}, providerkit.SafeError("fastconf/s3: decode "+p.name+" failed", derr)
+		return contracts.Snapshot{}, support.SafeError("fastconf/s3: decode "+p.name+" failed", derr)
 	}
 
 	p.etag = aws.ToString(out.ETag)

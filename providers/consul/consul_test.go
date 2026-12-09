@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net/http"
 	nethttp "net/http"
 	"net/http/httptest"
 	"reflect"
@@ -345,13 +344,13 @@ func TestCredentialRedirectIsolation(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		p.client.(*http.Client).Transport = origin.Client().Transport
+		p.client.(*nethttp.Client).Transport = origin.Client().Transport
 		return p
 	})
 }
 
 func TestInjectedClientIsNotMutated(t *testing.T) {
-	client := &http.Client{}
+	client := &nethttp.Client{}
 	_, err := New("http://localhost", "app", WithClient(client))
 	if err != nil {
 		t.Fatal(err)

@@ -250,3 +250,20 @@ func TestRenderSource_CompilesWithSuffixCollisions(t *testing.T) {
 		t.Fatalf("generated source does not compile: %v\n%s\n---\n%s", err, out, src)
 	}
 }
+
+func TestRenderSourceRejectsBlankPackage(t *testing.T) {
+	if src, err := renderSource("_", "Config", nil); err == nil {
+		t.Fatalf("generated invalid blank package name: %s", src)
+	}
+}
+
+func TestRepeatedUnsignedSampleFieldsRetainUint64(t *testing.T) {
+	items := []any{map[string]any{"id": uint64(1) << 63}, map[string]any{"id": ^uint64(0)}}
+	src, err := renderSource("config", "Config", map[string]any{"items": items})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(src), "ID uint64") {
+		t.Fatalf("unsigned ID type lost while merging adjacent samples:\n%s", src)
+	}
+}

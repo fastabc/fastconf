@@ -5,6 +5,8 @@ package main
 import (
 	"fmt"
 	"os"
+
+	"github.com/fastabc/fastconf"
 )
 
 const usage = `fastconfctl <command> [flags]
@@ -18,10 +20,8 @@ Commands:
 
 Run 'fastconfctl <command> -h' for command-specific flags.`
 
-// version is injected at build time via `-ldflags "-X main.version=<tag>"`
-// by the dist pipeline. Default "dev" is reported when building from source
-// without -ldflags (e.g. `go install`).
-var version = "dev"
+// Set by the distribution build with -X main.version=<tag>.
+var version string
 
 func main() {
 	if len(os.Args) < 2 {
@@ -40,7 +40,11 @@ func main() {
 	case "explain":
 		err = runExplain(args)
 	case "version", "-v", "--version":
-		fmt.Printf("fastconfctl %s\n", version)
+		tag := version
+		if tag == "" {
+			tag = fastconf.Version()
+		}
+		fmt.Printf("fastconfctl %s\n", tag)
 		return
 	case "-h", "--help", "help":
 		fmt.Println(usage)

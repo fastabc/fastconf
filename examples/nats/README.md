@@ -6,9 +6,7 @@ notifications. It is not a standalone command or a supported NATS client adapter
 - [Implementation](nats.go): provide `Conn.Subscribe` and `SubscribeFrom`; replay
   and revisions depend on the adapter. Failed resume falls back cold with `Gap`.
 - [Tests](nats_test.go): use transport doubles; no NATS service is needed.
-- [Shared helper](../../providerkit/providerkit.go): imports `Latest` and
-  `Offer` directly from the public `github.com/fastabc/fastconf/providerkit`
-  package, so copied providers compile in external applications without extra glue.
+- This in-repository reference uses internal helpers for the latest snapshot and non-blocking event delivery. Run it here as written. If adapting it into another module, implement those two behaviors locally; they are not public FastConf APIs. See the [custom provider guide](../../docs/cookbook/sources/custom-provider.md) for the supported contract.
 
 Before the first valid message, `Load` returns an empty stale snapshot. Supply
 valid base configuration or implement an initial fetch. Malformed documents are

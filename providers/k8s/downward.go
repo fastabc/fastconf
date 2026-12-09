@@ -18,7 +18,7 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Default Downward API file paths set by the Kubernetes documentation.
@@ -185,7 +185,7 @@ func (p *Provider) loadBucket(path string, mode MetadataMode) (map[string]any, e
 		}
 		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)
 	}
-	data, err := providerkit.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
+	data, err := support.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
 	_ = f.Close()
 	if err != nil {
 		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)

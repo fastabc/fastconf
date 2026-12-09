@@ -20,10 +20,15 @@ import (
 	"github.com/fastabc/fastconf/cmd/internal/cli"
 )
 
-// version is injected at build time via `-ldflags "-X main.version=<tag>"`
-// by the dist pipeline. Default "dev" is reported when building from source
-// without -ldflags (e.g. `go install`).
-var version = "dev"
+// Set by the distribution build with -X main.version=<tag>.
+var version string
+
+var displayVersion = func() string {
+	if version != "" {
+		return version
+	}
+	return fastconf.Version()
+}()
 
 func main() {
 	f, err := parseFlags(os.Args[1:], os.Getenv, os.Stderr)
@@ -34,7 +39,7 @@ func main() {
 		os.Exit(2)
 	}
 	if f.showVersion {
-		fmt.Printf("fastconfd %s\n", version)
+		fmt.Printf("fastconfd %s\n", displayVersion)
 		return
 	}
 	flags := f.cli

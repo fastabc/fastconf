@@ -9,7 +9,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // ResolverPrefix identifies a Vault KV v2 field reference.
@@ -44,7 +44,7 @@ func (r *Resolver) Resolve(ctx context.Context, body string) (string, error) {
 	path = strings.Join(parts, "/")
 	p := r.provider
 	if err := p.ensureToken(ctx); err != nil {
-		return "", providerkit.SafeError("vault resolver: login failed", err)
+		return "", support.SafeError("vault resolver: login failed", err)
 	}
 	data, _, err := p.readDataAt(ctx, path)
 	var status *dataStatusError
@@ -53,12 +53,12 @@ func (r *Resolver) Resolve(ctx context.Context, body string) (string, error) {
 		p.token = ""
 		p.mu.Unlock()
 		if err := p.ensureToken(ctx); err != nil {
-			return "", providerkit.SafeError("vault resolver: login failed", err)
+			return "", support.SafeError("vault resolver: login failed", err)
 		}
 		data, _, err = p.readDataAt(ctx, path)
 	}
 	if err != nil {
-		return "", providerkit.SafeError("vault resolver: read failed", err)
+		return "", support.SafeError("vault resolver: read failed", err)
 	}
 	value, ok := data[key]
 	if !ok {

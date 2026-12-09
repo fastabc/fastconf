@@ -20,12 +20,16 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/providerhttp"
+	"github.com/fastabc/fastconf/internal/providerwatch"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Doer matches *nethttp.Client; injected for tests / instrumented transports / Vault Agent
 // sidecars.
-type Doer = providerkit.Doer
+type Doer = interface {
+	Do(*nethttp.Request) (*nethttp.Response, error)
+}
 
 // Provider implements contracts.Provider for KV v2 secrets.
 type Provider struct {
@@ -40,7 +44,7 @@ type Provider struct {
 	maxBodyBytes int64
 	client       Doer
 	onError      func(error)
-	loadGate     providerkit.LoadGate
+	loadGate     support.LoadGate
 
 	// version is the last version Load read successfully. loadStarts numbers
 	// Load calls; loadedThrough is the highest number that has finished. A
@@ -55,7 +59,7 @@ type Provider struct {
 	auth        Auth
 	renewBefore time.Duration
 	tokenTTL    atomic.Int64 // nanoseconds
-	loginGate   providerkit.LoadGate
+	loginGate   support.LoadGate
 }
 
 // Option mutates a Provider during construction.
@@ -116,10 +120,10 @@ func New(addr, path, token string, opts ...Option) (*Provider, error) {
 		separator:    ".",
 		interval:     30 * time.Second,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     providerkit.NewLoadGate(),
+		loadGate:     support.NewLoadGate(),
 		renewBefore:  30 * time.Second,
-		client:       providerkit.HTTPClient(10 * time.Second),
-		loginGate:    providerkit.NewLoadGate(),
+		client:       providerhttp.HTTPClient(10 * time.Second),
+		loginGate:    support.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -175,7 +179,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	p.loadedThrough = max(p.loadedThrough, seq)
 	p.mu.Unlock()
 	if err != nil {
-		return contracts.Snapshot{}, providerkit.SafeError("vault: load failed", err)
+		return contracts.Snapshot{}, support.SafeError("vault: load failed", err)
 	}
 	var rev string
 	if version > 0 {
@@ -218,7 +222,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 	tick := time.NewTicker(p.interval)
 	defer tick.Stop()
-	reporter := providerkit.PollReporter{Handler: p.onError}
+	reporter := providerwatch.PollReporter{Handler: p.onError}
 	var notified int
 	var notifiedAt uint64 // loadStarts when notified was sent
 	for {
@@ -229,7 +233,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		}
 		v, err := p.readMetadataVersion(ctx)
 		if err != nil {
-			err = providerkit.SafeError("vault: metadata poll failed", err)
+			err = support.SafeError("vault: metadata poll failed", err)
 		}
 		reporter.Report(ctx, err)
 		if err != nil || v == 0 {
@@ -312,7 +316,7 @@ func (p *Provider) readDataAt(ctx context.Context, path string) (map[string]any,
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
 		return nil, 0, &dataStatusError{code: resp.StatusCode, body: strings.TrimSpace(string(body))}
 	}
-	body, err := providerkit.ReadAllMax(resp.Body, p.maxBodyBytes)
+	body, err := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
 		return nil, 0, fmt.Errorf("vault: read body: %w", err)
 	}
@@ -366,7 +370,7 @@ func (p *Provider) readMetadataVersionOnce(ctx context.Context) (int, int, error
 	if resp.StatusCode != nethttp.StatusOK {
 		return 0, resp.StatusCode, fmt.Errorf("vault metadata: status %d", resp.StatusCode)
 	}
-	body, err := providerkit.ReadAllMax(resp.Body, p.maxBodyBytes)
+	body, err := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
 		return 0, resp.StatusCode, fmt.Errorf("vault metadata: read body: %w", err)
 	}

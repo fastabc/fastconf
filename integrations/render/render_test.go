@@ -318,3 +318,163 @@ func TestHTTPGet_DoesNotFollowRedirect(t *testing.T) {
 		t.Fatal("expected cancellation")
 	}
 }
+
+func TestWire_InitialRendererPanicPreservesFile(t *testing.T) {
+	mgr := newVersionedManager(t)
+	out := filepath.Join(t.TempDir(), "out")
+	testutil.WriteFile(t, out, "pre-existing content")
+	var report error
+	cancel, err := Wire(mgr, RendererFunc[versioned](func(*versioned) ([]byte, error) {
+		panic("fixture renderer panic")
+	}), out, Options{Async: true, OnError: func(err error) {
+		report = err
+		panic("fixture error reporter panic")
+	}})
+	if cancel != nil {
+		cancel()
+		t.Fatal("Wire returned a live worker despite initial renderer failure")
+	}
+	if !errors.Is(err, fastconf.ErrPanic) || report != err {
+		t.Fatalf("Wire error = %v, report = %v; want the same ErrPanic", err, report)
+	}
+	if got, err := os.ReadFile(out); err != nil || string(got) != "pre-existing content" {
+		t.Fatalf("file=%q, err=%v; initial renderer failure must leave it alone", got, err)
+	}
+}
+
+func TestWire_CallbackPanicsDoNotStopLaterGenerations(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run("async="+strconv.FormatBool(async), func(t *testing.T) {
+			mgr := newVersionedManager(t)
+			out := filepath.Join(t.TempDir(), "out")
+			reports := make(chan error, 2)
+			updated := make(chan string, 2)
+			renderer := RendererFunc[versioned](func(v *versioned) ([]byte, error) {
+				if v.V == 2 {
+					panic("fixture renderer panic")
+				}
+				return renderV(v)
+			})
+			cancel, err := Wire(mgr, renderer, out, Options{
+				Async:         async,
+				SkipFirstHook: true,
+				OnError: func(err error) {
+					reports <- err
+					panic("fixture error reporter panic")
+				},
+			}, func(context.Context, string) error {
+				if mgr.Get().V == 3 {
+					panic("fixture hook panic")
+				}
+				return nil
+			}, func(_ context.Context, path string) error {
+				got, err := os.ReadFile(path)
+				if err != nil {
+					return err
+				}
+				updated <- string(got)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer cancel()
+			reload := func(v int) {
+				t.Helper()
+				if err := mgr.Reload(context.Background(), fastconf.WithOverride(map[string]any{"v": v})); err != nil {
+					t.Fatalf("reload v=%d: %v", v, err)
+				}
+			}
+			wantPanicReport := func(stage string) {
+				t.Helper()
+				select {
+				case err := <-reports:
+					prefix := "render: "
+					if stage == "hook" {
+						prefix += "hook: "
+					}
+					if !errors.Is(err, fastconf.ErrPanic) || err.Error() != prefix+fastconf.ErrPanic.Error()+" in "+stage {
+						t.Fatalf("report = %v; want sanitized %s panic", err, stage)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("no report for %s panic", stage)
+				}
+			}
+			wantUpdated := func(want string) {
+				t.Helper()
+				select {
+				case got := <-updated:
+					if got != want {
+						t.Fatalf("next hook read %q; want %q", got, want)
+					}
+				case <-time.After(5 * time.Second):
+					t.Fatalf("next hook did not run for %q", want)
+				}
+			}
+			reload(2)
+			wantPanicReport("renderer")
+			if got, err := os.ReadFile(out); err != nil || string(got) != "1" {
+				t.Fatalf("file=%q, err=%v; renderer panic must preserve generation 1", got, err)
+			}
+			reload(3)
+			wantPanicReport("hook")
+			wantUpdated("3") // later hook observes the completed write
+			reload(4)
+			wantUpdated("4") // neither callback panic stops the next generation
+			done := make(chan struct{})
+			go func() { cancel(); close(done) }()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Fatal("render worker did not stop")
+			}
+		})
+	}
+}
+
+func TestWire_HookDeadlinesArePerInvocation(t *testing.T) {
+	mgr := newVersionedManager(t)
+	out := filepath.Join(t.TempDir(), "out")
+	const timeout = 25 * time.Millisecond
+	checked := make(chan error, 2) // initial and async hooks
+	var first, second context.Context
+	cancel, err := Wire(mgr, RendererFunc[versioned](renderV), out, Options{Async: true, HookTimeout: timeout},
+		func(ctx context.Context, _ string) error {
+			first = ctx
+			<-ctx.Done()
+			return nil
+		}, nil, func(ctx context.Context, _ string) error {
+			second = ctx
+			return nil
+		}, func(context.Context, string) error {
+			firstDeadline, firstOK := first.Deadline()
+			secondDeadline, secondOK := second.Deadline()
+			if !firstOK || !secondOK || secondDeadline.Sub(firstDeadline) < timeout {
+				checked <- errors.New("second hook did not get its own full timeout after the first expired")
+			} else if !errors.Is(second.Err(), context.Canceled) {
+				checked <- errors.New("second hook context was not canceled on return")
+			} else {
+				checked <- nil
+			}
+			return nil
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cancel()
+	for _, v := range []int{1, 2} {
+		if v == 2 {
+			if err := mgr.Reload(context.Background(), fastconf.WithOverride(map[string]any{"v": v})); err != nil {
+				t.Fatal(err)
+			}
+		}
+		select {
+		case err := <-checked:
+			if err != nil {
+				t.Errorf("generation %d: %v", v, err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("generation %d: hooks did not finish", v)
+		}
+	}
+}

@@ -105,7 +105,8 @@ func WithFS(f fs.FS) Option { return func(o *options) { o.fsys = f } }
 func WithStrictMerge() Option { return func(o *options) { o.strict = true } }
 
 // WithLogger replaces the default silent logger, including UnknownWarn output.
-// A nil logger fails construction.
+// A nil logger fails construction. Panics from the supplied telemetry sink
+// do not affect configuration operations.
 func WithLogger(l *slog.Logger) Option {
 	return func(o *options) {
 		if l == nil {
@@ -113,7 +114,7 @@ func WithLogger(l *slog.Logger) Option {
 				fmt.Errorf("%w: WithLogger(nil)", fcerr.ErrFastConf))
 			return
 		}
-		o.logger = l
+		o.logger = obs.GuardLogger(l)
 	}
 }
 

@@ -18,30 +18,38 @@ defaults:
 env:
   GOWORK: "off"
   GOFLAGS: "-mod=readonly"
+  GOTOOLCHAIN: local
   VERSION: ${{ github.ref_name }}
 
 jobs:
-  release:
-    name: Validate, build and publish
+  validate:
+    name: Scan, validate and build
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
+    timeout-minutes: 45
+    outputs:
+      commit: ${{ steps.tags.outputs.commit }}
+      artifact-name: ${{ steps.bundle.outputs.name }}
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
+          persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: "1.26.x"
           check-latest: true
           cache-dependency-path: "**/go.sum"
       - name: Validate coordinated module tags
+        id: tags
         run: |
+          commit="$(git rev-parse HEAD)"
+          test "$commit" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
           bash tools/tag-release.sh "$VERSION" --dry-run > "$RUNNER_TEMP/release-tags"
           while IFS= read -r tag; do
-            test "$(git rev-parse "$tag^{commit}")" = "$(git rev-parse HEAD)"
+            test "$(git rev-parse "$tag^{commit}")" = "$commit"
           done < "$RUNNER_TEMP/release-tags"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - name: Repository checks
         run: make check
       - name: Extract release notes from changelog
@@ -50,18 +58,57 @@ jobs:
         run: make api-check API_VERSION="$VERSION"
       - name: Test candidate modules
         run: make test-candidate
+      - name: Check candidate vulnerabilities
+        env:
+          CGO_ENABLED: "0"
+        run: bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
       - name: Build release archives
         run: make dist
       - name: Verify release checksums
         run: make dist-verify
+      - name: Stage validated release bundle
+        id: bundle
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-bundle"
+          cp dist/*.tar.gz dist/*.zip dist/SHA256SUMS "$RUNNER_TEMP/release-bundle/"
+          cp "$RUNNER_TEMP/release-notes.md" "$RUNNER_TEMP/release-bundle/"
+          git rev-parse HEAD > "$RUNNER_TEMP/release-bundle/COMMIT"
+          echo "name=fastconf-release-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.bundle.outputs.name }}
+          path: ${{ runner.temp }}/release-bundle/
+          if-no-files-found: error
+          retention-days: 3
+
+  publish:
+    name: Publish validated archives
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.validate.outputs.artifact-name }}
+          path: ${{ runner.temp }}/release-bundle
+      - name: Verify bundle commit and checksums
+        working-directory: ${{ runner.temp }}/release-bundle
+        env:
+          CANDIDATE_COMMIT: ${{ needs.validate.outputs.commit }}
+        run: |
+          test -n "$CANDIDATE_COMMIT"
+          test "$(cat COMMIT)" = "$CANDIDATE_COMMIT"
+          sha256sum -c SHA256SUMS
       - name: Publish release assets
         uses: softprops/action-gh-release@v2
         with:
           files: |
-            dist/*.tar.gz
-            dist/*.zip
-            dist/SHA256SUMS
+            ${{ runner.temp }}/release-bundle/*.tar.gz
+            ${{ runner.temp }}/release-bundle/*.zip
+            ${{ runner.temp }}/release-bundle/SHA256SUMS
           fail_on_unmatched_files: true
-          body_path: ${{ runner.temp }}/release-notes.md
+          body_path: ${{ runner.temp }}/release-bundle/release-notes.md
           prerelease: ${{ contains(github.ref_name, '-') }}
           make_latest: ${{ contains(github.ref_name, '-') && 'false' || 'true' }}

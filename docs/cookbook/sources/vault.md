@@ -49,7 +49,8 @@ Failed metadata polls are retried at the next interval. `WithErrorHandler`
 receives the error when polls start failing and nil when they recover; repeated
 failures and canceled watches are not reported, and displayed errors omit
 response details. Auth renewal failures are retried separately and not reported
-through it. The handler must not block or panic.
+through it. Keep the handler non-blocking because it runs on the polling
+goroutine; a handler panic does not stop polling.
 The provider does not currently expose a
 resumable revision cursor; if you need disconnect resume semantics, wrap
 Vault in a custom provider whose `Watch(ctx, from)` honors the revision.

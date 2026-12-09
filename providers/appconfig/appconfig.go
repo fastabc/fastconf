@@ -14,7 +14,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // API is implemented by *appconfigdata.Client.
@@ -42,7 +42,7 @@ type Provider struct {
 	client   API
 	decoder  contracts.Decoder
 	maxBytes int64
-	loadGate providerkit.LoadGate
+	loadGate support.LoadGate
 	token    string
 	nextPoll time.Time
 	data     map[string]any
@@ -87,7 +87,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		client:   client,
 		maxBytes: contracts.DefaultMaxBodyBytes,
 		now:      time.Now,
-		loadGate: providerkit.NewLoadGate(),
+		loadGate: support.NewLoadGate(),
 	}
 	if cfg.Codec != "" {
 		var err error
@@ -195,7 +195,7 @@ func (p *Provider) snapshot() (contracts.Snapshot, error) {
 }
 
 func (p *Provider) fail(operation string, err error) (contracts.Snapshot, error) {
-	p.lastErr = providerkit.SafeError("fastconf/appconfig: "+operation+" failed", err)
+	p.lastErr = support.SafeError("fastconf/appconfig: "+operation+" failed", err)
 	return contracts.Snapshot{}, p.lastErr
 }
 

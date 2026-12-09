@@ -48,6 +48,22 @@ func TestAddPathWatchesParentOnce(t *testing.T) {
 	}
 }
 
+func TestRelevantEventHiddenPaths(t *testing.T) {
+	dir := t.TempDir()
+	w := &Watcher{want: map[string]struct{}{
+		dir:                        {},
+		filepath.Join(dir, ".env"): {},
+		filepath.Join(dir, ".settings", "config.yaml"): {},
+	}}
+	for name, want := range map[string]bool{
+		".env": true, ".settings": true, ".env.swp": false, ".unrelated": false,
+	} {
+		if got := w.relevantEvent(fsnotify.Event{Name: filepath.Join(dir, name), Op: fsnotify.Write}); got != want {
+			t.Errorf("relevantEvent(%q) = %t; want %t", name, got, want)
+		}
+	}
+}
+
 func TestTrackReRegistersRecreatedDir(t *testing.T) {
 	root := t.TempDir()
 	dir := filepath.Join(root, "base")

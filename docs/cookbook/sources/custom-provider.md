@@ -1,7 +1,13 @@
 # Custom providers
 
+Use `contracts.Provider` for the interface. Import `providers/support`
+(`package support`) for bounded reads, sanitized errors or cancelable
+serialization (`NewLoadGate`). Keep retry policy, polling state, event delivery
+and transport selection in the adapter. Existing HTTP-based providers accept
+their own client interfaces.
+
 This complete program loads a small document from a custom source using
-`providerkit.ReadAllMax` and `providerkit.SafeError`:
+`support.ReadAllMax` and `support.SafeError`:
 
 ```go
 package main
@@ -14,7 +20,7 @@ import (
 
     "github.com/fastabc/fastconf"
     "github.com/fastabc/fastconf/contracts"
-    "github.com/fastabc/fastconf/providerkit"
+    "github.com/fastabc/fastconf/providers/support"
 )
 
 type document struct{}
@@ -27,13 +33,13 @@ func (document) Load(ctx context.Context) (contracts.Snapshot, error) {
     if err := ctx.Err(); err != nil {
         return contracts.Snapshot{}, err
     }
-    body, err := providerkit.ReadAllMax(strings.NewReader(`{"port":8080}`), 0)
+    body, err := support.ReadAllMax(strings.NewReader(`{"port":8080}`), 0)
     if err != nil {
-        return contracts.Snapshot{}, providerkit.SafeError("custom: read failed", err)
+        return contracts.Snapshot{}, support.SafeError("custom: read failed", err)
     }
     var tree map[string]any
     if err := json.Unmarshal(body, &tree); err != nil {
-        return contracts.Snapshot{}, providerkit.SafeError("custom: decode failed", err)
+        return contracts.Snapshot{}, support.SafeError("custom: decode failed", err)
     }
     return contracts.Snapshot{Map: tree}, nil
 }
@@ -74,7 +80,9 @@ prints only your message while retaining the cause for `errors.Is`/`errors.As`.
 Keep credentials and payloads out of that message; printing an unwrapped SDK
 error can expose them again.
 
-The provider owns its returned map; the manager clones it before merging.
+The manager clones returned maps by default. Set `Snapshot.Owned` only when
+transferring exclusive ownership of the map and every nested value; do not
+retain mutable references or reuse the map across calls.
 A nil `Map` contributes no keys but still appears in `Sources()`, and a
 non-empty `Revision` still reaches `Cause().Revisions`.
 Configure providers before registration and implement `Watcher` only for native

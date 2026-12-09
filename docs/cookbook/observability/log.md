@@ -15,6 +15,7 @@ For JSON Lines output, choose one of these three options:
 Each adapter has its own `go.mod`. Both share the standard-library-only
 [handler core](#module-boundaries), which ships with the root module.
 Importing the zerolog adapter does not pull in phuslu/log, or vice versa.
+The install commands below require the corresponding v1.8.0 module tags; before publication, use the repository workspace.
 
 ---
 
@@ -64,7 +65,7 @@ h := slog.NewJSONHandler(os.Stderr, opts)
 ## Option B: zerolog adapter
 
 ```bash
-go get github.com/fastabc/fastconf/integrations/log/zerolog@v1.7.0
+go get github.com/fastabc/fastconf/integrations/log/zerolog@v1.8.0
 ```
 
 ```go
@@ -116,7 +117,7 @@ logger variable later does not change the handler's backend configuration.
 ## Option C: phuslu/log adapter
 
 ```bash
-go get github.com/fastabc/fastconf/integrations/log/phuslu@v1.7.0
+go get github.com/fastabc/fastconf/integrations/log/phuslu@v1.8.0
 ```
 
 ```go

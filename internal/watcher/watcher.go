@@ -236,14 +236,14 @@ func (w *Watcher) relevantEvent(ev fsnotify.Event) bool {
 	if base == "..data" || strings.HasPrefix(base, "..data_tmp") {
 		return true
 	}
-	if strings.HasPrefix(base, ".") {
-		return false
-	}
+	hidden := strings.HasPrefix(base, ".")
 	sep := string(filepath.Separator)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for target := range w.want {
-		if clean == target || filepath.Dir(clean) == target || strings.HasPrefix(target, clean+sep) {
+		// Explicit paths (such as a dotenv provider's .env) and their
+		// ancestors take precedence over the hidden-sibling filter.
+		if clean == target || strings.HasPrefix(target, clean+sep) || (!hidden && filepath.Dir(clean) == target) {
 			return true
 		}
 	}

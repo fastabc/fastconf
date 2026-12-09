@@ -16,7 +16,7 @@ import (
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // API is implemented by *azblob.Client and test clients.
@@ -43,7 +43,7 @@ type Provider struct {
 	codec        contracts.Decoder
 	priority     int
 	maxBodyBytes int64
-	loadGate     providerkit.LoadGate
+	loadGate     support.LoadGate
 	etag         azcore.ETag
 	data         map[string]any
 }
@@ -95,7 +95,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 		codec:        dec,
 		priority:     priority,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     providerkit.NewLoadGate(),
+		loadGate:     support.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -129,10 +129,10 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	out, err := p.client.DownloadStream(ctx, p.container, p.key, options)
 	if err != nil {
 		var response *azcore.ResponseError
-		if p.data != nil && errors.As(err, &response) && response.StatusCode == http.StatusNotModified {
+		if options.AccessConditions != nil && errors.As(err, &response) && response.StatusCode == http.StatusNotModified {
 			return contracts.Snapshot{Map: confmap.DeepClone(p.data), Revision: string(p.etag), Owned: true}, nil
 		}
-		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": download failed", err)
+		return contracts.Snapshot{}, support.SafeError(p.Name()+": download failed", err)
 	}
 	// The Azure SDK translates HTTP 304 into a successful response with an
 	// ErrorCode pointer and no Body, rather than returning ResponseError.
@@ -147,14 +147,14 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	}
 	defer func() { _ = out.Body.Close() }()
 
-	body, err := providerkit.ReadAllMax(out.Body, p.maxBodyBytes)
+	body, err := support.ReadAllMax(out.Body, p.maxBodyBytes)
 	if err != nil {
-		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": read failed", err)
+		return contracts.Snapshot{}, support.SafeError(p.Name()+": read failed", err)
 	}
 
 	data, err := p.codec.Decode(body)
 	if err != nil {
-		return contracts.Snapshot{}, providerkit.SafeError(p.Name()+": decode failed", err)
+		return contracts.Snapshot{}, support.SafeError(p.Name()+": decode failed", err)
 	}
 
 	p.etag = ""

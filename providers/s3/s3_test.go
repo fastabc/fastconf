@@ -397,3 +397,23 @@ func TestLoadErrorsHideDocumentAndTransportDetails(t *testing.T) {
 		})
 	}
 }
+
+func TestUnconditionalNotModifiedIsAnError(t *testing.T) {
+	for _, preload := range []bool{false, true} {
+		f := &fakeAPI{objects: map[string]fakeObject{"b/k.json": {Body: []byte(`{"key":"old"}`)}}}
+		p, err := s3prov.New(s3prov.Config{Bucket: "b", Key: "k.json"}, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preload {
+			if _, err := p.Load(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		f.err = &smithyhttp.ResponseError{Response: &smithyhttp.Response{Response: &nethttp.Response{StatusCode: nethttp.StatusNotModified}}, Err: errors.New("not modified")}
+		snap, err := p.Load(context.Background())
+		if f.lastIn.IfNoneMatch != nil || !errors.Is(err, f.err) || snap.Map != nil {
+			t.Fatalf("preload=%v: unsolicited 304 returned snapshot=%+v error=%v", preload, snap, err)
+		}
+	}
+}

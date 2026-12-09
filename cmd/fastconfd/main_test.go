@@ -75,6 +75,9 @@ func TestServer_HealthVersionConfig(t *testing.T) {
 	if err := json.NewDecoder(rr.Body).Decode(&v); err != nil {
 		t.Fatal(err)
 	}
+	if v["version"] != displayVersion || displayVersion == "" {
+		t.Fatalf("unexpected binary version: %v", v["version"])
+	}
 	if _, ok := v["hash"]; !ok {
 		t.Fatalf("missing hash: %v", v)
 	}

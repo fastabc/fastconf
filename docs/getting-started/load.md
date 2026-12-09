@@ -2,7 +2,7 @@
 
 适合启动时读取配置、之后随部署重启的程序。调用 `LoadFile[T](path, opts...)`，
 直接得到 `*T`，无需 context、Provider、State 或 Close。
-这个入口新增于 v1.2.0。
+单参数入口新增于 v1.2.0；可选的 `opts...`（例如 `WithFS`）从 v1.8.0 起提供。
 
 ```yaml
 # app.yaml

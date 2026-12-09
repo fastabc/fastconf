@@ -1,4 +1,4 @@
-package providerkit
+package support
 
 import (
 	"context"
@@ -56,7 +56,7 @@ func NewLoadGate() LoadGate {
 // LoadGate must be created with NewLoadGate.
 func (g LoadGate) Acquire(ctx context.Context) error {
 	if g.ch == nil {
-		panic("providerkit: uninitialized LoadGate; use NewLoadGate")
+		panic("providers/support: uninitialized LoadGate; use NewLoadGate")
 	}
 	select {
 	case g.ch <- struct{}{}:
@@ -74,7 +74,7 @@ func (g LoadGate) Acquire(ctx context.Context) error {
 // Release frees the gate acquired by a prior Acquire call.
 func (g LoadGate) Release() {
 	if g.ch == nil {
-		panic("providerkit: uninitialized LoadGate; use NewLoadGate")
+		panic("providers/support: uninitialized LoadGate; use NewLoadGate")
 	}
 	<-g.ch
 }

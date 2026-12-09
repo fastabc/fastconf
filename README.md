@@ -11,8 +11,10 @@ Failed reloads keep the application on its last valid configuration.
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-See [CHANGELOG.md](CHANGELOG.md) for release notes and the
-[migration guide](docs/cookbook/migration-v1.md) for upgrade instructions.
+**Upgrading from v1.7.0?** v1.8.0 is not source-compatible with v1.7.0.
+Read the [migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
+before upgrading the root and adapters together. The [release notes](CHANGELOG.md#v180)
+list the removed APIs and changed defaults.
 
 ## Why FastConf
 
@@ -34,10 +36,10 @@ See [CHANGELOG.md](CHANGELOG.md) for release notes and the
 ## Installation
 
 The root module requires Go 1.25+. Optional modules declare their own minimum
-Go version; install only the adapters you use.
+Go version; install only the adapters you use. Commands using `@v1.8.0` require the published module tags. To try an unpublished checkout, run the local examples below instead.
 
 ```sh
-go get github.com/fastabc/fastconf
+go get github.com/fastabc/fastconf@v1.8.0
 ```
 
 ## Quick start
@@ -442,19 +444,21 @@ SDK provider. See [observability](docs/cookbook/observability/observability.md),
 | `fastconfd` | HTTP configuration snapshots, manual reload and SSE notifications; [sidecar recipe](docs/cookbook/deployment/sidecar.md) |
 | `fastconfgen` | Generate Go structs from YAML; separate module |
 
-Install from source at a matching version, or use binaries from
+After publication, install matching versions or use binaries from
 [GitHub Releases](https://github.com/fastabc/fastconf/releases):
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.7.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.7.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.7.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.8.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod
 fastconfctl explain -dir conf.d -profile prod server.port
 fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
+
+Check the executable you actually installed with `fastconfctl version`, `fastconfd -version` or `fastconfgen -version`. In a Go application, `fastconf.Version()` reports the linked FastConf module, not the application version. Local replacements without version information report `dev`.
 
 `fastconfctl validate` loads a generic map; it does not validate your application's
 struct tags or business policies. CLI diagnostic

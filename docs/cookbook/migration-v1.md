@@ -1,19 +1,60 @@
 # FastConf v1 migration guide
 
-The tables document the API migration from v0.20.0 to v1.1.0. These changes
-also apply when upgrading directly to v1.7.0; intermediate development APIs
-are not migration steps. The install commands below target v1.7.0 for the root and optional modules.
+Start at the section for your installed release. The older tables describe
+historical APIs; the v1.8.0 checklist below takes precedence for the current checkout.
+After publication, update the root and each imported adapter to its matching v1.8.0 tag:
 
 ```sh
-go get github.com/fastabc/fastconf@v1.7.0
+go get github.com/fastabc/fastconf@v1.8.0
 # Example optional module; update the adapters your application imports.
-go get github.com/fastabc/fastconf/providers/s3@v1.7.0
+go get github.com/fastabc/fastconf/providers/s3@v1.8.0
 go mod tidy
 ```
 
 The root now requires Go 1.25 (Go 1.24 through v1.4.0; Go 1.22 in v0.20.0).
 Optional modules can require a newer toolchain; check their `go.mod` files.
 Import paths remain under `github.com/fastabc/fastconf`.
+
+## Upgrading from v1.7.0 to v1.8.0
+
+**This is not a drop-in upgrade.** The project is deliberately resetting its API
+baseline for v1.8.0; keeping the v1 import path does not make these changes
+source-compatible. Upgrade the root and the adapters you use together, then
+compile your application and exercise the affected paths below. The
+[release notes](../../CHANGELOG.md#v180) cover changes outside this checklist.
+
+| v1.7.0 code or behavior | v1.8.0 action |
+|---|---|
+| `WithValidate[T](fn)`; `WithStrictMerge(true/false)` | Use `WithValidator[T](fn)`. Use `WithStrictMerge()` for strict mode; omit it for the default. |
+| `h.Rollback(target)` or `h.RollbackContext(ctx, target)` | Call `h.Rollback(ctx, target)`; pass `context.Background()` explicitly for an unbounded wait. Obtain `h` via `mgr.History()`, not a conversion from `*Manager`. |
+| Repeated `WithSecretResolver` calls, or `WithSecretResolvers(a, b)` | Use `WithSecretResolver(a, b)`. Each call now **appends**; the first recognizer wins. Do not rely on a later call replacing a broad earlier resolver. `PrefixSecretResolver` now returns `(SecretResolver, error)`; check the error before registration. |
+| Custom `codec.TypedHook.Convert(raw)` and optional `ConvertWithTarget` | Implement `Convert(raw any, target reflect.Type) (any, error)` with the existing `Match` method. User hooks run first; `DefaultTypedHooks()` includes URL and named-primitive hooks. JSON field selection is the default; remove `WithJSONFields`. |
+| `policy.Func[T]{N: name, Fn: check}` | Use `p, err := policy.NewFunc[T](name, check)`, handle the error, then pass `p` to `WithPolicy`. |
+| `contracts.ReadAllMax` / `contracts.SafeError` | Import `github.com/fastabc/fastconf/providers/support` and call `support.ReadAllMax` / `support.SafeError`. Keep `contracts` for interfaces, snapshots and sentinel errors. If loads need serialization, create a cancelable gate with `support.NewLoadGate()`. |
+| `ReloadCause.Key`; a custom metrics sink | Read `ReloadCause.WatchDir` for the directory. Implement `ReloadFinished(trigger string, dur time.Duration, ok bool)` and `StageDuration(stage, trigger string, dur time.Duration, ok bool)`. Update dashboard series/aggregations for the bounded `trigger` label. |
+| `cliflag.New(values).WithPriority(n)`; other provider names | Use `cliflag.New(values, cliflag.WithPriority(n))` (input is cloned). Use `env.KeyReplacer` / `KeyReplacerFunc`, `dotenv.AutoPaths`, `k8s.Provider` and `confmap.LabelOptions.Separators`. |
+| `transform.EnvSubst()`, `EnvSubstWith(lookup)`, `CaptureRaw` | Use `transform.Env()` for process env or `Interpolate(InterpolateOptions{Lookup: lookup})` with a `func(string) (string, bool)`. Use `State.RawPath` for a **redacted, post-decode snapshot view**; it is not an interceptor for pre-decode bytes. |
+| Numeric zero meant YAML / a coalescing preset | Use the named `YAML` / `ProfileK8s` constants when required. Zero now denotes `FormatUnspecified` / `ProfileUnspecified`. |
+| S3 provider owned credentials, or `s3.NewWithClient` | Construct the AWS client in the application and call `s3.New(cfg, client, opts...)`. Set region, credentials, endpoint, path style and retries on the client. The default size limit is **4 MiB, formerly 10 MiB**; set `s3.WithMaxBodyBytes(n)` explicitly if needed. Replace removed `s3events` with `integrations/notify/sns`. |
+
+See the [custom provider example](sources/custom-provider.md) for a complete
+program using the new import. The development-only top-level `providerkit` path
+is not shipped in v1.8.0; no compatibility package is provided.
+
+**Behavior to test before rollout:** Recompile OPA rules with Rego v1 syntax
+([policy examples](processing/policy.md)); a defined query result must be a denial
+string or an array of strings, not a boolean. Check errors from the initial
+`render.Wire` write even with `Options.Async`: only subsequent renders move to
+the worker. Pass a static Vault token to `vault.New(addr, path, token, opts...)`
+rather than `TokenAuth`. Update one-shot CLI scripts to remove the unused
+`-watch` flag; use `POST /reload` for the sidecar. If you implemented custom
+field hooks, run a representative load and test overlap with built-ins; if
+using multiple secret resolvers, test both selection order and masked output.
+
+Try the [v1.8.0 examples and focused tests](../../examples/README.md#v180-upgrade-checks)
+before rolling out. Use pre-upgrade fixtures for acceptance: an invalid reload
+must leave the old snapshot active, and a successful in-memory rollback must
+not rewrite its source file.
 
 ## Upgrading from v1.6.0 to v1.7.0
 
@@ -48,7 +89,7 @@ Import paths remain under `github.com/fastabc/fastconf`.
 
 ## Upgrading from v1.5.0 to v1.6.0
 
-Update the root and optional modules together using the commands above. Public
+When stopping at v1.6.0, pin the root and imported optional modules to v1.6.0. Public
 v1 APIs remain compatible and the root still requires Go 1.25. The new optional
 `secrets/age` module requires Go 1.26; install it separately if needed.
 
@@ -84,7 +125,7 @@ Review these behavior changes before upgrading:
 New opt-in APIs also include `transform.Interpolate`,
 `azappconfig.WithJSONValues`, the `schema` package and `PlanResult.Err()` for
 aggregating preview rejections. See the [v1.6.0 changelog](../../CHANGELOG.md#v160---2026-11-15)
-and [runnable feature examples](../../examples/README.md#current-api-coverage-v160).
+and [runnable feature examples](../../examples/README.md#features-introduced-in-v160).
 
 ## Upgrading from v1.4.0 to v1.5.0
 
@@ -92,12 +133,12 @@ v1.5.0 updates dependencies to clear reported vulnerabilities. The public API is
 unchanged. **The root module and the optional modules that depend on it now
 require Go 1.25**, because the fixed `golang.org/x/sys` no longer supports
 Go 1.24. Applications still building with Go 1.24 must upgrade their toolchain
-first. Update the root and optional modules together using the commands above.
+first. When stopping here, pin the root and imported optional modules to v1.5.0.
 The higher minimum Go version is why this update is released as v1.5.0.
 
 ## Upgrading from v1.3.0 to v1.4.0
 
-Update the root and optional modules together using the commands above;
+Pin the root and imported optional modules to v1.4.0 for this historical step;
 optional modules require the matching root version. No source changes are
 needed and runtime behavior is unchanged.
 
@@ -109,8 +150,7 @@ though applications cannot name those fields. The current baseline is documented
 
 ## Upgrading from v1.2.0 to v1.3.0
 
-Public v1 APIs remain compatible. Update the root and optional modules together
-using the commands above. Custom providers can use `contracts.ReadAllMax` and
+Public v1 APIs remain compatible at this step. Pin the root and imported optional modules to v1.3.0 when stopping here. In that release, custom providers can use `contracts.ReadAllMax` and
 `contracts.SafeError` without importing frozen internal helpers.
 
 Review these behavior changes before upgrading:
@@ -129,7 +169,7 @@ Review these behavior changes before upgrading:
   resolves conflicts in lexical key order. Later entries win in those orders.
 - `transform.CurrentVersion` accepts decimal string versions, including INI
   input. Playground validation errors omit field values and retain field/rule names.
-- `providers/s3/s3events` has been removed. Use `integrations/notify/sns` for
+- `providers/s3/s3events` was deprecated in v1.3.0 and is removed in v1.8.0. Use `integrations/notify/sns` for
   refresh-before-ack delivery.
 
 See the [v1.3.0 changelog](../../CHANGELOG.md#v130) for the complete fixes,
@@ -324,19 +364,3 @@ as well, since they can replace zero values. See
 [the missing/zero/null matrix](processing/field-meta.md#missing-zero-and-null).
 Use UnknownError for new struct configurations, or supply WithLogger explicitly
 when retaining UnknownWarn during a migration.
-
-## Upgrading from v1.7.0 to v1.8.0
-
-v1.8.0 cleans up deprecated shims, unifies extension signatures, and tightens runtime safety:
-
-- **`WithValidator[T](fn)`**: Renamed from `WithValidate[T](fn)`.
-- **`providerkit` package**: `contracts.ReadAllMax`, `contracts.SafeError`, `contracts.LoadGate` (`NewLoadGate`), and previously internal provider helpers (`HTTPClient`, `Doer`, `PollReporter`, `Latest`, `Offer`, `Backoff`, `GraftAt`, `SetEnvValue`, `MaybeCoerce`) moved into the public `github.com/fastabc/fastconf/providerkit` package so `contracts` remains pure interfaces, value types, and constants.
-- **`History.Rollback(ctx, target)`**: `RollbackContext` has been merged into `Rollback(ctx, target)` so every rollback call accepts a `context.Context`.
-- **`WithSecretResolver(r ...SecretResolver)`**: `WithSecretResolvers` was merged into variadic `WithSecretResolver`. Pass resolvers obtained from `PrefixSecretResolver(name, prefix, fn)` (which returns `(SecretResolver, error)`).
-- **`codec.TypedHook`**: Unified to `Convert(raw any, target reflect.Type) (any, error)` and removed `TypedHookWithTarget`. `DefaultTypedHooks()` now includes `URLHook` and `NamedPrimitiveHook`; user hooks registered via `WithTypedHook` take precedence over defaults. Unused `IPHook` and `RegexHook` were removed.
-- **`policy.NewFunc[T](name, fn)`**: Replaces the exported `policy.Func[T]{N, Fn}` struct literal and validates non-empty names and non-nil functions.
-- **`observe.MetricsSink`**: `ReloadFinished(trigger, dur, ok)` and `StageDuration(stage, trigger, dur, ok)` now include the bounded `trigger` label (propagated to `observability/metrics/prometheus`).
-- **`transform.Env()`**: Replaces `transform.EnvSubst` / `transform.EnvSubstWith` (use `transform.Interpolate` for full `${VAR:default}` and cross-field expansion).
-- **`providers/s3.New(cfg, client, opts...)`**: Unified constructor requiring an application-owned S3 client, defaulting to `contracts.DefaultMaxBodyBytes` (4 MiB), and using `providerkit.LoadGate`; removed static `Credentials`, `NewWithClient`, and `FromURL`.
-- **Naming alignments**: `ReloadCause.Key` → `ReloadCause.WatchDir`; `dotenv.AutoDotEnvPaths` → `dotenv.AutoPaths`; `k8s.DownwardProvider` → `k8s.Provider`; `cliflag.New(data, opts...)` now deep-clones `data` and accepts `cliflag.WithPriority`.
-- **`integrations/render.Wire`**: Now returns initial render/write errors synchronously (and cleans up subscriptions on failure); use `Options.Async = true` for asynchronous post-initial updates.

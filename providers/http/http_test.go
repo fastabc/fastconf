@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	nethttp "net/http"
 	"net/http/httptest"
 	"strings"
@@ -268,13 +267,16 @@ func TestProvider_RegistryInvalidatesAcceptedDocument(t *testing.T) {
 
 func TestHTTPProvider_DoesNotFollowRedirectWithHeaders(t *testing.T) {
 	var reached atomic.Int32
-	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached.Add(1); _, _ = w.Write([]byte("k: stolen")) }))
+	target := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
+		reached.Add(1)
+		_, _ = w.Write([]byte("k: stolen"))
+	}))
 	defer target.Close()
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	origin := httptest.NewServer(nethttp.HandlerFunc(func(w nethttp.ResponseWriter, r *nethttp.Request) {
 		if r.Header.Get("X-Api-Key") != "private" {
 			t.Error("initial request lost header")
 		}
-		http.Redirect(w, r, target.URL, http.StatusFound)
+		nethttp.Redirect(w, r, target.URL, nethttp.StatusFound)
 	}))
 	defer origin.Close()
 	p, err := httpprov.New("redirect", origin.URL, yamlCodec{}, httpprov.WithHeader("X-Api-Key", "private"))

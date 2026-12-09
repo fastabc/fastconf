@@ -35,7 +35,9 @@ root and must satisfy `fs.ValidPath`; absolute paths and `..` are invalid.
 The extension selects the codec. Missing files fail; empty files contribute an
 empty layer. The revision is a content hash. `WithFS` controls directory discovery;
 `source.NewFS` selects one document. Use an empty FS for discovery when only
-explicit providers should contribute data, as the cloud examples do.
+explicit providers should contribute data, as the cloud examples do. A custom
+`WithFS` disables native file watching, including provider-described OS paths;
+use explicit reloads or a provider with a native `Watcher` if updates are needed.
 
 The default priority is `contracts.PriorityStatic`. Chain `.WithPriority(n)` or
 `.WithMaxBodyBytes(n)` to override it. There is no OS watch path or native watcher.
@@ -56,7 +58,9 @@ if err != nil { return err }
 The adapter lives in [`providers/s3`](../../../providers/s3/go.mod). Object
 selection and decoding are independent of client credentials. The
 [complete example](../../../examples/s3/README.md) uses a local S3-compatible
-endpoint and loads the document into a validated struct.
+endpoint and loads the document into a validated struct. A 304 is usable only
+for an actual conditional request with a cached ETag; an unsolicited 304 fails
+the load rather than publishing an empty or stale document.
 
 ## AWS Parameter Store
 
@@ -108,8 +112,8 @@ if err != nil { return err }
 
 [`providers/azblob`](../../../providers/azblob/go.mod) borrows an `*azblob.Client`
 configured for token credentials, shared keys, SAS or an emulator. After a
-successful decode, subsequent loads send `If-None-Match`; a 304 returns a deep
-copy of the cache. Read/decode failures do not replace the cache. Provider names
+successful decode with an ETag, subsequent loads send `If-None-Match`; a 304
+returns a deep copy of that cache. A 304 without a request validator is an error. Read/decode failures do not replace the cache. Provider names
 omit SAS queries and URL user information; the client remains unchanged. See the
 [conditional-request example](../../../examples/azblob/README.md).
 

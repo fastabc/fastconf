@@ -9,14 +9,13 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/coalesce"
 	"github.com/fastabc/fastconf/internal/fcerr"
+	"github.com/fastabc/fastconf/internal/providerwatch"
 	"github.com/fastabc/fastconf/internal/watcher"
-	"github.com/fastabc/fastconf/providerkit"
 )
 
 type dirReloadSlot struct {
@@ -200,32 +199,6 @@ var errResumeGap = errors.New("fastconf: provider resumed with a gap; changes ma
 // cancellation, so the manager resubscribes with backoff.
 var errWatchClosed = errors.New("fastconf: provider watch channel closed before cancellation")
 
-// revisionTable tracks the last revision observed per provider; it is passed
-// back to Watcher.Watch so a provider can pick up where it left off after
-// a transient disconnect. The framework stores this state in-process only;
-// the revisions reach observers on Committed.Cause.Revisions.
-type revisionTable struct {
-	mu   sync.Mutex
-	revs map[string]string
-}
-
-func newRevisionTable() *revisionTable { return &revisionTable{revs: map[string]string{}} }
-
-func (r *revisionTable) get(name string) string {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.revs[name]
-}
-
-func (r *revisionTable) set(name, rev string) {
-	if rev == "" {
-		return
-	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	r.revs[name] = rev
-}
-
 // startProviderWatchers runs one subscription loop per native Watcher.
 // Triggers enter the writer queue, retaining one resync token on overflow.
 // Watch errors and channels that close before cancellation emit ProviderError
@@ -255,12 +228,14 @@ func (m *Manager[T]) callProviderWatch(ctx context.Context, name string, w contr
 
 func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provider, watcher contracts.Watcher) {
 	defer m.bgWG.Done()
-	backoff := providerkit.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
+	backoff := providerwatch.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
+	// Revisions are opaque and belong to this registration, not to its label.
+	from := ""
 	for {
 		if ctx.Err() != nil {
 			return
 		}
-		ch, err := m.callProviderWatch(ctx, p.Name(), watcher, m.providerRevisions.get(p.Name()))
+		ch, err := m.callProviderWatch(ctx, p.Name(), watcher, from)
 		if err != nil {
 			m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf provider watch error", slog.String("provider", p.Name()), slog.Any("err", err))
 			m.emit(ProviderError{Provider: p.Name(), Err: err})
@@ -274,7 +249,7 @@ func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provide
 			return
 		}
 		started := time.Now()
-		m.consumeProviderEvents(ctx, p, ch)
+		from = m.consumeProviderEvents(ctx, p, ch, from)
 		if ctx.Err() != nil {
 			return
 		}
@@ -287,17 +262,17 @@ func (m *Manager[T]) runProviderWatcher(ctx context.Context, p contracts.Provide
 	}
 }
 
-func (m *Manager[T]) consumeProviderEvents(ctx context.Context, p contracts.Provider, ch <-chan contracts.Event) {
+func (m *Manager[T]) consumeProviderEvents(ctx context.Context, p contracts.Provider, ch <-chan contracts.Event, from string) string {
 	for {
 		select {
 		case <-ctx.Done():
-			return
+			return from
 		case ev, ok := <-ch:
 			if !ok {
-				return
+				return from
 			}
 			if ev.Revision != "" {
-				m.providerRevisions.set(p.Name(), ev.Revision)
+				from = ev.Revision
 			}
 			if ev.Gap {
 				// The provider could not resume from the revision we asked
@@ -394,7 +369,7 @@ func (m *Manager[T]) startNotifiers(ctx context.Context) {
 }
 func (m *Manager[T]) runNotifier(ctx context.Context, n contracts.Notifier, name string) {
 	defer m.bgWG.Done()
-	backoff := providerkit.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
+	backoff := providerwatch.Backoff{Min: providerWatchMinDelay, Max: providerWatchMaxDelay}
 	refresh := func(work context.Context) error {
 		if m.Paused() {
 			return ErrPaused

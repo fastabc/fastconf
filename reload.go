@@ -472,9 +472,9 @@ type ReloadCause struct {
 	Trigger ReloadTrigger
 	// At is the snapshot commit time, or the preview time for Plan.
 	At time.Time
-	// Revisions captures every provider's reported revision at the time
-	// of assemble (provider name -> revision string). Empty for plain
-	// file-only configurations.
+	// Revisions records unambiguous provider-name revisions at assembly.
+	// A name shared by multiple providers is omitted; use Sources for
+	// the per-layer revisions. Empty for plain file-only configurations.
 	Revisions map[string]string
 	// Tenant is the WithTenant id; empty unless the manager was tagged.
 	Tenant string
@@ -486,20 +486,33 @@ type ReloadCause struct {
 	WatchDir string
 }
 
-// collectProviderRevisions extracts the per-provider revision map from sources;
-// only LayerProvider entries with non-empty Revision are included.
+// collectProviderRevisions keeps unique name/revision pairs. Never assign
+// one source's revision to a display name shared by multiple registrations.
 func collectProviderRevisions(sources []SourceRef) map[string]string {
 	var out map[string]string
+	var seen map[string]struct{}
 	for _, s := range sources {
-		if s.Kind != LayerProvider || s.Revision == "" {
+		if s.Kind != LayerProvider {
 			continue
 		}
-		if out == nil {
-			out = map[string]string{}
-		}
-		// Strip the "provider://" prefix for readability.
 		name, _ := strings.CutPrefix(s.Path, providerPathPrefix)
-		out[name] = s.Revision
+		if _, exists := seen[name]; exists {
+			delete(out, name)
+			continue
+		}
+		if seen == nil {
+			seen = make(map[string]struct{})
+		}
+		seen[name] = struct{}{}
+		if s.Revision != "" {
+			if out == nil {
+				out = make(map[string]string)
+			}
+			out[name] = s.Revision
+		}
+	}
+	if len(out) == 0 {
+		return nil
 	}
 	return out
 }

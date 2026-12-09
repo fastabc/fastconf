@@ -1,6 +1,6 @@
 # Cookbook
 
-Recipes describe the current checkout, including the v1.7.0 changes.
+Recipes describe the current checkout, including the [v1.8.0 changes](migration-v1.md#upgrading-from-v170-to-v180).
 For a released dependency, read the recipe at its installed tag. Start with the
 [loading guides](../README.md#start-here) or [complete examples](../../examples/README.md).
 
@@ -15,7 +15,7 @@ root. Optional modules and local workspace commands are listed in the
 
 | Recipe | Purpose |
 |---|---|
-| [Custom providers](sources/custom-provider.md) | Bounded reads, sanitized errors and conformance tests (v1.3.0) |
+| [Custom providers](sources/custom-provider.md) | Use `providers/support` for bounded reads and sanitized errors; test provider contracts |
 | [Files, profiles and patches](sources/layers.md) | Directory layout, profile selection, axes and RFC 6902 patches |
 | [Environment and dotenv](sources/env-replacer.md) | Key separators, namespaces, coercion and fallback |
 | [INI](sources/ini.md) | Sections, typed conversion and mixed-format merge limits |

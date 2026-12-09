@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/providerwatch"
 )
 
 // Msg is the minimal NATS message shape the Provider needs.
@@ -50,7 +50,7 @@ type Provider struct {
 	codec    contracts.Decoder
 	conn     Conn
 
-	latest  providerkit.Latest
+	latest  providerwatch.Latest
 	dropped atomic.Uint64
 }
 
@@ -143,7 +143,7 @@ func (p *Provider) subscribe(ctx context.Context, lastRev string, resumable, gap
 			Gap:      pendingGap.Swap(false),
 			At:       time.Now(),
 		}
-		if !providerkit.Offer(out, ev) {
+		if !providerwatch.Offer(out, ev) {
 			p.dropped.Add(1)
 		}
 	}

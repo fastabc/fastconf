@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/exec"
@@ -20,7 +21,8 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/obs"
+	"github.com/fastabc/fastconf/internal/providerhttp"
 )
 
 // Renderer converts a typed configuration snapshot to file contents.
@@ -34,8 +36,8 @@ type RendererFunc[T any] func(*T) ([]byte, error)
 // Render implements Renderer.
 func (f RendererFunc[T]) Render(v *T) ([]byte, error) { return f(v) }
 
-// Hook runs after a successful atomic write. Hooks should be fast and
-// non-fatal; an error is logged but does not roll back the write.
+// Hook runs after a successful atomic write. A failure is reported through
+// Options.OnError and does not roll back the write or skip later hooks.
 type Hook func(ctx context.Context, outPath string) error
 
 // Options configures Wire. The zero value is valid: temp files are
@@ -44,10 +46,13 @@ type Hook func(ctx context.Context, outPath string) error
 type Options struct {
 	// FileMode for the rendered file (default 0o644).
 	FileMode os.FileMode
-	// HookTimeout caps each hook invocation (default 5s).
+	// HookTimeout sets a separate context deadline for each hook (default 5s).
+	// Hooks must observe their context to stop when the deadline expires.
 	HookTimeout time.Duration
 	// OnError, when non-nil, receives every render/write/hook failure.
-	// When nil, failures are silently ignored.
+	// Renderer and hook panics are reported as ErrPanic without the panic value.
+	// When nil, failures are silently ignored. If OnError itself panics, a
+	// best-effort diagnostic is logged without interrupting rendering.
 	OnError func(err error)
 	// SkipFirstHook, when true, writes the file once on Wire() but does
 	// NOT fire hooks for that initial render. Use when downstream
@@ -107,7 +112,7 @@ func Wire[T any](
 		if snap == nil || snap.Value() == nil || (lastGen != 0 && snap.Generation() <= lastGen) {
 			return nil
 		}
-		buf, rerr := r.Render(snap.Value())
+		buf, rerr := callRenderer(r, snap.Value())
 		if rerr != nil {
 			err := fmt.Errorf("render: %w", rerr)
 			opts.report(err)
@@ -128,13 +133,11 @@ func Wire[T any](
 		if initial && opts.SkipFirstHook {
 			return nil
 		}
-		ctx, ccancel := context.WithTimeout(context.Background(), opts.HookTimeout)
-		defer ccancel()
 		for _, h := range hooks {
 			if h == nil {
 				continue
 			}
-			if herr := h(ctx, outPath); herr != nil {
+			if herr := callHook(h, opts.HookTimeout, outPath); herr != nil {
 				opts.report(fmt.Errorf("render: hook: %w", herr))
 			}
 		}
@@ -189,10 +192,36 @@ func Wire[T any](
 	return cancel, nil
 }
 
-func (o *Options) report(err error) {
-	if o.OnError != nil {
-		o.OnError(err)
+func callRenderer[T any](r Renderer[T], value *T) (buf []byte, err error) {
+	defer recoverCallback("renderer", &err)
+	return r.Render(value)
+}
+
+func callHook(h Hook, timeout time.Duration, outPath string) (err error) {
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	defer recoverCallback("hook", &err)
+	return h(ctx, outPath)
+}
+
+func recoverCallback(stage string, err *error) {
+	if recover() != nil {
+		// A panic value can contain arbitrary application data or have a
+		// formatting method that itself calls back into application code.
+		*err = fmt.Errorf("%w in %s", fastconf.ErrPanic, stage)
 	}
+}
+
+func (o *Options) report(err error) {
+	if o.OnError == nil {
+		return
+	}
+	defer func() {
+		if recover() != nil {
+			obs.GuardLogger(slog.Default()).Error("fastconf/render: OnError panicked")
+		}
+	}()
+	o.OnError(err)
 }
 
 // atomicWrite uses a same-directory temporary file and rename so readers see
@@ -282,7 +311,7 @@ func SignalProcess(pidFile string, sig os.Signal) Hook {
 // after 10 seconds or when ctx is canceled. Use it to poke a webhook or kick off
 // an external orchestrator after every config change.
 func HTTPGet(url string) Hook {
-	client := providerkit.HTTPClient(10 * time.Second)
+	client := providerhttp.HTTPClient(10 * time.Second)
 	return func(ctx context.Context, _ string) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {

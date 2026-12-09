@@ -35,7 +35,8 @@ trigger reloads after a changed query result; latency depends on Consul and the
 network. Omit `consul.WithWait` to use
 the default 5-minute blocking window. Use `consul.WithErrorHandler` to observe
 watch error transitions (called with the error when blocking queries start
-failing and `nil` on recovery).
+failing and `nil` on recovery). Keep the handler non-blocking because it runs
+in the watch goroutine; a handler panic does not stop the watch.
 
 In the default `ModeKV`, `myapp/` selects only keys below that directory, such
 as `myapp/db/host`; it excludes siblings such as `myapp2/db/host` and

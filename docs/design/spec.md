@@ -1,8 +1,8 @@
 # FastConf Runtime Contract
 
 This document describes the runtime behavior of the current checkout. For a
-released version, read this file at the corresponding tag. Changes since v1.6.0
-are recorded in the [changelog](../../CHANGELOG.md#v170).
+released version, read this file at the corresponding tag. For source changes since v1.7.0, see the
+[v1.8.0 release notes](../../CHANGELOG.md#v180) and [migration checklist](../cookbook/migration-v1.md#upgrading-from-v170-to-v180).
 The root module requires Go 1.25; independent modules declare their own
 minimum versions. See [architecture.md](../architecture.md) for package
 ownership and [RELEASING.md](../../RELEASING.md) for release checks.
@@ -110,7 +110,10 @@ native notifications; load-only providers need no Watch method or watch goroutin
 priority and file-watch paths, including for providers without Watcher. A watcher that cannot
 resume a non-empty revision marks its first event with `Gap`. The first Watch
 call receives an empty revision; reconnects receive the last non-empty
-`Event.Revision`. `Snapshot.Revision` is used for source/commit diagnostics.
+`Event.Revision` from the same watcher registration, regardless of whether
+another provider has the same display name. `Snapshot.Revision` is used for
+source/commit diagnostics. `Cause().Revisions` includes only unambiguous names;
+inspect `Sources()` for the per-layer revisions, including same-name sources.
 A Watch error, or a channel that closes before the manager cancels it, emits
 `ProviderError` and resubscribes with 250ms–30s exponential backoff and jitter.
 The backoff resets only after a subscription stays open for 30 seconds, so a
@@ -134,8 +137,12 @@ Configure providers before registering them with `WithProvider`. Fluent methods
 such as `WithPriority`, `WithCoerce` and `At` mutate and return the same provider.
 Do not call them concurrently with loading or watching. `Describe` is read once
 at registration; changing a provider's priority afterward does not reorder it.
-Ownership is constructor-specific: `source.NewBytes` copies its bytes, whereas
-`cliflag.New` retains its input map, which callers must stop mutating.
+Ownership is constructor-specific. `source.NewBytes` copies its bytes.
+`cliflag.New` deep-clones its JSON-shaped configuration tree at construction
+and returns a new clone in each `Load` snapshot. Changing the original tree
+after construction, or changing one returned snapshot, does not affect later
+loads. This promise does not extend to arbitrary mutable Go values such as
+pointers stored inside a tree.
 
 | Option behavior | Examples |
 |---|---|
@@ -234,7 +241,10 @@ failure reaches `Errors()`, and the writer goes on serving requests. The
 initial pipeline and default-tag validation also return `ErrPanic` through
 `New`, `Load` and `LoadFile`. `LoadFile` also recovers from a file decoder
 panic. A panicking observer is logged and skipped; it does not fail the
-reload or prevent later observers from receiving the event.
+reload or prevent later observers from receiving the event. A panic in an
+application logger or tracer is isolated from the operation: it can lose that
+telemetry, but it is not a reload failure, does not reach `Errors()` as a
+rejected reload, and does not prevent dispatching subscriptions after commit.
 Subscriber panics also reach `Errors()` with reason `subscriber-panic`, after
 publication; they do not roll back the already-published snapshot. Failures
 before an operation enters the writer (such as a closed manager) may return
@@ -277,7 +287,11 @@ values, not ReloadOption values such as `WithOverride`.
 ## Watchers and observation
 
 `WithWatch` enables parent-directory file watching, including Kubernetes
-symlink swaps. On kqueue platforms, known projected-volume directories also
+symlink swaps. Supplying a non-nil `WithFS` disables the native OS file watcher,
+including explicit watch paths and provider-described files. It does not disable
+provider-owned watch channels, notification consumers, resync, or explicit reloads.
+To watch a real OS file while keeping discovery separate, point `WithDir` at a
+real empty directory rather than a virtual filesystem. On kqueue platforms, known projected-volume directories also
 reconcile the `..data` link target to recover from coalesced filesystem events.
 The default `ProfileK8s` coalesces per directory with a 30 ms
 quiet window, 250 ms maximum lag and 5 ms swap hint. Provider watchers run

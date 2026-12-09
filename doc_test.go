@@ -17,7 +17,7 @@ func TestPackageDocOnlyInDocFile(t *testing.T) {
 		{"confmap", "deep.go"},
 		{"contracts", "doc.go"},
 		{"contracts/providertest", "providertest.go"},
-		{"providerkit", "providerkit.go"},
+		{"providers/support", "doc.go"},
 		{"internal/scan", "scan.go"},
 		{"internal/secret", "secret.go"},
 		{"internal/typeinfo", "doc.go"},

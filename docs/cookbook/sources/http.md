@@ -52,7 +52,8 @@ To see polling failures, pass `WithErrorHandler`. It receives the error when
 polls start failing and nil on the first successful poll after that, so an
 endpoint that stays down produces one report rather than one per interval.
 Errors caused by canceling the watch are not reported. The handler runs on the
-polling goroutine and must not block or panic:
+polling goroutine and should not block. A panic in the handler is contained
+and polling continues:
 
 ```go
 p, err := httpprov.New("remote", url, nil,

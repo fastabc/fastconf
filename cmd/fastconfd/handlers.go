@@ -51,7 +51,7 @@ func (s *server) handleVersion(w http.ResponseWriter, r *http.Request) {
 	sum := st.Hash()
 	cause := st.Cause()
 	out := map[string]any{
-		"version":    version,
+		"version":    displayVersion,
 		"generation": st.Generation(),
 		"hash":       hex.EncodeToString(sum[:]),
 		"loaded_at":  cause.At,

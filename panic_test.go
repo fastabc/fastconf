@@ -3,6 +3,7 @@ package fastconf
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -186,9 +187,13 @@ func TestLoadFileRecoversInitializationPanics(t *testing.T) {
 		}
 		path := filepath.Join(t.TempDir(), "config.json")
 		testutil.WriteFile(t, path, "{}")
-		value, err := LoadFile[config](path)
-		if value != nil || !errors.Is(err, ErrPanic) || !strings.Contains(err.Error(), "in default-tag: default exploded") {
-			t.Fatalf("LoadFile = %v, %v; want ErrPanic from default-tag validation", value, err)
+		// A cached type plan must not turn a prior decoder panic into a
+		// successful validation or defer it until after file I/O.
+		for _, name := range []string{path, filepath.Join(t.TempDir(), "missing.json")} {
+			value, err := LoadFile[config](name)
+			if value != nil || !errors.Is(err, ErrPanic) || !strings.Contains(err.Error(), "in default-tag: default exploded") {
+				t.Fatalf("LoadFile(%q) = %v, %v; want ErrPanic from default-tag validation", name, value, err)
+			}
 		}
 	})
 
@@ -202,4 +207,62 @@ func TestLoadFileRecoversInitializationPanics(t *testing.T) {
 			t.Fatalf("LoadFile = %v, %v; want ErrPanic from file decoder", value, err)
 		}
 	})
+}
+
+type panicLogSink struct{ armed atomic.Bool }
+
+func (*panicLogSink) Enabled(context.Context, slog.Level) bool { return true }
+func (l *panicLogSink) Handle(_ context.Context, r slog.Record) error {
+	if l.armed.Load() && r.Message == "fastconf reload swap" {
+		panic("telemetry sink unavailable")
+	}
+	return nil
+}
+func (l *panicLogSink) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *panicLogSink) WithGroup(string) slog.Handler      { return l }
+
+type panicCommitTracer struct{ armed atomic.Bool }
+type panicCommitSpan struct {
+	tracer *panicCommitTracer
+	stage  string
+}
+
+func (t *panicCommitTracer) Start(ctx context.Context, name string) (context.Context, Span) {
+	return ctx, panicCommitSpan{tracer: t, stage: name}
+}
+func (s panicCommitSpan) End() {
+	if s.tracer.armed.Load() && s.stage == "fastconf.commit" {
+		panic("telemetry exporter unavailable")
+	}
+}
+func (panicCommitSpan) RecordError(error)        {}
+func (panicCommitSpan) SetAttribute(string, any) {}
+
+func TestTelemetryPanicDoesNotSplitCommit(t *testing.T) {
+	logger := &panicLogSink{}
+	tracer := &panicCommitTracer{}
+	m := newPanicFixture(t, WithLogger(slog.New(logger)), WithTracer(tracer), WithHistory(3))
+	before := m.Snapshot()
+	var notified int
+	cancel := Subscribe(m, func(c *snapshotConfig) *string { return &c.Name }, func(_, _ *string) { notified++ })
+	defer cancel()
+	logger.armed.Store(true)
+	tracer.armed.Store(true)
+	if err := m.Reload(t.Context(), WithOverride(map[string]any{"name": "beta"})); err != nil {
+		t.Fatalf("published reload must not fail due to telemetry: %v", err)
+	}
+	if m.Get().Name != "beta" || m.Snapshot().Generation() != before.Generation()+1 || notified != 1 {
+		t.Fatalf("expected one fully delivered commit; state=%+v, generation=%d, notified=%d", m.Get(), m.Snapshot().Generation(), notified)
+	}
+	if err := m.History().Rollback(t.Context(), before); err != nil {
+		t.Fatalf("published rollback must not fail due to telemetry: %v", err)
+	}
+	if m.Get().Name != "alpha" || notified != 2 {
+		t.Fatalf("rollback was not fully delivered: state=%+v, notified=%d", m.Get(), notified)
+	}
+	select {
+	case err := <-m.Errors():
+		t.Fatalf("telemetry must not report a failed publication: %v", err)
+	default:
+	}
 }

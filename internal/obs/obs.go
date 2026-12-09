@@ -33,16 +33,41 @@ func (NoopSpan) End()                         {}
 func (NoopSpan) RecordError(_ error)          {}
 func (NoopSpan) SetAttribute(_ string, _ any) {}
 
-// StartSpan handles a nil tracer gracefully and guarantees a non-nil Span.
-func StartSpan(ctx context.Context, tracer Tracer, name string) (context.Context, Span) {
+// StartSpan isolates application-owned tracing from configuration work.
+func StartSpan(ctx context.Context, tracer Tracer, name string) (spanCtx context.Context, span Span) {
+	spanCtx, span = ctx, NoopSpan{}
+	defer discardTelemetryPanic()
 	if tracer == nil {
-		return ctx, NoopSpan{}
+		return spanCtx, span
+	}
+	if _, noop := tracer.(NoopTracer); noop {
+		return spanCtx, span
 	}
 	c, sp := tracer.Start(ctx, name)
-	if sp == nil {
-		return c, NoopSpan{}
+	if c != nil {
+		spanCtx = c
 	}
-	return c, sp
+	if sp != nil {
+		span = guardedSpan{next: sp}
+	}
+	return spanCtx, span
+}
+
+type guardedSpan struct{ next Span }
+
+func (s guardedSpan) End() {
+	defer discardTelemetryPanic()
+	s.next.End()
+}
+
+func (s guardedSpan) RecordError(err error) {
+	defer discardTelemetryPanic()
+	s.next.RecordError(err)
+}
+
+func (s guardedSpan) SetAttribute(key string, value any) {
+	defer discardTelemetryPanic()
+	s.next.SetAttribute(key, value)
 }
 
 // ObserverContext bounds one observer callback:

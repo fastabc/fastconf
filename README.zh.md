@@ -10,7 +10,7 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-版本变更见 [CHANGELOG.md](CHANGELOG.md)，升级说明见[迁移指南](docs/cookbook/migration-v1.md)。
+**从 v1.7.0 升级？** v1.8.0 与 v1.7.0 不完全源码兼容。先按[迁移清单](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)修改调用，再一起升级根模块与使用的适配器。[发行说明](CHANGELOG.md#v180)列出移除的 API 和默认行为变化。
 
 ## 为什么选择 FastConf
 
@@ -31,10 +31,10 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 
 ## 安装
 
-根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。
+根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。带 `@v1.8.0` 的命令需要相应模块标签已发布；发版前可直接运行本地示例。
 
 ```sh
-go get github.com/fastabc/fastconf
+go get github.com/fastabc/fastconf@v1.8.0
 ```
 
 ## 快速上手
@@ -402,19 +402,21 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 | `fastconfd` | HTTP 配置快照、手动重载和 SSE 通知；见 [Sidecar 配方](docs/cookbook/deployment/sidecar.md) |
 | `fastconfgen` | 从 YAML 生成 Go 结构体；独立模块 |
 
-按匹配版本从源码安装，或使用 [GitHub Releases](https://github.com/fastabc/fastconf/releases)
+发布后按同一版本从源码安装，或使用 [GitHub Releases](https://github.com/fastabc/fastconf/releases)
 中的二进制：
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.7.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.7.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.7.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.8.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod
 fastconfctl explain -dir conf.d -profile prod server.port
 fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
+
+用 `fastconfctl version`、`fastconfd -version` 或 `fastconfgen -version` 核对实际安装的二进制。在 Go 应用中，`fastconf.Version()` 返回链接进程序的 FastConf 模块版本，不是业务程序自身的版本；没有版本信息的本地替换会返回 `dev`。
 
 `fastconfctl validate` 加载通用 map，不校验应用结构体标签或业务策略。
 CLI 诊断默认遮蔽常见密钥名。应用结构体可用 `fc:"secret"` 或 `WithSecretPaths`

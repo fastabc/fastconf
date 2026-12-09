@@ -7,7 +7,10 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [v1.8.0]
 
-This release establishes a new API compatibility baseline (`BASE=none`).
+**Breaking Go API changes from v1.7.0.** v1.8.0 deliberately establishes a new
+API baseline (`BASE=none`); it is not a source-compatible minor update. Use the
+[migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
+and compile the application with matching root/adapter versions before rollout.
 
 ### Removed
 
@@ -16,7 +19,8 @@ This release establishes a new API compatibility baseline (`BASE=none`).
   standalone `providers/s3/CHANGELOG.md` (consolidated into this root changelog).
 - `providers/vault.TokenAuth`; pass static tokens directly to `vault.New`.
 - `observability/metrics/prometheus`: `(*Sink).ReloadStarted()` no-op shim.
-- `WithSecretResolvers` (merged into variadic `WithSecretResolver`).
+- `WithSecretResolvers` (merged into variadic `WithSecretResolver`). The singular
+  option now appends rather than replaces; first matching resolver wins.
 - `codec.WithJSONFields()` (JSON field selection is now the default),
   `codec.TypedHookWithTarget`, `codec.IPHook`, and `codec.RegexHook`.
 - `transform.RawCapture`, `transform.CaptureRaw`, `transform.EnvSubst`, and
@@ -32,8 +36,8 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 - `PrefixSecretResolver` now returns `(SecretResolver, error)`.
 - `Format` zero value is now `FormatUnspecified` instead of `YAML`; `CoalesceProfile`
   adds `ProfileUnspecified`.
-- `History[T]` is now a distinct struct type rather than a type alias over `Manager[T]`,
-  and `History.Rollback(ctx, target)` takes a `context.Context`.
+- Obtain history through `Manager.History()`. Its former type conversion from
+  `*Manager` is no longer valid, and rollback requires a context.
 - `codec.TypedHook.Convert` now receives `(raw any, target reflect.Type) (any, error)`;
   user hooks registered via `WithTypedHook` run before `DefaultTypedHooks()` (which now
   includes `URLHook` and `NamedPrimitiveHook`).
@@ -41,17 +45,16 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 - `observe.MetricsSink` adds the bounded `trigger` label to `ReloadFinished` and
   `StageDuration` (propagated to `observability/metrics/prometheus`).
 - `providers/s3.New(cfg, client, opts...)` requires an application-owned S3 client,
-  defaults to `contracts.DefaultMaxBodyBytes` (4 MiB), and serializes loads with
-  `providerkit.LoadGate`.
+  reduces its default body limit from 10 MiB to 4 MiB, and serializes loads with
+  `support.LoadGate`.
 - `providers/env`: `EnvKeyReplacer` / `EnvKeyReplacerFunc` are renamed to
   `KeyReplacer` / `KeyReplacerFunc`.
 - `ReloadCause.Key` is renamed to `ReloadCause.WatchDir`; `dotenv.AutoDotEnvPaths`
   to `dotenv.AutoPaths`; `k8s.DownwardProvider` to `k8s.Provider`; `cliflag.New`
-  deep-clones input maps and accepts `cliflag.WithPriority`.
-- `contracts` now contains pure interfaces, value types, and constants; helper
-  implementations (`ReadAllMax`, `SafeError`, `LoadGate`, `NewLoadGate`, `HTTPClient`,
-  `Doer`, `PollReporter`, `Latest`, `Offer`, `Backoff`, `GraftAt`, `SetEnvValue`,
-  `MaybeCoerce`) live in the public `providerkit` package.
+  deep-clones input maps; pass `cliflag.WithPriority(n)` at construction rather than chaining `.WithPriority(n)`.
+- Move v1.7.0 calls to `contracts.ReadAllMax` and `contracts.SafeError` to
+  `github.com/fastabc/fastconf/providers/support` (`package support`). The old
+  names are not retained in `contracts`, which keeps interfaces, types and constants.
 - `integrations/render.Wire` returns initial render/write errors synchronously and
   cleans up subscriptions on failure.
 - `policy/opa` compiles policies with Rego v1 (`ast.RegoV1`) and preserves JSON
@@ -61,14 +64,15 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 - `cmd/fastconfd` enforces explicit HTTP methods on routes (`GET` for read/stream
   endpoints, `POST /reload`), adds `-version`, and adds `IdleTimeout` /
   `MaxHeaderBytes` hardening.
-- Consolidated root package from 23 files into 14 cohesive domain files.
 
 ### Added
 
-- Public `providerkit` package for built-in, optional-module, and custom providers
-  (including `LoadGate`, `ReadAllMax`, `SafeError`, `HTTPClient`, `PollReporter`,
-  `Latest`, `Offer`, and `Backoff`) and `contracts.Snapshot.Owned` to avoid
-  redundant deep clones.
+- `fastconf.Version()` reads the linked FastConf module version without a hardcoded release constant. For a FastConf main module with no Go version but with VCS metadata, it falls back to `dev-<12-char revision>[-dirty]`; absent metadata or a local dependency replacement yields `dev`. The CLIs honor a distribution build’s injected version first; use `fastconfctl version`, `fastconfd -version` or `fastconfgen -version`. The generator remains a separate module.
+- `providers/support` exports bounded reads (`ReadAllMax`), sanitized errors
+  (`SafeError`) and cancelable serialization (`LoadGate`, `NewLoadGate`). HTTP
+  transport, polling, retries, event delivery and stream caches stay private;
+  existing provider-specific `Doer` interfaces remain available.
+- `contracts.Snapshot.Owned` lets providers transfer exclusive ownership to avoid redundant deep clones.
 - `LoadFile[T](path, opts...)` accepts optional `Option` values, honors `WithFS`,
   checks regular files, and skips full `Manager` / `canonicalHash` allocation.
 - `WithBaseOnly()` to load only base layers, ignoring profile overlays and env defaults.
@@ -82,12 +86,33 @@ This release establishes a new API compatibility baseline (`BASE=none`).
 
 ### Fixed
 
+- Panics in an application logger or tracer no longer turn a successful
+  configuration commit into a reload error or suppress change subscribers.
+- Provider watches keep resume cursors per registration, not per display name.
+  `Cause.Revisions` omits names shared by multiple providers; the per-layer
+  revisions are still available in `Sources()`.
+- Rendering isolates panics in the renderer, post-write hooks, and
+  `OnError`. Each hook gets its own deadline; a failed hook does not skip the
+  next one. HTTP, Consul and Vault polling also continue if a polling error
+  handler panics.
+- The tag-triggered workflow scans the exact release candidate with
+  `govulncheck` before GitHub Release asset publication. A separate publish job
+  verifies the validated bundle's commit and checksums.
+- Explicitly watched hidden files such as `.env` now trigger native file reloads; unrelated hidden files, including editor swap files, remain ignored.
+- A panic in a user decoder while checking a `default:` tag no longer lets a subsequent manager of the same type skip that check; ordinary static defaults still use the cache.
+- OPA rejects defined query results that are not a denial string or a collection of strings, including mixed-type arrays. Undefined results and empty collections remain valid.
+- S3 and Azure Blob reject an unsolicited `304 Not Modified` instead of returning empty or unvalidated cached data.
+- `fastconfgen` rejects the blank identifier as a package name and preserves `uint64` when repeated object fields in an array share that inferred type.
 - Resolved concurrency, security, and correctness issues across file coalescing,
   directory reload slot cleanup, `ErrPanic` wrapping in subscribers/notifiers,
   `fieldmeta` NaN/Inf rejection, Vault nanosecond TTL and login gating,
   `parameterstore` sanitized errors, bounded reads in `dotenv`/`k8s`/`fastconfgen`,
   `confmap/patch` provenance truncation, `transform.NewChain` validation, and
   nil-option handling across packages.
+- Concurrent HTTP, Consul and Vault loads no longer let an older completion
+  overwrite a later accepted result. An async observer continues after a panic
+  in its panic handler. On kqueue, watched projected-volume directories also
+  detect a change of the `..data` symlink target.
 - Performance improvements including zero-alloc `feature` rollout hashing,
   single-pass `envsubst`, `RedactPath` partial diff redaction, pre-indexed tag
   defaults, Consul keys-only watch, and precompiled `scan.GlobalMatch`.

@@ -4,7 +4,7 @@
 
 ## Run
 
-Run from the v1.7.0 checkout:
+Run from the current checkout:
 
 ```bash
 export FASTCONFD_READ_TOKEN="$(cat /var/run/secrets/read-token)"
@@ -12,7 +12,7 @@ export FASTCONFD_RELOAD_TOKEN="$(cat /var/run/secrets/reload-token)"
 go run ./cmd/fastconfd -dir /etc/myapp/conf.d -addr 127.0.0.1:8650
 ```
 
-For an installed release, use that tag's documentation and binary.
+Check the binary before starting: `fastconfd -version` prints its software version and exits without opening a listener or requiring tokens. On a running instance, `GET /version` reports the same software version alongside the *configuration* generation and hash. A configuration reload changes neither the binary nor its version. For an installed release, use that tag’s documentation.
 
 Prefer environment variables for token configuration. Explicit token flags take
 precedence; v1.3.0 applies environment fallbacks after parsing so help

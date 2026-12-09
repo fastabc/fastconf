@@ -15,11 +15,15 @@ import (
 
 	registry "github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/providerhttp"
+	"github.com/fastabc/fastconf/internal/providerwatch"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Doer permits custom clients, authenticated transports and test doubles.
-type Doer = providerkit.Doer
+type Doer = interface {
+	Do(*nethttp.Request) (*nethttp.Response, error)
+}
 
 // Provider polls an HTTP endpoint on a configurable interval and emits a change event whenever the
 // response payload (or its ETag) differs from the last accepted one.
@@ -33,7 +37,7 @@ type Provider struct {
 	headers      map[string]string
 	maxBodyBytes int64
 	onError      func(error)
-	loadGate     providerkit.LoadGate
+	loadGate     support.LoadGate
 
 	mu              sync.Mutex
 	etag            string
@@ -95,10 +99,10 @@ func New(name, url string, codec contracts.Decoder, opts ...Option) (*Provider, 
 		url:          url,
 		priority:     contracts.PriorityKV,
 		codec:        codec,
-		client:       providerkit.HTTPClient(10 * time.Second),
+		client:       providerhttp.HTTPClient(10 * time.Second),
 		interval:     30 * time.Second,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
-		loadGate:     providerkit.NewLoadGate(),
+		loadGate:     support.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -164,7 +168,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	}
 	out, derr := decoder.Decode(body)
 	if derr != nil {
-		return contracts.Snapshot{}, providerkit.SafeError("fastconf/http: decode failed", derr)
+		return contracts.Snapshot{}, support.SafeError("fastconf/http: decode failed", derr)
 	}
 	p.etag = etag
 	p.bodyHash = hash
@@ -186,7 +190,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 		defer close(out)
 		t := time.NewTicker(p.interval)
 		defer t.Stop()
-		reporter := providerkit.PollReporter{Handler: p.onError}
+		reporter := providerwatch.PollReporter{Handler: p.onError}
 		for {
 			select {
 			case <-ctx.Done():
@@ -195,7 +199,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 				changed, revision, err := p.poll(ctx)
 				reporter.Report(ctx, err)
 				if changed {
-					providerkit.Offer(out, contracts.Event{
+					providerwatch.Offer(out, contracts.Event{
 						Source:   p.name,
 						Reason:   "http-poll-diff",
 						Revision: revision,
@@ -247,7 +251,7 @@ func (p *Provider) matchesDocument(hash [32]byte, contentType string, generation
 func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, etag, contentType string, notModified bool, err error) {
 	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, p.url, nil)
 	if err != nil {
-		return nil, "", "", false, providerkit.SafeError("fastconf/http: request failed", err)
+		return nil, "", "", false, support.SafeError("fastconf/http: request failed", err)
 	}
 	for k, v := range p.headers {
 		req.Header.Set(k, v)
@@ -259,16 +263,16 @@ func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, e
 	p.mu.Unlock()
 	resp, err := p.client.Do(req)
 	if err != nil {
-		return nil, "", "", false, providerkit.SafeError("fastconf/http: request failed", err)
+		return nil, "", "", false, support.SafeError("fastconf/http: request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	switch {
 	case resp.StatusCode == nethttp.StatusNotModified:
 		return nil, resp.Header.Get("ETag"), "", true, nil
 	case resp.StatusCode >= 200 && resp.StatusCode < 300:
-		b, rerr := providerkit.ReadAllMax(resp.Body, p.maxBodyBytes)
+		b, rerr := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 		if rerr != nil {
-			return nil, "", "", false, providerkit.SafeError("fastconf/http: read failed", rerr)
+			return nil, "", "", false, support.SafeError("fastconf/http: read failed", rerr)
 		}
 		return b, resp.Header.Get("ETag"), resp.Header.Get("Content-Type"), false, nil
 	default:

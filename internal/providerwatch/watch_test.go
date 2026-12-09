@@ -1,9 +1,9 @@
-package providerkit
+package providerwatch
 
 import (
 	"context"
 	"errors"
-	"net/http"
+	"log/slog"
 	"slices"
 	"testing"
 	"time"
@@ -91,12 +91,45 @@ func TestPollReporterTransitions(t *testing.T) {
 	}
 }
 
-func TestHTTPClientDoesNotFollowRedirects(t *testing.T) {
-	c := HTTPClient(5 * time.Second)
-	if c.Timeout != 5*time.Second {
-		t.Fatalf("timeout = %v; want 5s", c.Timeout)
+func TestPollReporter_HandlerPanicDoesNotChangePollTransitions(t *testing.T) {
+	// Even the logger used to diagnose callback failure may be application code.
+	previousLogger := slog.Default()
+	var loggerCalls int
+	slog.SetDefault(slog.New(panickingLogHandler{onHandle: func() { loggerCalls++ }}))
+	t.Cleanup(func() { slog.SetDefault(previousLogger) })
+
+	failure := errors.New("fixture poll failure")
+	var seen []error
+	reporter := PollReporter{Handler: func(err error) {
+		seen = append(seen, err)
+		panic("fixture handler panic")
+	}}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	reporter.Report(ctx, failure) // first failure is reported, despite the panic
+	reporter.Report(ctx, failure) // same transition is not retried
+	reporter.Report(ctx, nil)     // first recovery is still reported
+	reporter.Report(ctx, nil)     // repeated success is not reported
+	reporter.Report(ctx, failure) // a new failure is still reported
+	cancel()
+	reporter.Report(ctx, nil) // cancellation is not reported as recovery
+
+	if want := []error{failure, nil, failure}; !slices.Equal(seen, want) {
+		t.Fatalf("transitions=%v; want %v", seen, want)
 	}
-	if err := c.CheckRedirect(nil, nil); !errors.Is(err, http.ErrUseLastResponse) {
-		t.Fatalf("CheckRedirect = %v; want http.ErrUseLastResponse", err)
+	if loggerCalls != len(seen) {
+		t.Fatalf("diagnostic attempts=%d; want %d", loggerCalls, len(seen))
 	}
+}
+
+type panickingLogHandler struct {
+	slog.Handler
+	onHandle func()
+}
+
+func (h panickingLogHandler) Enabled(context.Context, slog.Level) bool { return true }
+func (h panickingLogHandler) Handle(context.Context, slog.Record) error {
+	h.onHandle()
+	panic("fixture logger panic")
 }

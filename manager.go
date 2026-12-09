@@ -17,7 +17,7 @@ import (
 	"github.com/fastabc/fastconf/internal/secret"
 	"github.com/fastabc/fastconf/internal/typeinfo"
 	"github.com/fastabc/fastconf/internal/watcher"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Manager publishes immutable typed snapshots with lock-free reads and one writer.
@@ -63,9 +63,6 @@ type Manager[T any] struct {
 	history      *ring[State[T]]
 	historyMu    sync.Mutex
 	eventsPaused atomic.Bool
-
-	// Per-provider last revision, passed to Watcher.Watch on resubscribe.
-	providerRevisions *revisionTable
 
 	// Tenant tag used by policy evaluation and committed events.
 	tenant string
@@ -204,7 +201,10 @@ func prepareEvalEngine[T any](ctx context.Context, opts []Option) (o options, ho
 		hookPlan = buildTypedHookPlan[T](&o)
 	}
 	if len(defs) > 0 {
-		if useDefaultHooks {
+		// Validation decodes into T and may run user-defined unmarshalers.
+		// Cache only static validation: a panic completes sync.Once without
+		// setting defaultCheckErr, and a dynamic decoder can change its result.
+		if useDefaultHooks && !spec.customEncoding {
 			spec.defaultCheckOnce.Do(func() {
 				spec.defaultCheckErr = verifyTagDefaults[T](defs, hookPlan, o.yamlBridge)
 			})
@@ -246,24 +246,23 @@ func newManager[T any](ctx context.Context, opts []Option) (*Manager[T], error) 
 	// (trace ids, loggers) but ends solely via Close/Shutdown.
 	lifetime, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	return &Manager[T]{
-		opts:              o,
-		lifetime:          lifetime,
-		lifetimeCancel:    cancel,
-		stages:            defaultStages[T](),
-		closeDone:         make(chan struct{}),
-		subscribers:       map[uint64]subscriber[T]{},
-		dirReloadSlots:    map[string]*dirReloadSlot{},
-		reloadCh:          make(chan reloadRequest, reloadChanCap),
-		overflowResyncCh:  make(chan struct{}, 1),
-		errorsCh:          make(chan fcerr.ReloadError, errorsChanCap),
-		history:           newRing[State[T]](o.historyCap),
-		providerRevisions: newRevisionTable(),
-		tenant:            o.tenant,
-		typedHookPlan:     hookPlan,
-		tagDefaults:       defs,
-		redactionPlan:     secret.Compile(reflect.TypeFor[T](), o.secretPaths),
-		customEncoding:    spec.customEncoding,
-		hasDefaulter:      spec.hasDefaulter,
+		opts:             o,
+		lifetime:         lifetime,
+		lifetimeCancel:   cancel,
+		stages:           defaultStages[T](),
+		closeDone:        make(chan struct{}),
+		subscribers:      map[uint64]subscriber[T]{},
+		dirReloadSlots:   map[string]*dirReloadSlot{},
+		reloadCh:         make(chan reloadRequest, reloadChanCap),
+		overflowResyncCh: make(chan struct{}, 1),
+		errorsCh:         make(chan fcerr.ReloadError, errorsChanCap),
+		history:          newRing[State[T]](o.historyCap),
+		tenant:           o.tenant,
+		typedHookPlan:    hookPlan,
+		tagDefaults:      defs,
+		redactionPlan:    secret.Compile(reflect.TypeFor[T](), o.secretPaths),
+		customEncoding:   spec.customEncoding,
+		hasDefaulter:     spec.hasDefaulter,
 	}, nil
 }
 
@@ -435,7 +434,7 @@ func readAndDecodeSingleFile(fsys fs.FS, path string) (map[string]any, error) {
 	if !ok {
 		return nil, fmt.Errorf("%w: %s: %w: extension %q", ErrDecode, path, codec.ErrUnknownCodec, ext)
 	}
-	data, err := providerkit.ReadAllMax(file, contracts.DefaultMaxBodyBytes)
+	data, err := support.ReadAllMax(file, contracts.DefaultMaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %w", ErrProvider, path, err)
 	}

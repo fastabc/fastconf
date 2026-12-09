@@ -8,7 +8,7 @@ import (
 
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
-	"github.com/fastabc/fastconf/providerkit"
+	"github.com/fastabc/fastconf/internal/envconfig"
 )
 
 // KeyReplacer transforms the post-prefix portion of an env var name into a dotted-path string.
@@ -131,7 +131,7 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 		if !ok {
 			continue
 		}
-		providerkit.SetEnvValue(inner, k, v, p.prefix, p.replacer, p.coerce)
+		envconfig.SetEnvValue(inner, k, v, p.prefix, p.replacer, p.coerce)
 	}
-	return providerkit.GraftAt(inner, p.root), nil
+	return envconfig.GraftAt(inner, p.root), nil
 }
