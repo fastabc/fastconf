@@ -42,6 +42,7 @@ The [extensions guide](getting-started/extensions.md) lists optional adapters;
 | Public entry points and options | [`manager.go`](../manager.go), [`options.go`](../options.go), [`errors.go`](../errors.go) |
 | File discovery, source assembly and caching | [`assemble.go`](../assemble.go), [`internal/scan/`](../internal/scan) |
 | Writer, reload, pipeline and decoding | [`reload.go`](../reload.go), [`pipeline.go`](../pipeline.go) |
+| Encoding, decode bridge and canonical hashing | [`encoding.go`](../encoding.go) |
 | Snapshots, provenance and diagnostics | [`state.go`](../state.go), [`diagnostics.go`](../diagnostics.go) |
 | Preview, recovery and callbacks | [`plan.go`](../plan.go), [`history.go`](../history.go), [`subscribe.go`](../subscribe.go) |
 | File/provider watches, notifiers and reconciliation | [`watch.go`](../watch.go) |

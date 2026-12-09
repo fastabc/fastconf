@@ -1,9 +1,12 @@
 package cliflag
 
 import (
+	"context"
 	"flag"
 	"reflect"
 	"testing"
+
+	"github.com/fastabc/fastconf/contracts"
 )
 
 func TestFromStdFlag_OnlyChangedFlagsAppear(t *testing.T) {
@@ -81,5 +84,20 @@ func TestFrom_EmptyNameIgnored(t *testing.T) {
 	want := map[string]any{"real": "y"}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("empty-name mismatch\n got=%#v\nwant=%#v", got, want)
+	}
+}
+
+func TestProvider_Load(t *testing.T) {
+	p := New(map[string]any{"server": map[string]any{"addr": ":9090"}})
+	gotSnapshot, err := p.Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := gotSnapshot.Map
+	if got["server"].(map[string]any)["addr"] != ":9090" {
+		t.Error("cli load mismatch")
+	}
+	if contracts.Describe(p).Priority != contracts.PriorityCLI {
+		t.Error("priority")
 	}
 }

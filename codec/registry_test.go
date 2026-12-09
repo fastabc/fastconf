@@ -62,3 +62,12 @@ func TestForPath(t *testing.T) {
 		})
 	}
 }
+
+func TestRegister_NilPanics(t *testing.T) {
+	defer func() {
+		if r := recover(); r == nil {
+			t.Fatal("expected panic on nil codec registration")
+		}
+	}()
+	Register("nilcodec", nil)
+}

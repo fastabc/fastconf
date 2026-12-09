@@ -191,4 +191,14 @@ func TestNotifier_RefreshFailurePreservesState(t *testing.T) {
 	if m.Snapshot() != before {
 		t.Fatal("failed refresh published state")
 	}
+	p.data = map[string]any{"value": 2}
+	n.trigger <- struct{}{}
+	if err := await(t, n.results); err != nil || m.Get().Value != 2 {
+		t.Fatalf("redelivery did not publish the new state: %v, %v", m.Get(), err)
+	}
+	recovered := m.Snapshot()
+	n.trigger <- struct{}{}
+	if err := await(t, n.results); err != nil || m.Snapshot() != recovered {
+		t.Fatalf("duplicate notification published a new snapshot: %v", err)
+	}
 }

@@ -699,3 +699,31 @@ func TestTypedHooks_JSONIgnoresYAMLOnlyAliases(t *testing.T) {
 		t.Fatalf("JSON default suppressed by unknown YAML alias: %+v", got)
 	}
 }
+
+func TestUserWithTypedHookOverridesBuiltinDurationHook(t *testing.T) {
+	type cfg struct {
+		Retention time.Duration `json:"retention"`
+	}
+	daysHook := codec.TypedHookFunc{
+		MatchFn: func(target reflect.Type) bool {
+			return target == reflect.TypeFor[time.Duration]()
+		},
+		ConvertFn: func(raw any, _ reflect.Type) (any, error) {
+			s, ok := raw.(string)
+			if ok && strings.HasSuffix(s, "d") {
+				return 7 * 24 * time.Hour, nil
+			}
+			return raw, nil
+		},
+	}
+	fsys := fstest.MapFS{
+		"conf.d/base/00.yaml": {Data: []byte("retention: 7d\n")},
+	}
+	st, err := fastconf.Load[cfg](context.Background(), fastconf.WithFS(fsys), fastconf.WithTypedHook(daysHook))
+	if err != nil {
+		t.Fatalf("Load with custom Duration hook failed: %v", err)
+	}
+	if st.Value().Retention != 7*24*time.Hour {
+		t.Fatalf("Retention = %v; want 168h", st.Value().Retention)
+	}
+}

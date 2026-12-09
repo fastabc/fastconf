@@ -366,7 +366,7 @@ Apple M5 Pro，Go 1.26.10，darwin/arm64，GOMAXPROCS=4，GOGC=100；
 
 这些是本机短基准的中位数，不能把几个百分点的波动认定为稳定提升。Get 的亚纳秒值是紧循环吞吐，不是业务调用延迟；最终保持零分配。主要收益来自超过缓存容量时避免全量解码，宽配置 JSON 桥没有改写。
 
-复现（两个工作区使用相同的 `cache_boundary_bench_test.go`）：
+复现（两个工作区使用相同的 `BenchmarkReloadCacheBoundary` 实现；当前位于根包 `bench_test.go`）：
 
 ```bash
 export GOPROXY=direct GOWORK=off GOMAXPROCS=4 GOGC=100

@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/fastabc/fastconf"
 	"github.com/fastabc/fastconf/codec"
@@ -110,5 +112,22 @@ func TestLoadFileRejectsRemovedDefaultBeforeParsing(t *testing.T) {
 	if value != nil || !errors.Is(err, fastconf.ErrFastConf) ||
 		!strings.Contains(err.Error(), "unknown fc directive") || !strings.Contains(err.Error(), "port") {
 		t.Fatalf("LoadFile = %v, %v; want unknown fc directive error naming port", value, err)
+	}
+}
+
+func TestLoadFileRespectsWithFS(t *testing.T) {
+	type cfg struct {
+		Host string        `json:"host"`
+		TTL  time.Duration `json:"ttl"`
+	}
+	fsys := fstest.MapFS{
+		"app.yaml": {Data: []byte("host: embedded.local\nttl: 15s\n")},
+	}
+	got, err := fastconf.LoadFile[cfg]("app.yaml", fastconf.WithFS(fsys))
+	if err != nil {
+		t.Fatalf("LoadFile with WithFS failed: %v", err)
+	}
+	if got.Host != "embedded.local" || got.TTL != 15*time.Second {
+		t.Fatalf("got = %+v; want host=embedded.local ttl=15s", got)
 	}
 }

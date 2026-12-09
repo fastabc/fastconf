@@ -5,28 +5,55 @@ import (
 	"go/parser"
 	"go/token"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-func TestPackageDocOnlyInDocGo(t *testing.T) {
-	entries, err := os.ReadDir(".")
-	if err != nil {
-		t.Fatal(err)
-	}
-	fset := token.NewFileSet()
-	for _, e := range entries {
-		name := e.Name()
-		if !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") || name == "doc.go" {
-			continue
-		}
-		f, err := parser.ParseFile(fset, name, nil, parser.ParseComments|parser.PackageClauseOnly)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if f.Doc != nil {
-			t.Errorf("%s: comment attached to package clause leaks into go doc: %q", name, f.Doc.Text())
-		}
+func TestPackageDocOnlyInDocFile(t *testing.T) {
+	for _, pkg := range []struct{ dir, doc string }{
+		{".", "doc.go"},
+		{"codec", "decoder.go"},
+		{"confmap", "deep.go"},
+		{"contracts", "doc.go"},
+		{"contracts/providertest", "providertest.go"},
+		{"providerkit", "providerkit.go"},
+		{"internal/scan", "scan.go"},
+		{"internal/secret", "secret.go"},
+		{"internal/typeinfo", "doc.go"},
+		{"schema", "schema.go"},
+		{"transform", "transform.go"},
+	} {
+		t.Run(pkg.dir, func(t *testing.T) {
+			entries, err := os.ReadDir(pkg.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fset := token.NewFileSet()
+			var documented bool
+			for _, e := range entries {
+				name := e.Name()
+				if e.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+					continue
+				}
+				path := filepath.Join(pkg.dir, name)
+				f, err := parser.ParseFile(fset, path, nil, parser.ParseComments|parser.PackageClauseOnly)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if f.Doc == nil {
+					continue
+				}
+				if name != pkg.doc {
+					t.Errorf("%s: package comment must be in %s", path, pkg.doc)
+				} else {
+					documented = true
+				}
+			}
+			if !documented {
+				t.Errorf("%s has no package comment", filepath.Join(pkg.dir, pkg.doc))
+			}
+		})
 	}
 }
 
