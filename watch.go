@@ -119,12 +119,9 @@ func staticWatchPaths(o *options) []string {
 	seen := map[string]struct{}{}
 	out := []string{}
 	add := func(p string) {
-		if p == "" {
+		abs := normalizeWatchPath(p)
+		if abs == "" {
 			return
-		}
-		abs, err := filepath.Abs(p)
-		if err != nil {
-			abs = p
 		}
 		if _, ok := seen[abs]; ok {
 			return

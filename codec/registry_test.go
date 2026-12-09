@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"errors"
 	"testing"
 )
 
@@ -35,5 +36,29 @@ func TestByContentType(t *testing.T) {
 	}
 	if _, ok := ByContentType("text/html"); ok {
 		t.Fatal("text/html must not resolve to a codec")
+	}
+}
+
+func TestForPath(t *testing.T) {
+	for _, tc := range []struct{ name, explicit, key, want string }{
+		{"explicit wins", "JSON", "folder/config.yaml", "json"},
+		{"infer from key", "", "folder/config.YML", "yaml"},
+		{"missing extension", "", "folder/config", ""},
+		{"unknown extension", "", "folder/config.unknown", ""},
+		{"invalid explicit does not fall back", "unknown", "config.json", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ForPath(tc.explicit, tc.key)
+			if tc.want == "" {
+				if got != nil || !errors.Is(err, ErrUnknownCodec) {
+					t.Fatalf("ForPath = %v, %v; want ErrUnknownCodec", got, err)
+				}
+				return
+			}
+			want, _ := For(tc.want)
+			if err != nil || got != want {
+				t.Fatalf("ForPath = %T, %v; want %T", got, err, want)
+			}
+		})
 	}
 }

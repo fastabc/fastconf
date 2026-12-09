@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"path"
 	"strings"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -78,11 +77,7 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 	}
 	account.RawQuery, account.Fragment, account.User = "", "", nil
 
-	name := cfg.Codec
-	if name == "" {
-		name = codec.LookupExt(path.Ext(cfg.Key))
-	}
-	dec, err := codec.For(name)
+	dec, err := codec.ForPath(cfg.Codec, cfg.Key)
 	if err != nil {
 		return nil, fmt.Errorf("fastconf/azblob: codec for %q: %w", cfg.Key, err)
 	}
@@ -169,9 +164,6 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	p.data = data
 	return contracts.Snapshot{Map: confmap.DeepClone(data), Revision: string(p.etag), Owned: true}, nil
 }
-
-// SDK transport errors can contain SAS URLs; decoder errors can contain data.
-// Keep those details available to errors.Is/As without displaying them by default.
 
 var _ contracts.Provider = (*Provider)(nil)
 var _ contracts.Describer = (*Provider)(nil)

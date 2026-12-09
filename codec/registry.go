@@ -1,6 +1,7 @@
 package codec
 
 import (
+	"path"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -101,4 +102,14 @@ func ByContentType(ct string) (contracts.Decoder, bool) {
 		return Lookup(name)
 	}
 	return nil, false
+}
+
+// ForPath returns the decoder for an explicit codec, or infers the codec from
+// the extension of a slash-separated path or object key when explicit is
+// empty. Unknown codecs or extensions return an error matching ErrUnknownCodec.
+func ForPath(explicit, key string) (contracts.Decoder, error) {
+	if explicit == "" {
+		explicit = LookupExt(path.Ext(key))
+	}
+	return For(explicit)
 }

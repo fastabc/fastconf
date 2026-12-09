@@ -1,8 +1,6 @@
 package fastconf
 
 import (
-	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -13,7 +11,6 @@ import (
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/internal/provenance"
 	"github.com/fastabc/fastconf/internal/secret"
-	"go.yaml.in/yaml/v3"
 )
 
 // State is an immutable snapshot of the configuration at a point in time.
@@ -285,57 +282,6 @@ func (s *State[T]) cachedJSONTree() (map[string]any, error) {
 	}
 	s.jsonTree.CompareAndSwap(nil, &jsonTreeBox{value: raw})
 	return s.jsonTree.Load().value, nil
-}
-
-// canonicalHash uses the same field rules as the decode bridge. Both encoders
-// sort map keys; custom marshalers are responsible for deterministic output.
-func canonicalHash[T any](v *T, yamlBridge bool) ([32]byte, error) {
-	if yamlBridge {
-		buf, err := yaml.Marshal(v)
-		if err != nil {
-			return [32]byte{}, err
-		}
-		return sha256.Sum256(buf), nil
-	}
-	buf := jsonBufPool.Get().(*bytes.Buffer)
-	buf.Reset()
-	err := json.NewEncoder(buf).Encode(v)
-	if err != nil {
-		if buf.Cap() <= jsonBufRetainMax {
-			jsonBufPool.Put(buf)
-		}
-		return [32]byte{}, err
-	}
-	b := buf.Bytes()
-	if len(b) > 0 && b[len(b)-1] == '\n' {
-		b = b[:len(b)-1]
-	}
-	sum := sha256.Sum256(b)
-	if buf.Cap() <= jsonBufRetainMax {
-		jsonBufPool.Put(buf)
-	}
-	return sum, nil
-}
-
-// encodeJSONTree copies a value into an independent JSON-shaped tree,
-// materializing pointers and structs using JSON field names. Snapshots and
-// override layers share this conversion, which preserves JSON numbers and
-// reports serialization failures; a nil input yields a nil map.
-func encodeJSONTree(v any) (map[string]any, error) {
-	if v == nil {
-		return nil, nil
-	}
-	buf, err := json.Marshal(v)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]any{}
-	dec := json.NewDecoder(bytes.NewReader(buf))
-	dec.UseNumber()
-	if err := dec.Decode(&out); err != nil {
-		return nil, err
-	}
-	return out, nil
 }
 
 // Public aliases preserve the domain types used by snapshot diagnostics.

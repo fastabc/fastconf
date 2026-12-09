@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"strconv"
 
 	"cloud.google.com/go/storage"
@@ -62,11 +61,7 @@ func New(cfg Config, client *storage.Client, opts ...Option) (*Provider, error) 
 		return nil, errors.New("fastconf/gcs: bucket and key are required")
 	}
 
-	name := cfg.Codec
-	if name == "" {
-		name = codec.LookupExt(path.Ext(cfg.Key))
-	}
-	dec, err := codec.For(name)
+	dec, err := codec.ForPath(cfg.Codec, cfg.Key)
 	if err != nil {
 		return nil, fmt.Errorf("fastconf/gcs: codec for %q: %w", cfg.Key, err)
 	}

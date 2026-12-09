@@ -86,15 +86,12 @@ func New(cfg Config, client API, opts ...Option) (*Provider, error) {
 	if cfg.Key == "" {
 		return nil, errors.New("fastconf/s3: key is required")
 	}
-	codecName := cfg.Codec
-	if codecName == "" {
-		codecName = codec.LookupExt(path.Ext(cfg.Key))
-	}
-	if codecName == "" {
-		return nil, fmt.Errorf("fastconf/s3: cannot infer codec from key %q; set Config.Codec explicitly", cfg.Key)
-	}
-	dec, err := codec.For(codecName)
+	dec, err := codec.ForPath(cfg.Codec, cfg.Key)
 	if err != nil {
+		// Preserve the S3 constructor's diagnostic when no extension maps to a codec.
+		if cfg.Codec == "" && codec.LookupExt(path.Ext(cfg.Key)) == "" {
+			return nil, fmt.Errorf("fastconf/s3: cannot infer codec from key %q; set Config.Codec explicitly", cfg.Key)
+		}
 		return nil, fmt.Errorf("fastconf/s3: %w", err)
 	}
 	p := &Provider{
