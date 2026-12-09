@@ -7,8 +7,10 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/fastabc/fastconf/internal/coalesce"
 	"github.com/fsnotify/fsnotify"
@@ -24,6 +26,10 @@ type Watcher struct {
 	want   map[string]struct{} // every path requested through AddPath
 	dirs   map[string]struct{} // directories currently registered with fsw
 	closed bool
+
+	// Dir -> last observed ..data target; nil on platforms that use other
+	// backends. Only directories with a known projected-volume link enter it.
+	projected map[string]string
 }
 
 // New starts an fsnotify watcher on the unique parent directories of the
@@ -38,6 +44,10 @@ func New(paths []string, co *coalesce.Coalescer) (*Watcher, error) {
 		co:   co,
 		want: map[string]struct{}{},
 		dirs: map[string]struct{}{},
+	}
+	switch runtime.GOOS {
+	case "darwin", "freebsd", "openbsd", "netbsd", "dragonfly":
+		w.projected = make(map[string]string)
 	}
 	for _, p := range paths {
 		if err := w.AddPath(p); err != nil {
@@ -72,6 +82,7 @@ func (w *Watcher) register(path string) (bool, error) {
 		return false, err
 	}
 	w.dirs[dir] = struct{}{}
+	w.rememberProjectedLocked(dir)
 	return true, nil
 }
 
@@ -108,6 +119,7 @@ func (w *Watcher) track(ev fsnotify.Event) {
 		}
 		_ = w.fsw.Remove(ev.Name)
 		delete(w.dirs, ev.Name)
+		delete(w.projected, ev.Name)
 	case ev.Op&fsnotify.Create != 0:
 		if fi, err := os.Stat(ev.Name); err != nil || !fi.IsDir() {
 			return
@@ -127,13 +139,57 @@ func (w *Watcher) track(ev fsnotify.Event) {
 	}
 }
 
+const projectedPollInterval = 250 * time.Millisecond
+
+// rememberProjectedLocked is called only for a new registration or an observed
+// swap. kqueue can coalesce a rename-over-existing-link into directory writes
+// without reporting that the same ..data name now points at a different target.
+func (w *Watcher) rememberProjectedLocked(dir string) {
+	if w.projected == nil {
+		return
+	}
+	if _, watched := w.dirs[dir]; !watched {
+		return
+	}
+	if target, err := os.Readlink(filepath.Join(dir, "..data")); err == nil {
+		w.projected[dir] = target
+	}
+}
+
+func (w *Watcher) projectedChanges() []string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return nil
+	}
+	var changed []string
+	for dir, previous := range w.projected {
+		// An absent link during replacement is not a committed revision.
+		if target, err := os.Readlink(filepath.Join(dir, "..data")); err == nil && target != previous {
+			w.projected[dir] = target
+			changed = append(changed, dir)
+		}
+	}
+	return changed
+}
+
 // Run loops until ctx is canceled or Close is called. It is intended to be
 // invoked in its own goroutine.
 func (w *Watcher) Run(ctx context.Context) {
+	var projectedTicks <-chan time.Time
+	if w.projected != nil {
+		ticker := time.NewTicker(projectedPollInterval)
+		defer ticker.Stop()
+		projectedTicks = ticker.C
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
+		case <-projectedTicks:
+			for _, dir := range w.projectedChanges() {
+				w.co.Push(dir, "fs:projected-swap:"+filepath.Join(dir, "..data"), true)
+			}
 		case ev, ok := <-w.fsw.Events:
 			if !ok {
 				return
@@ -153,6 +209,11 @@ func (w *Watcher) Run(ctx context.Context) {
 			key := filepath.Dir(ev.Name)
 			base := filepath.Base(ev.Name)
 			swap := isK8sSwapCommit(ev.Op, base)
+			if swap && w.projected != nil {
+				w.mu.Lock()
+				w.rememberProjectedLocked(key)
+				w.mu.Unlock()
+			}
 			w.co.Push(key, "fs:"+ev.Op.String()+":"+ev.Name, swap)
 		case err, ok := <-w.fsw.Errors:
 			if !ok {

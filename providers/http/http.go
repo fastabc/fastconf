@@ -33,6 +33,7 @@ type Provider struct {
 	headers      map[string]string
 	maxBodyBytes int64
 	onError      func(error)
+	loadGate     providerkit.LoadGate
 
 	mu              sync.Mutex
 	etag            string
@@ -97,6 +98,7 @@ func New(name, url string, codec contracts.Decoder, opts ...Option) (*Provider, 
 		client:       providerkit.HTTPClient(10 * time.Second),
 		interval:     30 * time.Second,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
+		loadGate:     providerkit.NewLoadGate(),
 	}
 	for _, opt := range opts {
 		if opt != nil {
@@ -127,6 +129,11 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 // bookkeeping so the next Watch tick can short-circuit unchanged responses. A 304 response returns
 // the previously-loaded snapshot rather than an error.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
+	// The read and its accepted revision must not race another Load.
+	if err := p.loadGate.Acquire(ctx); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	defer p.loadGate.Release()
 	generation := p.decoderGeneration()
 	body, etag, contentType, notModified, err := p.fetch(ctx, generation)
 	if err != nil {

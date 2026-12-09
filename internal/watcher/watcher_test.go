@@ -3,6 +3,7 @@ package watcher
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/fsnotify/fsnotify"
@@ -71,5 +72,41 @@ func TestTrackReRegistersRecreatedDir(t *testing.T) {
 	w.track(fsnotify.Event{Name: dir, Op: fsnotify.Create})
 	if _, ok := w.dirs[dir]; !ok {
 		t.Fatalf("recreated dir not re-registered: %v", w.fsw.WatchList())
+	}
+}
+
+func TestProjectedTargetTracking(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("projected-volume symlink replacement requires Unix semantics")
+	}
+	dir := t.TempDir()
+	link := filepath.Join(dir, "..data")
+	swap := func(target string) {
+		t.Helper()
+		staged := link + "_tmp"
+		if err := os.Symlink(target, staged); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(staged, link); err != nil {
+			t.Fatal(err)
+		}
+	}
+	swap("data-1")
+	w := &Watcher{dirs: map[string]struct{}{dir: {}}, projected: make(map[string]string)}
+	w.rememberProjectedLocked(dir)
+	if got := w.projectedChanges(); len(got) != 0 {
+		t.Fatalf("initial target should not trigger reload: %v", got)
+	}
+	swap("data-2")
+	if got := w.projectedChanges(); len(got) != 1 || got[0] != dir {
+		t.Fatalf("missed swap without fsnotify event: %v", got)
+	}
+	if got := w.projectedChanges(); len(got) != 0 {
+		t.Fatalf("same target triggered twice: %v", got)
+	}
+	swap("data-3")
+	w.rememberProjectedLocked(dir) // Native swap notification already handled.
+	if got := w.projectedChanges(); len(got) != 0 {
+		t.Fatalf("native swap should not be re-emitted: %v", got)
 	}
 }

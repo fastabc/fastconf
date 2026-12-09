@@ -277,7 +277,9 @@ values, not ReloadOption values such as `WithOverride`.
 ## Watchers and observation
 
 `WithWatch` enables parent-directory file watching, including Kubernetes
-symlink swaps. The default `ProfileK8s` coalesces per directory with a 30 ms
+symlink swaps. On kqueue platforms, known projected-volume directories also
+reconcile the `..data` link target to recover from coalesced filesystem events.
+The default `ProfileK8s` coalesces per directory with a 30 ms
 quiet window, 250 ms maximum lag and 5 ms swap hint. Provider watchers run
 independently of the file-watch switch. `Pause` suppresses watcher-triggered
 reloads; explicit `Reload`, `Plan` and rollback remain available. Pause does not
@@ -287,8 +289,10 @@ Observers receive reload, stage, provider, drop and commit events. Reload
 and commit callbacks are synchronous; provider notifications may be concurrent.
 `WithObserverTimeout` cancels each callback context after 2 seconds by default;
 it cannot interrupt a callback that ignores cancellation. `observe.Async`
-provides a bounded queue with a dropped-event count, panic isolation via
-`observe.WithPanicHandler`, and bounded shutdown via `Shutdown(ctx)` or `Close()`.
+provides a bounded queue with a dropped-event count. A panic in its target
+does not stop delivery; `observe.WithPanicHandler` can report it, and a panic
+in that handler is also contained. Shutdown is bounded by the caller context
+in `Shutdown(ctx)`; `Close()` waits without a deadline.
 Closing a manager does not close separately created observers. Async targets
 receive an observer-scoped cancellable context (canceled when `Shutdown(ctx)`
 times out), so the owner should still supply per-call I/O deadlines; the manager

@@ -57,7 +57,8 @@ func Multi(observers ...fastconf.Observer) fastconf.Observer {
 type AsyncOption func(*AsyncObserver)
 
 // WithPanicHandler installs a callback invoked if the wrapped observer panics
-// on the async delivery goroutine.
+// on the async delivery goroutine. A panic in the handler is discarded so
+// reporting a failure cannot stop subsequent deliveries.
 func WithPanicHandler(fn func(e fastconf.Event, recovered any, stack []byte)) AsyncOption {
 	return func(a *AsyncObserver) { a.onPanic = fn }
 }
@@ -126,12 +127,17 @@ func (a *AsyncObserver) run() {
 func (a *AsyncObserver) deliver(e fastconf.Event) {
 	defer func() {
 		if v := recover(); v != nil && a.onPanic != nil {
-			a.onPanic(e, v, debug.Stack())
+			a.reportPanic(e, v, debug.Stack())
 		}
 	}()
 	if a.target != nil {
 		a.target.Observe(a.ctx, e)
 	}
+}
+
+func (a *AsyncObserver) reportPanic(e fastconf.Event, recovered any, stack []byte) {
+	defer func() { _ = recover() }()
+	a.onPanic(e, recovered, stack)
 }
 
 // Observe implements fastconf.Observer.

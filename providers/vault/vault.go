@@ -40,6 +40,7 @@ type Provider struct {
 	maxBodyBytes int64
 	client       Doer
 	onError      func(error)
+	loadGate     providerkit.LoadGate
 
 	// version is the last version Load read successfully. loadStarts numbers
 	// Load calls; loadedThrough is the highest number that has finished. A
@@ -115,6 +116,7 @@ func New(addr, path, token string, opts ...Option) (*Provider, error) {
 		separator:    ".",
 		interval:     30 * time.Second,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
+		loadGate:     providerkit.NewLoadGate(),
 		renewBefore:  30 * time.Second,
 		client:       providerkit.HTTPClient(10 * time.Second),
 		loginGate:    providerkit.NewLoadGate(),
@@ -155,6 +157,11 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 
 // Load implements contracts.Provider.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
+	// The read and its accepted revision must not race another Load.
+	if err := p.loadGate.Acquire(ctx); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	defer p.loadGate.Release()
 	p.mu.Lock()
 	p.loadStarts++
 	seq := p.loadStarts

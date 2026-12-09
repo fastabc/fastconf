@@ -162,3 +162,28 @@ func TestMultiAndAsync_PropagateStageDependentObserver(t *testing.T) {
 	}
 	m.Observe(context.Background(), fastconf.Committed{Next: 1})
 }
+
+func TestAsync_ContinuesAfterPanicHandlerFails(t *testing.T) {
+	var reported, delivered atomic.Int32
+	a := observe.Async(observe.Func(func(_ context.Context, e fastconf.Event) {
+		if _, ok := e.(fastconf.ReloadStarted); ok {
+			panic("target panic")
+		}
+		delivered.Add(1)
+	}), 2, observe.WithPanicHandler(func(_ fastconf.Event, recovered any, stack []byte) {
+		if recovered == "target panic" && len(stack) > 0 {
+			reported.Add(1)
+		}
+		panic("handler panic")
+	}))
+	a.Observe(context.Background(), fastconf.ReloadStarted{})
+	a.Observe(context.Background(), fastconf.EventDropped{Source: "after panic"})
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if err := a.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if reported.Load() != 1 || delivered.Load() != 1 {
+		t.Fatalf("reported=%d delivered=%d", reported.Load(), delivered.Load())
+	}
+}

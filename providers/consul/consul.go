@@ -52,6 +52,7 @@ type Provider struct {
 	maxBodyBytes int64
 	client       Doer
 	onError      func(error)
+	loadGate     providerkit.LoadGate
 
 	mu    sync.Mutex
 	index uint64
@@ -110,6 +111,7 @@ func New(addr, prefix string, opts ...Option) (*Provider, error) {
 		priority:     contracts.PriorityKV,
 		wait:         5 * time.Minute,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
+		loadGate:     providerkit.NewLoadGate(),
 		// Blocking queries use caller cancellation, not a fixed client timeout.
 		client: providerkit.HTTPClient(0),
 	}
@@ -150,6 +152,11 @@ func (p *Provider) Describe() contracts.ProviderInfo {
 
 // Load implements contracts.Provider.
 func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
+	// The read and its accepted revision must not race another Load.
+	if err := p.loadGate.Acquire(ctx); err != nil {
+		return contracts.Snapshot{}, err
+	}
+	defer p.loadGate.Release()
 	m, idx, err := p.loadMap(ctx)
 	if err != nil {
 		return contracts.Snapshot{}, providerkit.SafeError("consul: load failed", err)
