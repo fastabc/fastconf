@@ -34,9 +34,9 @@ func BenchmarkGetParallel(b *testing.B) {
 	})
 }
 
-// BenchmarkReloadLarge exercises the full reload pipeline against a
-// synthetic 256-key configuration. It is intended as a regression
-// guard for assemble + merge + decode allocations.
+// BenchmarkReloadLarge rechecks 256 unchanged source files and may finish
+// on the input-fingerprint fast path. BenchmarkReloadLargeIncremental
+// changes a source on each iteration to exercise incremental reload.
 func BenchmarkReloadLarge(b *testing.B) {
 	const n = 256
 	mfs := fstest.MapFS{}

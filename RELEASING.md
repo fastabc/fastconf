@@ -86,7 +86,13 @@ newer modules and exports are also checked. For v1.9.0 run:
 
 ```sh
 make api-check BASE=v1.8.0 VERSION=v1.9.0 API_VERSION=v1.9.0
+make api-check-negative BASE=v1.8.0 VERSION=v1.9.0 API_VERSION=v1.9.0
 ```
+
+The second command deliberately removes `WithPlanHostname` and `pflag.FromChanged`
+from a disposable copy. Both removal diagnostics must appear and all other
+modules must pass. This tests the gate itself, not the compatibility of the
+unmodified checkout. Always run the first command as well.
 
 `VERSION` controls candidate dependency pins; `API_VERSION` controls gorelease's
 release-version validation. CI uses the Makefile defaults for both. A baseline
@@ -104,7 +110,7 @@ version. Source manifests stay unchanged. Never publish these check versions.
 Explicit baseline tags must be available locally (`git fetch --tags` for a shallow
 checkout). Candidate checks retain that tag's tree. Removing a published module
 directory or changing its module path fails before the symbol comparison. The
-bare scripts require an explicit baseline; do not use a floating `latest`.
+direct `python3 tools/fc.py candidate --api` invocation requires an explicit `BASE`; do not use a floating `latest`.
 A module whose `go.mod` does
 not exist in that verified baseline tree uses `-base=none` for its first release;
 modules already present still require their published baseline to resolve.
@@ -149,10 +155,12 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 ## Tagging
 
 After preparing the v1.9.0 release commit and changelog section, preview the
-tags from a clean checkout. The command without `--push` creates local annotated
-tags only. Pass `--push` only when you intend to publish.
+tags and release notes from a clean checkout. `--dry-run` lists the validated
+tags without creating them. With neither flag, `release` creates local annotated
+tags only. Spell out `--push` only when you intend to publish.
 
 ```sh
+python3 tools/fc.py release-notes v1.9.0
 python3 tools/fc.py release v1.9.0 --dry-run
 python3 tools/fc.py release v1.9.0         # local tags only
 python3 tools/fc.py release v1.9.0 --push  # publish remotely

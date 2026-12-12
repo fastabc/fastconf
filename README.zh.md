@@ -10,6 +10,9 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
+**[v1.9.0](CHANGELOG.md#v190)** 增加插值扩展预算，并为云通知消费者提供固定名称。
+从 v1.8.0 升级时，请先[检查输入与命令行参数](docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)。
+
 **从 v1.7.0 升级？** v1.8.0 与 v1.7.0 不完全源码兼容。先按[迁移清单](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)修改调用，再一起升级根模块与使用的适配器。[发行说明](CHANGELOG.md#v180)列出移除的 API 和默认行为变化。
 
 ## 为什么选择 FastConf
@@ -31,10 +34,12 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 
 ## 安装
 
-根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。带 `@v1.8.0` 的命令需要相应模块标签已发布；发版前可直接运行本地示例。
+根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。
+**相应模块标签发布后**，在应用的 Go 模块中执行带 `@v1.9.0` 的命令。
+发布前可在仓库根目录运行 `go run ./examples/basic` 体验当前源码。
 
 ```sh
-go get github.com/fastabc/fastconf@v1.8.0
+go get github.com/fastabc/fastconf@v1.9.0
 ```
 
 ## 快速上手
@@ -144,23 +149,22 @@ Provider 之间排序。FastConf 借鉴 Kustomize 的 base/overlay 与补丁思�
 
 ## Benchmarks
 
-以下为 **FastConf v1.7.0** 的 [2026-11-26 比较报告](benchmarks/compare/REPORT.zh.md)部分中位数：
-Apple M5 Pro、Darwin/arm64、Go 1.26.11、GOMAXPROCS=4、GOGC=100；每组运行 6 次，每次 500ms。
-FastConf 使用本地源码提交 `c75a3d3`；完整报告记录源码校验、固定依赖版本与适用范围。
+FastConf v1.9.0 候选版 `1cf91e8`、Viper 1.21.0 与 Koanf 2.3.0。
+2026-12-12 在非独占的 Apple M5 Pro 上复测（darwin/arm64，Go 1.27.5，
+GOMAXPROCS=4，GOGC=100），各项取 5 次、每次目标时长 200 ms 的中位数。
 
-| 场景 | FastConf v1.7.0 | Viper 1.21.0 | Koanf 2.3.0 |
-|---|---:|---:|---:|
-| 4 KiB YAML 启动加载（ms/op） | 0.1214 | 0.1003 | 0.1338 |
-| 64 KiB 有效重载（ms/op） | 1.7206 | 1.6217 | 2.1941 |
-| 已发布结构体热读（ns/op） | 0.4134 | 0.4774 | 0.5188 |
+| 场景 | FastConf | Viper | Koanf |
+| --- | ---: | ---: | ---: |
+| 4 KiB YAML 启动（µs/op） | 97.1 | 94.0 | 115.9 |
+| 64 KiB YAML 有效重载（µs/op） | 1,433.7 | 1,539.8 | 1,853.6 |
+| 读取已发布字段（ns/op） | 0.3867 | 0.3696 | 0.4167 |
 
-三个热读路径均为 0 B/op、0 allocs/op。Viper 和 Koanf 使用比较工程的适配器，
-完成解码、校验、去重和原子发布；热读直接读取结构体，不执行字符串键查询。
-亚纳秒结果表示紧循环吞吐量，不代表请求延迟。结果取决于工作负载和机器，
-没有测量真实云服务延迟。
-
-复现步骤与测量边界见[比较工程](benchmarks/compare/README.md)，请在空闲机器上运行。
-Get 零分配检查、重载基准与 profiling 命令见[性能契约](docs/design/perf.md)。
+启动与重载均使用内存输入。重载时 Viper 和 Koanf 的适配器还负责解码、校验、
+哈希去重和原子发布。三个适配器的热读都是访问已发布的结构体字段，
+均为零分配，不含字符串键查找。表中数值是循环内的单次平均耗时，不是请求
+延迟分位数。各适配器的工作范围见[对照报告](benchmarks/compare/REPORT.zh.md)与
+[复现步骤](benchmarks/compare/README.md)；
+独立的 `Get` 性能门禁、缓存行为与前后对比见[性能说明](docs/design/perf.md)。
 
 ## 加载与重载流程
 
@@ -408,9 +412,9 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 中的二进制：
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.8.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.8.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.9.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod
@@ -418,10 +422,13 @@ fastconfctl explain -dir conf.d -profile prod server.port
 fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
 
-用 `fastconfctl version`、`fastconfd -version` 或 `fastconfgen -version` 核对实际安装的二进制。在 Go 应用中，`fastconf.Version()` 返回链接进程序的 FastConf 模块版本，不是业务程序自身的版本；没有版本信息的本地替换会返回 `dev`。
+用 `fastconfctl version`、`fastconfd -version` 或 `fastconfgen -version` 核对实际安装的二进制。
+本地构建可能显示 Go 伪版本。`fastconf.Version()` 返回链接进程序的 FastConf 模块版本，
+不是业务程序自身的版本；没有版本信息的本地替换会返回 `dev`。
 
 `fastconfctl validate` 加载通用 map，不校验应用结构体标签或业务策略。
-CLI 诊断默认遮蔽常见密钥名。应用结构体可用 `fc:"secret"` 或 `WithSecretPaths`
+`validate` 不接受 `-unredacted`。仅 `dump`、`diff` 和 `explain` 提供该参数，默认遮蔽常见密钥名。
+应用结构体可用 `fc:"secret"` 或 `WithSecretPaths`
 标记敏感输入，resolver 的解析结果也会自动脱敏。
 见[诊断配方](docs/cookbook/runtime/introspect.md)。
 
@@ -434,11 +441,12 @@ conf.d 发现层仅接受普通文件（跟随符号链接），单文件及元�
 ## 开发与文档
 
 ```sh
-make build       # Root module and fastconfgen
-make test        # Root-module race tests
-make test-tools  # 工具脚本的 Shell 和 Python 回归测试
-make example     # Executable examples, including optional integrations
-make check       # Repository checks; see tools/README.md
+make build       # 构建根模块与 fastconfgen
+make test        # 根模块竞态测试
+make test-tools  # Python 工具与发版流程回归测试
+make docs-check  # 检查本地 Markdown 文件链接和锚点
+make example     # 运行示例，含可选模块
+make check       # 仓库检查，详见 tools/README.md
 ```
 
 - [文档索引](docs/README.md)：按功能查找指南与配方。
@@ -448,7 +456,6 @@ make check       # Repository checks; see tools/README.md
 - [性能说明](docs/design/perf.md)：可复现测量与读路径预算。
 - [发布指南](RELEASING.md)：统一模块标签与分发流程。
 - [API 参考](https://pkg.go.dev/github.com/fastabc/fastconf)：已发布的 Go API。
-
 - [自定义 Provider](docs/cookbook/sources/custom-provider.md)：公开工具与契约测试。
 
 ## License

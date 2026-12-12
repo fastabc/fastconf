@@ -55,7 +55,7 @@ Extensions in the root module need no separate installation. Choose by use case:
 After the coordinated tags are published, install the matching version of each adapter you import, for example:
 
 ```sh
-go get github.com/fastabc/fastconf/providers/s3@v1.8.0
+go get github.com/fastabc/fastconf/providers/s3@v1.9.0
 ```
 
 The table below helps locate modules. Each linked `go.mod` is authoritative for

@@ -10,7 +10,7 @@ tool requires 1.26):
 
 ```sh
 cd benchmarks/compare
-GOPROXY=direct GOWORK=off go test -race ./...
+GOPROXY=direct GOWORK=off go test -mod=readonly -count=1 -race ./...
 GOPROXY=direct bash run.sh results/local
 ```
 
@@ -81,11 +81,13 @@ The installed module source was read to verify those signatures. See
 [compare.go](compare.go), [benchmarks](compare_test.go) and
 [sample tool](cmd/sample/main.go) for the complete measured work.
 
-Measured results: [FastConf v1.7.0 / 2026-11-26 (中文)](REPORT.zh.md),
-using source `c75a3d3`, six 500 ms runs per case and 100 independent latency samples.
-The local `replace` selects the checkout under test. The 2026-11-08 report
-(v1.6.0, with Cleanenv) remains in Git history.
-The report describes its recorded source and environment.
+Measured results: [FastConf v1.9.0 candidate comparison](REPORT.zh.md).
+The 2026-12-12 snapshot used FastConf `1cf91e8` from the local checkout via
+the comparison module's `replace` directive, not a downloaded release. It
+covers 12 cases with five 200 ms samples each, not the full suite, latency
+percentiles or peak RSS. The comparison module requires Go 1.26.0; this run
+used Go 1.27.5. See the [performance notes](../../docs/design/perf.md) for
+the separate root-module benchmarks and release guard.
 
 Related: [runtime performance contract](../../docs/design/perf.md) and
 [repository tooling](../../tools/README.md).

@@ -11,6 +11,10 @@ Failed reloads keep the application on its last valid configuration.
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
+**[v1.9.0](CHANGELOG.md#v190)** adds an interpolation budget and named cloud
+consumers. Upgrading from v1.8.0? [Check your inputs and CLI flags](docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)
+before rolling out the new binaries.
+
 **Upgrading from v1.7.0?** v1.8.0 is not source-compatible with v1.7.0.
 Read the [migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
 before upgrading the root and adapters together. The [release notes](CHANGELOG.md#v180)
@@ -36,10 +40,12 @@ list the removed APIs and changed defaults.
 ## Installation
 
 The root module requires Go 1.25+. Optional modules declare their own minimum
-Go version; install only the adapters you use. Commands using `@v1.8.0` require the published module tags. To try an unpublished checkout, run the local examples below instead.
+Go version; install only the adapters you use. Run the `@v1.9.0` commands in
+your application module **after the corresponding tags are published**.
+Before publication, run `go run ./examples/basic` from the repository root.
 
 ```sh
-go get github.com/fastabc/fastconf@v1.8.0
+go get github.com/fastabc/fastconf@v1.9.0
 ```
 
 ## Quick start
@@ -153,28 +159,25 @@ NATS and Redis Streams are application-adaptable examples, not stable providers.
 
 ## Benchmarks
 
-Selected medians for **FastConf v1.7.0** from the
-[2026-11-26 comparison](benchmarks/compare/REPORT.zh.md):
-Apple M5 Pro, Darwin/arm64, Go 1.26.11, GOMAXPROCS=4, GOGC=100;
-six 500 ms runs per case. FastConf uses local source commit `c75a3d3`;
-the report records source hashes, fixed dependency versions and scope.
+FastConf v1.9.0 candidate `1cf91e8`, Viper 1.21.0 and Koanf 2.3.0.
+Medians of five 200 ms runs on a shared Apple M5 Pro (darwin/arm64,
+Go 1.27.5, GOMAXPROCS=4, GOGC=100), 2026-12-12.
 
-| Workload | FastConf v1.7.0 | Viper 1.21.0 | Koanf 2.3.0 |
-|---|---:|---:|---:|
-| 4 KiB YAML startup (ms/op) | 0.1214 | 0.1003 | 0.1338 |
-| 64 KiB valid reload (ms/op) | 1.7206 | 1.6217 | 2.1941 |
-| Published struct hot read (ns/op) | 0.4134 | 0.4774 | 0.5188 |
+| Scenario | FastConf | Viper | Koanf |
+| --- | ---: | ---: | ---: |
+| 4 KiB YAML startup (µs/op) | 97.1 | 94.0 | 115.9 |
+| 64 KiB YAML valid reload (µs/op) | 1,433.7 | 1,539.8 | 1,853.6 |
+| Published field read (ns/op) | 0.3867 | 0.3696 | 0.4167 |
 
-All three measured hot-read paths allocate 0 B/op and 0 allocs/op. Viper and
-Koanf use comparison adapters that decode, validate, deduplicate and atomically
-publish typed snapshots; hot reads do not perform string-key lookup. Sub-nanosecond
-figures measure tight-loop throughput, not request latency. Results depend on the
-workload and machine; cloud-service latency is outside this comparison.
-
-See the [comparison methodology and runner](benchmarks/compare/README.md) to
-reproduce the measurements on an idle machine, and the
-[performance contract](docs/design/perf.md) for the Get allocation guard,
-reload benchmarks and profiling commands.
+Startup and reload use in-memory inputs. The Viper and Koanf adapters include
+decoding, validation, hash deduplication and atomic publication on reload.
+All three hot-read paths access published struct fields without allocations
+or string-key lookups.
+These are loop averages, not request latency percentiles. See the
+[comparison report](benchmarks/compare/REPORT.zh.md) and
+[benchmark runner](benchmarks/compare/README.md) for methodology, and
+the [performance notes](docs/design/perf.md) for the separate `Get` guard,
+cache behavior and paired tests.
 
 ## Loading and reload pipeline
 
@@ -450,9 +453,9 @@ After publication, install matching versions or use binaries from
 [GitHub Releases](https://github.com/fastabc/fastconf/releases):
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.8.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.8.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.8.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.9.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod
@@ -460,11 +463,15 @@ fastconfctl explain -dir conf.d -profile prod server.port
 fastconfgen -in conf.d/base/00-app.yaml -pkg config -type Config
 ```
 
-Check the executable you actually installed with `fastconfctl version`, `fastconfd -version` or `fastconfgen -version`. In a Go application, `fastconf.Version()` reports the linked FastConf module, not the application version. Local replacements without version information report `dev`.
+Check the installed binaries with `fastconfctl version`, `fastconfd -version`
+or `fastconfgen -version`. A local build can report a Go pseudo-version.
+`fastconf.Version()` reports the linked library, not the application version.
+Local replacements without version information report `dev`.
 
 `fastconfctl validate` loads a generic map; it does not validate your application's
-struct tags or business policies. CLI diagnostic
-output masks common credential keys by default. For application structs, use
+struct tags or business policies. `validate` does not accept `-unredacted`.
+Only `dump`, `diff` and `explain` offer this flag; they mask common credential
+keys by default. For application structs, use
 `fc:"secret"` or `WithSecretPaths` for sensitive inputs; resolver-produced values
 are also masked automatically.
 See [diagnostics](docs/cookbook/runtime/introspect.md).
@@ -480,7 +487,8 @@ including metadata; see [discovery limits](docs/design/spec.md#discovery-limits)
 ```sh
 make build       # root module and fastconfgen
 make test        # root race tests
-make test-tools  # shell and Python tooling regression tests
+make test-tools  # Python CLI and release regression tests
+make docs-check  # local Markdown files and anchors
 make example     # executable examples, including optional integrations
 make check       # repository checks; see tools/README.md
 ```
@@ -493,7 +501,6 @@ make check       # repository checks; see tools/README.md
 - [Performance notes](docs/design/perf.md): reproducible measurements and read-path budget.
 - [Release guide](RELEASING.md): coordinated module tags and distribution.
 - [API reference](https://pkg.go.dev/github.com/fastabc/fastconf): published Go API.
-
 - [Custom providers](docs/cookbook/sources/custom-provider.md): public helpers and conformance tests.
 
 ## License
