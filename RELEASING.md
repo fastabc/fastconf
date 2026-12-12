@@ -5,8 +5,8 @@ at one version and one commit. Discover the root and satellite modules from thei
 manifests, rather than keeping a second list:
 
 ```sh
-bash tools/modules.sh list
-bash tools/modules.sh matrix
+python3 tools/fc.py modules list
+python3 tools/fc.py modules matrix
 ```
 
 Use `vX.Y.Z` for the root and `<directory>/vX.Y.Z` for a satellite (including
@@ -41,7 +41,7 @@ make lint VERSION=v1.8.0
 make test-workspace
 make test-candidate VERSION=v1.8.0
 make api-check VERSION=v1.8.0
-VERSION=v1.8.0 bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
+VERSION=v1.8.0 python3 tools/fc.py candidate -- vuln
 ```
 
 Tidy uses the isolated candidate proxy for internal dependencies at `VERSION`,
@@ -112,7 +112,7 @@ modules already present still require their published baseline to resolve.
 ## Go versions and vulnerabilities
 
 The root module requires Go 1.25. Satellite modules declare their own minimums;
-CI tests each at that floor. Use `tools/modules.sh matrix` rather than maintaining
+CI tests each at that floor. Use `python3 tools/fc.py modules matrix` rather than maintaining
 a separate version table.
 
 Build and scan v1.8.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
@@ -142,7 +142,7 @@ binary that cannot run on the host. For the Windows root-module target:
 
 ```sh
 go install golang.org/x/vuln/cmd/govulncheck@v1.8.0
-bash tools/check-candidate.sh env GOOS=windows GOARCH=amd64 \
+python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
   "$(go env GOPATH)/bin/govulncheck" -show verbose ./...
 ```
 
@@ -153,9 +153,9 @@ tags from a clean checkout. The command without `--push` creates local annotated
 tags only. Pass `--push` only when you intend to publish.
 
 ```sh
-bash tools/tag-release.sh v1.8.0 --dry-run
-bash tools/tag-release.sh v1.8.0         # local tags only
-bash tools/tag-release.sh v1.8.0 --push  # publish remotely
+python3 tools/fc.py release v1.8.0 --dry-run
+python3 tools/fc.py release v1.8.0         # local tags only
+python3 tools/fc.py release v1.8.0 --push  # publish remotely
 ```
 
 The script validates the exact changelog section and all version pins before creating tags at one commit. It

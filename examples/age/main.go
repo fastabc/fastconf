@@ -1,6 +1,6 @@
 //go:build ignore
 
-// Run through tools/modules.sh so the optional age module follows this checkout.
+// Use python3 tools/fc.py modules exec so the optional age module follows this checkout.
 package main
 
 import (

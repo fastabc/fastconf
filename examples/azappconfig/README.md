@@ -4,8 +4,8 @@ From the repository root, with the Go version in
 [go.mod](../../providers/azappconfig/go.mod):
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C providers/azappconfig run ../../examples/azappconfig/main.go
-GOPROXY=direct bash tools/modules.sh exec go -C providers/azappconfig test -race ../../examples/azappconfig/main.go ../../examples/azappconfig/main_test.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/azappconfig run ../../examples/azappconfig/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/azappconfig test -race ../../examples/azappconfig/main.go ../../examples/azappconfig/main_test.go
 ```
 
 [main.go](main.go) uses the real Azure SDK with an in-memory HTTP transport and

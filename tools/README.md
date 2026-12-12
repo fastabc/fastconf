@@ -1,10 +1,10 @@
 # Repository tooling
 
-Run `make` targets from the repository root. Scripts resolve the root from their
-own location and support Bash 3.2 or newer. Checks use `GOWORK=off` and read-only
-dependencies; workspace tests create and remove their own temporary workspace.
-No command publishes a release unless `tag-release.sh --push` is explicitly used.
-Pushing a root version tag starts the release workflow.
+Run Make targets from the repository root. `python3 tools/fc.py --help` lists
+the underlying commands. They use Python 3.9+ (standard library only), Git
+and Go. Checks ignore personal workspaces; `modules exec` and workspace
+tests create and clean up a temporary one. Only `fc.py release VERSION --push`
+publishes tags. Pushing a root version tag starts the release workflow.
 
 For local Go commands, Make targets and scripts that invoke Go, use direct
 dependency downloads:
@@ -27,8 +27,8 @@ Keep checksum verification enabled. Candidate checks prepend their temporary
 | `make check` | Formatting, local Markdown file links, dependency boundaries, tidy metadata and tooling regression tests |
 | `make lint` | Every module, including benchmarks, in an isolated candidate checkout; uses the Makefile-pinned golangci-lint |
 | `make fmt-check` | gofmt and goimports across all Go files, including build-tagged examples |
-| `make test-tools` | Run the Shell and Python regression suites under `tools/tests/` |
-| `make tools-check` | Lint shell scripts (including tests) with ShellCheck and GitHub Actions workflows with actionlint |
+| `make test-tools` | Exercise CLI, Go candidate, API, archive and tag-order fixtures |
+| `make tools-check` | Compile Python sources in memory and run actionlint |
 | `make bench` / `make bench-guard` | Benchmarks / hot-read budget |
 | `make cover` / `make example` | Root coverage / godoc, scenario tests and optional provider/notifier programs |
 | `make soak` | 10-second resource soak test; `FASTCONF_SOAK_DURATION=5m` for an extended run |
@@ -37,11 +37,11 @@ Keep checksum verification enabled. Candidate checks prepend their temporary
 | `make module-matrix` | CI JSON from discovered submodule Go floors |
 
 `make check` includes `make test-tools`. To run a single suite, use
-`bash tools/tests/modules-test.sh` or `python3 tools/tests/test_tools.py ReleaseNotesTest`.
+`python3 -B tools/tests/test_tools.py CommandsTest`.
 The published-baseline negative test has a separate command under [Release validation](#release-validation).
 
 Use `MODULES=". cue"` with `test-all`, `test-workspace`, `test-candidate`, `lint`, `tidy` or `tidy-check` to
-select modules. `bash tools/modules.sh exec COMMAND ...` runs a command from the
+select modules. `python3 tools/fc.py modules exec COMMAND ...` runs a command from the
 repository root in a temporary workspace containing all modules. Module inventory
 comes from tracked and unignored `go.mod` files, not a maintained list.
 The inventory uses offline `go mod edit -json` to read module paths, Go floors
@@ -70,19 +70,19 @@ and the Makefile `VERSION` default, or pass the release version
 explicitly to `make tidy`, `make check` and `make api-check`. Checks may download dependencies but do not
 rewrite source `go.mod` or `go.sum` files.
 
-`bash tools/check-repo.sh docs` validates local file links in tracked and
+`make docs-check` validates local file links in tracked and
 unignored Markdown, skipping fenced/inline code and external URLs. It checks file
 existence and approximates local heading anchors. Renderer differences and
 translation equivalence still need review.
-Pass explicit Markdown paths to `python3 tools/check-doc-links.py PATH ...`
+Pass explicit Markdown paths to `python3 tools/fc.py repo docs PATH ...`
 to include local ignored plans.
 
-`bash tools/profile-reload.sh OUTPUT_DIRECTORY` records benchmarks and profiles.
+`python3 tools/fc.py profile OUTPUT_DIRECTORY` records benchmarks and profiles.
 `MAX_NS_PER_OP`, `MAX_ALLOCS` and `BENCH_TIME` configure the benchmark guard.
 
 ## Release validation
 
-`VERSION` defaults to `v1.8.0`. Candidate checks copy current tracked and unignored
+`VERSION` defaults to the value in the Makefile. Candidate checks copy current tracked and unignored
 files into a disposable repository and serve that version through a local Go
 module proxy. Dependencies and generated sums stay in the disposable copy.
 Only checksum entries for discovered modules at the candidate version are
@@ -96,7 +96,7 @@ dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
 - `make api-check`: compare APIs against the published `BASE=v1.8.0`, targeting
-  `API_VERSION` (defaults to `VERSION`). `VERSION=v1.8.0` identifies the
+  `API_VERSION` (defaults to `VERSION`). `VERSION` identifies the
   in-repository dependency pins served by the disposable candidate proxy.
   Set `API_VERSION` to the intended release for other comparisons; a patch target
   still rejects additions and a minor target still rejects incompatible changes.
@@ -106,11 +106,11 @@ dependencies as needed and verify their checksums normally.
   renamed, and v1.8.0 for its legacy shim removal and option API cleanup. Advance
   the baseline after each stable release.
 - `make vulnerabilities`: scan declared dependencies with pinned govulncheck.
-- `python3 tools/release-notes.py vX.Y.Z`: preview the exact changelog section
+- `python3 tools/fc.py release-notes vX.Y.Z`: preview the exact changelog section
   used as the GitHub Release Note; missing, empty or duplicate versions fail.
-- `bash tools/check-candidate.sh make vulnerabilities`: scan candidate dependencies.
-- `bash tools/tag-release.sh vX.Y.Z --dry-run`: validate and list coordinated tags.
-- `bash tools/tag-release.sh vX.Y.Z [--push]`: create immutable annotated tags;
+- `python3 tools/fc.py candidate -- vuln`: scan candidate dependencies.
+- `python3 tools/fc.py release vX.Y.Z --dry-run`: validate and list coordinated tags.
+- `python3 tools/fc.py release vX.Y.Z [--push]`: create immutable annotated tags;
   `--push` sends satellite tags atomically to origin, then sends the root tag
   alone to trigger the release workflow. A failed second push can be retried.
   Requires a clean checkout; see [release ordering](../RELEASING.md#tagging).
@@ -118,8 +118,8 @@ dependencies as needed and verify their checksums normally.
 ## Distribution
 
 `make dist VERSION=vX.Y.Z` builds fastconfd, fastconfctl and fastconfgen for Linux
-and macOS (amd64/arm64) and Windows (amd64). It requires Go, tar and zip; checksums
-use sha256sum or shasum. Builds disable CGO and embed the version.
+and macOS (amd64/arm64) and Windows (amd64). Python creates the tar/zip archives and computes
+SHA-256 checksums. Builds disable CGO and embed the version.
 
 Use `TARGETS="linux/amd64"` to replace the platform matrix or `EXTRA_TARGETS` to
 extend it. `make dist-fastconfgen` archives one binary; `make
@@ -133,15 +133,15 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI compares the Makefile candidate (currently `VERSION=v1.8.0`) against `BASE=v1.8.0`.
-Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (`v1.8.1-api-check`), or
+CI compares the Makefile candidate against `BASE=v1.8.0`.
+Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (e.g. `v1.9.1-api-check` for `v1.9.0`), or
 append `.api-check` to an existing prerelease. The disposable candidate's archives
 and internal dependency pins use this version; `API_VERSION` is converted
 independently by the same rule before invoking gorelease. This keeps the published
 baseline separate from the candidate, allows reruns after publication even with
 an explicit API target, and preserves major/minor compatibility rules.
 No release or tag is created.
-Use a locally available stable tag, not `latest`; the bare API scripts require
+Use a locally available stable tag, not `latest`; the API subcommands require
 an explicit `BASE`. Baseline download failures fail the check; never use `BASE=none` as a fallback.
 
 `make api-check-negative` runs the same gate in an isolated candidate checkout

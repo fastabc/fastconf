@@ -4,7 +4,7 @@ From the repository root, with the Go version in
 [go.mod](../../integrations/notify/pubsub/go.mod):
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C integrations/notify/pubsub run ../../../examples/pubsub/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C integrations/notify/pubsub run ../../../examples/pubsub/main.go
 ```
 
 [main.go](main.go) connects the real Pub/Sub v2 SDK to a local gRPC server with

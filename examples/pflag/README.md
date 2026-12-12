@@ -3,7 +3,7 @@
 Run from the repository root using the optional module's Go version:
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
 ```
 
 Expected output:

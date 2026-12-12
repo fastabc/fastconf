@@ -4,7 +4,7 @@ From the repository root, with the Go version in
 [go.mod](../../providers/appconfig/go.mod):
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C providers/appconfig run ../../examples/appconfig/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/appconfig run ../../examples/appconfig/main.go
 ```
 
 [main.go](main.go) uses the real AWS SDK with a local HTTP endpoint and anonymous

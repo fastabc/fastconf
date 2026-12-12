@@ -3,7 +3,7 @@
 Run from the repository root using the provider module's Go version:
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C providers/s3 run ../../examples/s3/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go
 ```
 
 Expected output:

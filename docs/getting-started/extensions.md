@@ -91,7 +91,7 @@ for client ownership, refresh behavior and size limits, and
 [cloud notifications](../cookbook/sources/cloud-notifications.md) for SNS, Service
 Bus and Pub/Sub setup.
 
-Within this repository, `bash tools/modules.sh exec <command>` validates the
+Within this repository, `python3 tools/fc.py modules exec <command>` validates the
 current source in a temporary workspace instead of using a published root
 module. See [repository tooling](../../tools/README.md) for module discovery and
 release rules.

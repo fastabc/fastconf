@@ -3,7 +3,7 @@
 ## Read-path contract
 
 `Manager.Get()` reads an atomic snapshot pointer: O(1), lock-free, zero
-allocations. `tools/bench-guard.sh` checks `BenchmarkGet` in CI with a default
+allocations. `make bench-guard` checks `BenchmarkGet` in CI with a default
 limit of 5 ns/op and 0 allocs/op. Local timings depend on CPU, Go version,
 concurrency and instrumentation; they are not a portable latency guarantee.
 
@@ -19,8 +19,8 @@ go env GOOS GOARCH
 GOWORK=off GOMAXPROCS=4 go test . -run '^$' \
   -bench '^(BenchmarkGetWarmState|BenchmarkReloadNoop|BenchmarkReloadCommitSmall|BenchmarkReloadLarge|BenchmarkStateMapCold)$' \
   -benchmem -count=5
-bash tools/bench-guard.sh
-bash tools/profile-reload.sh /tmp/fastconf-profiles
+make bench-guard
+python3 tools/fc.py profile /tmp/fastconf-profiles
 ```
 
 `BenchmarkReloadNoop` reloads unchanged files. `BenchmarkReloadCommitSmall`
@@ -155,7 +155,7 @@ at 50 subscribers rose from about 58 ns / 88 B / 3 allocations to 2 microseconds
 1,752 B / 7 allocations, for limited stable-publication benefit. The existing
 map and publication-time sort remain.
 
-Disposable workspace preparation (`bash tools/modules.sh exec true`) fell from
+Disposable workspace preparation (`python3 tools/fc.py modules exec true`) fell from
 a median 1.484 s to 0.153 s over three sequential runs. The optional examples
 now share one preparation. This excludes example execution time.
 
@@ -335,7 +335,7 @@ export GOPROXY=direct GOWORK=off GOMAXPROCS=4 GOGC=100 GOEXPERIMENT=
 go test -mod=readonly -run '^$' -bench . -benchmem -benchtime=500ms -count=6 ./...
 GOEXPERIMENT=jsonv2 go test -mod=readonly -run '^$' \
   -bench '^BenchmarkReloadWide$' -benchmem -benchtime=500ms -count=6 .
-bash tools/bench-guard.sh
+make bench-guard
 ```
 
 本地证据目录为 `/tmp/fastconf-benchmarks-20261108-d0364e0/`，包括环境、正确性结果、

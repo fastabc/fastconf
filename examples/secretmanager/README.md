@@ -4,7 +4,7 @@ From the repository root, with the Go version in
 [go.mod](../../providers/secretmanager/go.mod):
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C providers/secretmanager run ../../examples/secretmanager/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/secretmanager run ../../examples/secretmanager/main.go
 ```
 
 [main.go](main.go) uses the real REST SDK against a local HTTP endpoint without

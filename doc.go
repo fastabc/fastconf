@@ -12,5 +12,5 @@
 // ExampleManager_Errors, ExampleManager_Plan and ExampleHistory_Rollback.
 //
 // Runtime behavior is defined in docs/design/spec.md. Module boundaries are listed
-// in docs/architecture.md; run tools/modules.sh list for the current inventory.
+// in docs/architecture.md; run python3 tools/fc.py modules list for the current inventory.
 package fastconf

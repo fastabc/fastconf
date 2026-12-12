@@ -4,7 +4,9 @@ SHELL := /bin/bash
 .PRECIOUS: build/%
 
 # Ignore personal workspaces and never update dependencies during checks.
+ifneq ($(MAKECMDGOALS),example-optional)
 export GOWORK := off
+endif
 export GOFLAGS := $(GOFLAGS) -mod=readonly
 VERSION ?= v1.8.0
 API_VERSION ?= $(VERSION)
@@ -17,7 +19,7 @@ BINS := fastconfd fastconfctl fastconfgen
 ALL_TARGETS := $(sort $(TARGETS) $(EXTRA_TARGETS))
 
 .PHONY: all help build test test-jsonv2 race test-all test-workspace test-candidate \
-        vulnerabilities api-check api-check-negative lint fmt-check deps-check tools-check test-tools check tidy tidy-check \
+        vulnerabilities api-check api-check-negative lint fmt-check deps-check docs-check tools-check test-tools check tidy tidy-check \
         bench bench-guard cover example example-optional module-matrix versions soak \
         dist dist-clean dist-verify $(addprefix dist-,$(BINS)) FORCE
 
@@ -39,57 +41,55 @@ test-jsonv2:
 race: test
 
 test-all:
-	bash tools/modules.sh test $(MODULES)
+	python3 tools/fc.py modules test $(MODULES)
 
 test-workspace:
-	bash tools/modules.sh workspace $(MODULES)
+	python3 tools/fc.py modules workspace $(MODULES)
 
 test-candidate:
-	VERSION=$(VERSION) bash tools/check-candidate.sh bash tools/modules.sh test $(MODULES)
+	VERSION=$(VERSION) python3 tools/fc.py candidate -- modules test $(MODULES)
 
 vulnerabilities:
-	bash tools/check-vulnerabilities.sh
+	python3 tools/fc.py vuln
 
 api-check:
-	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) bash tools/check-candidate.sh --api
+	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) python3 tools/fc.py candidate --api
 
 api-check-negative:
-	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) bash tools/tests/check-api-negative.sh
+	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) python3 tools/fc.py api-negative
 
 lint:
-	VERSION=$(VERSION) bash tools/check-candidate.sh bash tools/modules.sh lint $(MODULES) -- $(GOLANGCI_LINT)
+	VERSION=$(VERSION) python3 tools/fc.py candidate -- modules lint $(MODULES) -- $(GOLANGCI_LINT)
 
 fmt-check:
-	bash tools/check-repo.sh fmt $(GOLANGCI_LINT)
+	python3 tools/fc.py repo fmt $(GOLANGCI_LINT)
 
 deps-check:
-	bash tools/check-repo.sh deps
+	python3 tools/fc.py repo deps
+
+docs-check:
+	python3 tools/fc.py repo docs
 
 tools-check:
-	shellcheck tools/*.sh tools/tests/*.sh
+	python3 -B -c 'import pathlib; [compile(p.read_bytes(), str(p), "exec") for p in pathlib.Path("tools").glob("**/*.py")]'
 	actionlint
 
 test-tools:
-	@set -e; for script in tools/tests/*-test.sh; do \
-		echo "Running $$script"; \
-		bash "$$script"; \
-	done
-	python3 tools/tests/test_tools.py
+	python3 -B -m unittest discover -s tools/tests -v
 
-check: fmt-check deps-check tidy-check test-tools
-	bash tools/check-repo.sh docs
+check: fmt-check deps-check docs-check tidy-check test-tools
 
 tidy:
-	VERSION=$(VERSION) bash tools/modules.sh tidy $(MODULES)
+	VERSION=$(VERSION) python3 tools/fc.py modules tidy $(MODULES)
 
 tidy-check:
-	VERSION=$(VERSION) bash tools/modules.sh tidy-check $(MODULES)
+	VERSION=$(VERSION) python3 tools/fc.py modules tidy-check $(MODULES)
 
 bench:
 	go test -run '^$$' -bench . -benchmem ./...
 
 bench-guard:
-	bash tools/bench-guard.sh
+	python3 tools/fc.py bench-guard
 
 cover:
 	go test -race -count=1 -timeout=5m -coverpkg=./... -coverprofile=coverage.out ./...
@@ -100,8 +100,7 @@ example:
 	go test -count=1 ./examples/...
 	go run ./examples/fs
 	go run ./examples/cloud-reload
-	# Expand GOWORK after modules.sh creates the disposable workspace.
-	bash tools/modules.sh exec bash -c 'exec "$$@" GOWORK="$$GOWORK"' -- $(MAKE) example-optional
+	python3 tools/fc.py modules exec $(MAKE) example-optional
 
 # Called inside one disposable workspace by example.
 example-optional:
@@ -124,17 +123,17 @@ soak:
 	FASTCONF_SOAK_DURATION=$${FASTCONF_SOAK_DURATION:-10s} go test -race -count=1 -timeout=10m -run '^TestResourceSoak$$' -v ./tests/soak
 
 module-matrix:
-	@bash tools/modules.sh matrix
+	@python3 tools/fc.py modules matrix
 
 versions:
 	@git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname
 
 # FORCE prevents a source or VERSION change from reusing stale binaries.
 build/%: FORCE
-	VERSION=$(VERSION) bash tools/dist.sh build $*
+	VERSION=$(VERSION) python3 tools/fc.py dist build $*
 
 dist/%: build/%
-	VERSION=$(VERSION) bash tools/dist.sh archive $*
+	VERSION=$(VERSION) python3 tools/fc.py dist archive $*
 
 define DIST_BIN_template
 dist-$(1): $$(foreach t,$$(ALL_TARGETS),dist/$(1)-$$(subst /,-,$$(t)))
@@ -142,10 +141,10 @@ endef
 $(foreach b,$(BINS),$(eval $(call DIST_BIN_template,$(b))))
 
 dist: $(addprefix dist-,$(BINS))
-	VERSION=$(VERSION) bash tools/dist.sh checksums $(foreach b,$(BINS),$(foreach t,$(ALL_TARGETS),$(b)-$(subst /,-,$(t))))
+	VERSION=$(VERSION) python3 tools/fc.py dist checksums $(foreach b,$(BINS),$(foreach t,$(ALL_TARGETS),$(b)-$(subst /,-,$(t))))
 
 dist-verify:
-	bash tools/dist.sh verify
+	python3 tools/fc.py dist verify
 
 dist-clean:
 	rm -rf build dist

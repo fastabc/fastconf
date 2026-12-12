@@ -3,7 +3,7 @@
 From the repository root, using the optional module's declared Go version:
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C providers/azblob run ../../examples/azblob/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C providers/azblob run ../../examples/azblob/main.go
 ```
 
 Expected output:

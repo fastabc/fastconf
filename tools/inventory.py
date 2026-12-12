@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import re
 import subprocess
-import sys
 import tempfile
 
 
@@ -80,8 +79,7 @@ def api_bases(root, base):
                 actual = current[directory]["path"]
                 if actual != expected:
                     raise SystemExit(f"module path mismatch: {directory}: {actual} != {expected}")
-    for directory in current:
-        print(directory, base if directory in previous else "none", sep="\t")
+    return [(d, base if d in previous else "none") for d in current]
 
 
 def replacements(root):
@@ -109,9 +107,8 @@ def go_version(value):
     return tuple(int(part or 0) for part in match.groups())
 
 
-def prepare(temp, version):
+def prepare(modules, version):
     # Fill only synthetic sums. Lower-floor jobs cannot load newer modules.
-    modules = json.loads((temp / "modules.json").read_text())
     paths = {mod["path"] for mod in modules.values()}
     env = json.loads(subprocess.check_output(["go", "env", "-json", "GOVERSION", "GOTOOLCHAIN"]))
     auto = env["GOTOOLCHAIN"].split("+")[-1] == "auto"
@@ -124,29 +121,4 @@ def prepare(temp, version):
             print(f"check-candidate: skip {directory} (go {mod['floor']} > {env['GOVERSION']})")
             continue
         subprocess.run(["go", "mod", "download", *candidates],
-                       cwd=temp / "checkout" / directory, check=True)
-
-
-def main(root, command, *args):
-    if command in ("list", "list-all"):
-        print(*discover(root, benchmarks=command == "list-all"), sep="\n")
-    elif command == "records":
-        print(json.dumps(records(root)))
-    elif command == "matrix":
-        print(json.dumps({"include": [{"module": d, "go": m["floor"]}
-                                      for d, m in records(root).items() if d != "."]},
-                         separators=(",", ":")))
-    elif command == "api":
-        api_bases(root, *args)
-    elif command == "replacements":
-        print(*replacements(root), sep="\n")
-    elif command == "release":
-        print(*release_dirs(root, *args), sep="\n")
-    elif command == "prepare":
-        prepare(Path(args[0]), args[1])
-    else:
-        raise SystemExit("unknown inventory command")
-
-
-if __name__ == "__main__":
-    main(Path(__file__).absolute().parents[1], *sys.argv[1:])
+                       cwd=directory, check=True)

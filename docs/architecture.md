@@ -33,7 +33,7 @@ and the writer lifecycle. Reusable algorithms belong in domain packages or
 `internal/`; choose boundaries by responsibility, not file size. Preserve
 exported import paths. Add a module only when dependency isolation requires it.
 The [extensions guide](getting-started/extensions.md) lists optional adapters;
-`tools/modules.sh` discovers their manifests for checks and release tooling.
+`python3 tools/fc.py modules` discovers their manifests for checks and release tooling.
 
 ## Runtime responsibilities
 
@@ -82,7 +82,7 @@ optional external dependencies stay in their adapter modules.
 ## Cross-module internal boundaries
 
 Submodules must use public packages rather than root-module `internal/`
-packages. `tools/check-repo.sh deps` enforces this boundary, allowing only
+packages. `make deps-check` enforces this boundary, allowing only
 each module's own internal packages. Shared logging adapter helpers live in
 the public `integrations/log/slogbridge` package. `providers/support` exports only the bounded read, safe error and load gate shared across module boundaries. Transport construction, polling and retry state, event delivery, env helpers and stream caches are private. Applications inject clients via the provider-specific `Doer` interfaces, not a shared transport abstraction.
 

@@ -16,7 +16,7 @@ uses the local adapter and an in-process SDK endpoint, not a cloud account.
 | Deadline while a writer is busy | `go test . -run '^ExampleHistory_Rollback_timeout$' -v` |
 | Ordered resolver composition, masking, failed rotation | `go run ./examples/secrets` |
 | Single-file load from an `fs.FS` without an OS file | `go test ./tests/integration -run '^TestLoadFileRespectsWithFS$' -v` |
-| S3 constructor with an application-owned client | `bash tools/modules.sh exec go -C providers/s3 run ../../examples/s3/main.go` |
+| S3 constructor with an application-owned client | `python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go` |
 
 For v1.7.0's trigger and polling contracts, run `go test . -run '^TestReloadTrigger'`
 and `go test ./providers/http ./providers/vault -run 'ReportsPollFailureTransitions'`.
@@ -114,7 +114,7 @@ Run the commands from the repository root:
 | [azblob](azblob/README.md) | Load YAML and reuse cached data on HTTP 304 | `go -C providers/azblob run ../../examples/azblob/main.go` |
 | [appconfig](appconfig/README.md) | Data API session and poll-interval cache | `go -C providers/appconfig run ../../examples/appconfig/main.go` |
 | [azappconfig](azappconfig/README.md) | Prefix/label selection, JSON settings and typed loading | `go -C providers/azappconfig run ../../examples/azappconfig/main.go` |
-| [age](age/README.md) | Local age field decryption with an ephemeral identity | `bash tools/modules.sh exec go -C secrets/age run ../../examples/age/main.go` |
+| [age](age/README.md) | Local age field decryption with an ephemeral identity | `python3 tools/fc.py modules exec go -C secrets/age run ../../examples/age/main.go` |
 | [secretmanager](secretmanager/README.md) | Resolve a version and verify CRC32C without printing secrets | `go -C providers/secretmanager run ../../examples/secretmanager/main.go` |
 | [sns](sns/README.md) | SNS/S3 notification and Manager reload before SQS ACK | `go -C integrations/notify/sns run ../../../examples/sns/main.go` |
 | [azservicebus](azservicebus/README.md) | Event Grid filtering and refresh before Complete | `go -C integrations/notify/azservicebus run ../../../examples/azservicebus/main.go` |
@@ -133,11 +133,11 @@ runs these same optional programs:
 
 ```sh
 export GOPROXY=direct
-bash tools/modules.sh exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
-bash tools/modules.sh exec go -C providers/s3 run ../../examples/s3/main.go
-bash tools/modules.sh exec go -C providers/parameterstore run ../../examples/parameterstore/main.go
-bash tools/modules.sh exec go -C providers/gcs run ../../examples/gcs/main.go
-bash tools/modules.sh exec go -C providers/azblob run ../../examples/azblob/main.go
+python3 tools/fc.py modules exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
+python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go
+python3 tools/fc.py modules exec go -C providers/parameterstore run ../../examples/parameterstore/main.go
+python3 tools/fc.py modules exec go -C providers/gcs run ../../examples/gcs/main.go
+python3 tools/fc.py modules exec go -C providers/azblob run ../../examples/azblob/main.go
 ```
 
 Run the complete local validation suite with `GOPROXY=direct make example`.
