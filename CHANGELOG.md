@@ -7,6 +7,11 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [v1.9.0]
 
+### Security
+
+- Update network dependencies in the affected adapters to x/net v0.64.0 for
+  GO-2026-7051 and GO-2026-7052. The declared Go minimums are unchanged.
+
 ### Added
 
 - Cloud notification consumers expose stable low-cardinality names for
