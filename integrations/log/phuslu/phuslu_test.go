@@ -90,8 +90,9 @@ func TestHandler_Contract(t *testing.T) {
 func TestHandler_FollowsLoggerLevel(t *testing.T) {
 	var buf bytes.Buffer
 	logger := &plog.Logger{Level: plog.InfoLevel, Writer: plog.IOWriter{Writer: &buf}}
-	var shared slogbridge.Options = phusluadapter.Options{GroupSeparator: "/"}
-	var opts phusluadapter.Options = shared
+	// Compile both argument and result directions of the exported alias.
+	toAdapter := func(shared slogbridge.Options) phusluadapter.Options { return shared }
+	opts := toAdapter(phusluadapter.Options{GroupSeparator: "/"})
 	log := slog.New(phusluadapter.NewHandler(logger, opts)).WithGroup("request")
 	logger.Level = plog.ErrorLevel
 	log.Info("probe", "id", "one")

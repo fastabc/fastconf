@@ -76,8 +76,9 @@ func TestHandler_Contract(t *testing.T) {
 func TestHandler_CapturesLoggerByValue(t *testing.T) {
 	var buf bytes.Buffer
 	logger := zlog.New(&buf).Level(zlog.InfoLevel)
-	var shared slogbridge.Options = zerologadapter.Options{GroupSeparator: "/"}
-	var opts zerologadapter.Options = shared
+	// Compile both argument and result directions of the exported alias.
+	toAdapter := func(shared slogbridge.Options) zerologadapter.Options { return shared }
+	opts := toAdapter(zerologadapter.Options{GroupSeparator: "/"})
 	log := slog.New(zerologadapter.NewHandler(logger, opts)).WithGroup("request")
 	logger = logger.Level(zlog.ErrorLevel)
 	if logger.GetLevel() != zlog.ErrorLevel {
