@@ -55,6 +55,9 @@ jobs:
       - name: Extract release notes from changelog
         run: python3 tools/fc.py release-notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
       - name: Check released API compatibility
+        env:
+          # The isolated candidate proxy is prepended by fc.py.
+          GOPROXY: https://proxy.golang.org,direct
         run: make api-check API_VERSION="$VERSION"
       - name: Test candidate modules
         run: make test-candidate

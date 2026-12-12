@@ -144,6 +144,9 @@ jobs:
       # Compare checkout APIs with the latest release baseline, including after the
       # candidate version is published. Never silently fall back to BASE=none.
       - name: Check released API compatibility
+        env:
+          # The isolated candidate proxy is prepended by fc.py.
+          GOPROXY: https://proxy.golang.org,direct
         run: make api-check
 
   # Discover every module, including benchmarks, through the same local command.
