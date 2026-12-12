@@ -107,9 +107,6 @@ func (p *Provider) At(path string) *Provider {
 	return p
 }
 
-// withEnviron is for tests.
-func (p *Provider) withEnviron(fn func() []string) *Provider { p.getenv = fn; return p }
-
 // Name implements Provider.
 func (p *Provider) Name() string { return "env:" + p.prefix }
 

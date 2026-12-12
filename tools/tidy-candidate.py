@@ -2,6 +2,7 @@
 """Tidy inside check-candidate's disposable checkout, excluding synthetic sums."""
 
 import difflib
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -26,19 +27,11 @@ def merge_sums(original, updated, is_candidate):
 
 def main():
     source = Path(sys.argv[1])
-    version, mode = sys.argv[2:4]
-    modules = sys.argv[4:]
-    release_modules = subprocess.check_output(
-        ["bash", "tools/modules.sh", "list"], text=True
-    ).splitlines()
-    # Match exact discovered module paths, never a prefix that could hide an
-    # unrelated external submodule or an older published version.
-    candidate_paths = {
-        line.split()[1]
-        for module in release_modules
-        for line in Path(module, "go.mod").read_text().splitlines()
-        if line.startswith("module ")
-    }
+    inventory = json.loads(Path(sys.argv[2]).read_text())
+    version, mode = sys.argv[3:5]
+    modules = sys.argv[5:]
+    # Never suppress unrelated same-prefix modules or older checksums.
+    candidate_paths = {mod["path"] for mod in inventory.values()}
 
     def is_candidate(line):
         fields = line.split()

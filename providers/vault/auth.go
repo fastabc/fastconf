@@ -87,7 +87,7 @@ func WithRenewBefore(d time.Duration) Option {
 	return func(p *Provider) { p.renewBefore = d }
 }
 
-func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
+func (p *Provider) renewLoop(ctx context.Context, publish func(contracts.Event) bool) {
 	var retryDelay time.Duration
 	for {
 		if ctx.Err() != nil {
@@ -141,12 +141,7 @@ func (p *Provider) renewLoop(ctx context.Context, out chan<- contracts.Event) {
 			continue
 		}
 		retryDelay = 0
-		select {
-		case out <- contracts.Event{Source: p.name, Reason: "lease-renew", At: time.Now()}:
-		case <-ctx.Done():
-			return
-		default:
-		}
+		publish(contracts.Event{Source: p.name, Reason: "lease-renew", At: time.Now()})
 	}
 }
 

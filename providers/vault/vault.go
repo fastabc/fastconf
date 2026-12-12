@@ -191,7 +191,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 // Watch starts an independent polling/renewal session and closes its event channel after
 // cancellation and all session publishers have stopped. It returns nil when both metadata polling
 // and auth renewal are disabled.
-func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event, error) {
+func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Event, error) {
 	if err := p.ensureToken(ctx); err != nil {
 		return nil, err
 	}
@@ -201,16 +201,17 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 	out := make(chan contracts.Event, 4)
 	go func() {
 		defer close(out)
+		publish := providerwatch.ColdPublisher(ctx, out, from)
 		var publishers sync.WaitGroup
 		if p.auth != nil && p.renewBefore > 0 {
 			publishers.Add(1)
 			go func() {
 				defer publishers.Done()
-				p.renewLoop(ctx, out)
+				p.renewLoop(ctx, publish)
 			}()
 		}
 		if p.interval > 0 {
-			p.watchLoop(ctx, out)
+			p.watchLoop(ctx, publish)
 		} else {
 			<-ctx.Done()
 		}
@@ -219,7 +220,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 	return out, nil
 }
 
-func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
+func (p *Provider) watchLoop(ctx context.Context, publish func(contracts.Event) bool) {
 	tick := time.NewTicker(p.interval)
 	defer tick.Stop()
 	reporter := providerwatch.PollReporter{Handler: p.onError}
@@ -248,13 +249,9 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		if v == version || (v == notified && loadedThrough <= notifiedAt) {
 			continue
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case out <- contracts.Event{Source: p.name, Reason: "vault-version", Revision: strconv.Itoa(v), At: time.Now()}:
+		// Retry on the next tick when the queue is full.
+		if publish(contracts.Event{Source: p.name, Reason: "vault-version", Revision: strconv.Itoa(v), At: time.Now()}) {
 			notified, notifiedAt = v, loadStarts
-		default:
-			// Consumer back-pressure: retry the send on the next tick.
 		}
 	}
 }

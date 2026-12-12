@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/repo/tools" "$TMP/repo/sub" "$TMP/bin"
-cp "$ROOT/tools/check-vulnerabilities.sh" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
+cp "$ROOT/tools/module_inventory.py" "$ROOT/tools/check-vulnerabilities.sh" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
 cd "$TMP/repo"
 git init -q
 printf 'module example.com/root\n\ngo 1.24\n' > go.mod

@@ -111,7 +111,7 @@ func (m *Manager[T]) reload(ctx context.Context, trigger ReloadTrigger, reason, 
 	ctx, root := m.startSpan(ctx, "fastconf.reload")
 	root.SetAttribute("reason", reason)
 	root.SetAttribute("trigger", string(trigger))
-	root.SetAttribute("generation", int64(m.gen.Load()))
+	root.SetAttribute("generation", int64(m.snapshotGeneration.Load()))
 	defer root.End()
 
 	var assembly assemblyResult
@@ -120,7 +120,7 @@ func (m *Manager[T]) reload(ctx context.Context, trigger ReloadTrigger, reason, 
 		onDir = func(dir string) { m.watchSourceDir(ctx, dir) }
 	}
 	_, err := m.runTimedStage(ctx, trigger, "fastconf.assemble", func(ctx context.Context, sp Span) (err error) {
-		assembly, err = m.assembleForReload(ctx, "", onDir, m.publishedFingerprint, extra...)
+		assembly, err = m.assembleForReload(ctx, "", onDir, m.acceptedInputFingerprint, extra...)
 		if err == nil {
 			sp.SetAttribute("layers", int64(len(assembly.staged)))
 		}
@@ -353,11 +353,11 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if assembly.fingerprint != ([32]byte{}) && assembly.fingerprint == m.publishedFingerprint {
+	if assembly.inputFingerprint != ([32]byte{}) && assembly.inputFingerprint == m.acceptedInputFingerprint {
 		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical inputs", slog.String("reason", reason))
 		return nil
 	}
-	pipeline, hash, err := m.runPipeline(ctx, assembly, trigger, reason, false)
+	pipeline, typedValueHash, err := m.runPipeline(ctx, assembly, trigger, reason, false)
 	if err != nil {
 		return err
 	}
@@ -369,16 +369,16 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 	// File decoders may register replacements while the deferred decode runs.
 	// Never associate such a mixed result with the earlier input generation.
 	if assembly.codecGeneration != codec.Generation() {
-		assembly.fingerprint = [32]byte{}
+		assembly.inputFingerprint = [32]byte{}
 	}
-	valueChanged := prev == nil || prev.Hash() != hash
-	if !valueChanged && slices.EqualFunc(prev.resolvedSecrets, pipeline.resolvedSecrets, slices.Equal[[]string]) {
-		m.publishedFingerprint = assembly.fingerprint
+	valueChanged := prev == nil || prev.Hash() != typedValueHash
+	if !valueChanged && slices.EqualFunc(prev.resolvedSecretPaths, pipeline.resolvedSecretPaths, slices.Equal[[]string]) {
+		m.acceptedInputFingerprint = assembly.inputFingerprint
 		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical hash", slog.String("reason", reason))
 		return nil
 	}
-	m.publishedFingerprint = assembly.fingerprint
-	next := m.newCommittedState(pipeline, hash, trigger, reason, key)
+	m.acceptedInputFingerprint = assembly.inputFingerprint
+	next := m.newCommittedState(pipeline, typedValueHash, trigger, reason, key)
 	m.publishSnapshot(ctx, prev, next, reason)
 	if valueChanged {
 		m.notifySubscribers(ctx, prev, next)
@@ -386,8 +386,8 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 	return nil
 }
 
-func (m *Manager[T]) newCommittedState(pipeline *pipelineState[T], hash [32]byte, trigger ReloadTrigger, reason, key string) *State[T] {
-	gen := m.gen.Add(1)
+func (m *Manager[T]) newCommittedState(pipeline *pipelineState[T], typedValueHash [32]byte, trigger ReloadTrigger, reason, key string) *State[T] {
+	snapshotGeneration := m.snapshotGeneration.Add(1)
 	// Cause.At is the snapshot's commit time; rollback stamps its own.
 	now := time.Now()
 	cause := ReloadCause{
@@ -398,7 +398,7 @@ func (m *Manager[T]) newCommittedState(pipeline *pipelineState[T], hash [32]byte
 		Tenant:    m.tenant,
 		WatchDir:  key,
 	}
-	return m.newState(pipeline, hash, gen, cause)
+	return m.newState(pipeline, typedValueHash, snapshotGeneration, cause)
 }
 
 func (m *Manager[T]) publishSnapshot(ctx context.Context, prev, next *State[T], reason string) {

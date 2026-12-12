@@ -367,7 +367,7 @@ func BenchmarkUnknownWarnDecode(b *testing.B) {
 			p := &pipelineState[runtimeConfig]{merged: map[string]any{"unknown": "value", "a": 8080}}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := runDecode(context.Background(), m, p); err != nil {
+				if err := runDecode(context.Background(), m.evalDeps(), p); err != nil {
 					b.Fatal(err)
 				}
 			}

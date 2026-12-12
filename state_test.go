@@ -298,7 +298,7 @@ func TestState_HashIgnoresUndecodedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := canonicalHash(cfg, false)
+	got, err := hashTypedValue(cfg, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,28 +309,28 @@ func TestState_HashIgnoresUndecodedFields(t *testing.T) {
 }
 
 // The final value has a stable hash, and a different value changes it.
-func TestCanonicalHashDeterministic(t *testing.T) {
+func TestHashTypedValueDeterministic(t *testing.T) {
 	type cfg struct {
 		Port int `json:"port"`
 	}
 	target := &cfg{Port: 8080}
 
-	h1, err := canonicalHash(target, false)
+	h1, err := hashTypedValue(target, false)
 	if err != nil {
-		t.Fatalf("canonicalHash (1st call): %v", err)
+		t.Fatalf("hashTypedValue (1st call): %v", err)
 	}
-	h2, err := canonicalHash(target, false)
+	h2, err := hashTypedValue(target, false)
 	if err != nil {
-		t.Fatalf("canonicalHash (2nd call): %v", err)
+		t.Fatalf("hashTypedValue (2nd call): %v", err)
 	}
 	if h1 != h2 {
 		t.Fatalf("hash not deterministic: %x != %x", h1, h2)
 	}
 	// Sanity: a different value must produce a different hash.
 	other := &cfg{Port: 9090}
-	h3, err := canonicalHash(other, false)
+	h3, err := hashTypedValue(other, false)
 	if err != nil {
-		t.Fatalf("canonicalHash (3rd call): %v", err)
+		t.Fatalf("hashTypedValue (3rd call): %v", err)
 	}
 	if h1 == h3 {
 		t.Fatal("expected different hashes for different targets; got same")
@@ -355,17 +355,17 @@ func (c yamlHashConfig) MarshalYAML() (any, error) {
 	return c.Labels, nil
 }
 
-func TestCanonicalHashYAMLMarshaler(t *testing.T) {
+func TestHashTypedValueYAMLMarshaler(t *testing.T) {
 	value := yamlHashConfig{Labels: map[string]string{"z": "last", "a": "first"}}
 	want := sha256.Sum256([]byte("a: first\nz: last\n"))
 	for range 20 {
-		got, err := canonicalHash(&value, true)
+		got, err := hashTypedValue(&value, true)
 		if err != nil || got != want {
 			t.Fatalf("custom map marshaler hash = %x, %v; want %x", got, err, want)
 		}
 	}
 	value.Labels["a"] = "changed"
-	if got, err := canonicalHash(&value, true); err != nil || got == want {
+	if got, err := hashTypedValue(&value, true); err != nil || got == want {
 		t.Fatalf("changed marshaler output hash = %x, %v", got, err)
 	}
 }

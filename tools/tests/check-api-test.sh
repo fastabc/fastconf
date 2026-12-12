@@ -5,7 +5,8 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP"; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/repo/tools" "$TMP/bin" "$TMP/tool"
-cp "$ROOT/tools/check-api.sh" "$ROOT/tools/check-candidate.sh" "$ROOT/tools/build-candidate-proxy.py" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
+cp "$ROOT/Makefile" "$TMP/repo/"
+cp "$ROOT/tools/module_inventory.py" "$ROOT/tools/check-api.sh" "$ROOT/tools/check-candidate.sh" "$ROOT/tools/build-candidate-proxy.py" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
 GOBIN="$TMP/tool" GOWORK=off go install golang.org/x/exp/cmd/gorelease@v0.0.0-20260908205506-85c1c2202aba
 
 # Reuse the real binary while keeping fixture modules and downloads offline.
@@ -43,7 +44,7 @@ for name in ("", "sub", "new"):
     (directory / "api.go").write_text(source)
     proxy = temp / "proxy" / path / "@v"
     proxy.mkdir(parents=True)
-    versions = ["v1.2.0", "v1.2.0-rc.1"]
+    versions = ["v1.2.0", "v1.2.0-rc.1", "v1.8.0"]
     if name != "new":
         versions.insert(0, "v1.1.0")
     (proxy / "list").write_text("\n".join(versions) + "\n")
@@ -138,4 +139,33 @@ BASE=v1.2.0 check_failure 'Kept: removed'
 [[ "$(grep -c 'Kept: removed' "$TMP/result")" == 3 ]]
 API_VERSION=v1.3.0 check_failure 'Kept: removed'
 [[ "$(grep -c 'Kept: removed' "$TMP/result")" == 2 ]]
+# The user-facing Make target defaults to a protected stable baseline.
+git restore --source=v1.2.0 -- api.go sub/api.go new/api.go
+go -C sub mod edit -require=github.com/fastabc/fastconf@v1.8.0
+git add .
+git commit -qm published
+git tag v1.8.0
+unset VERSION BASE API_VERSION MAKEFLAGS MAKEOVERRIDES
+for entry in tools/check-api.sh tools/check-candidate.sh; do
+  if bash "$entry" --api > "$TMP/result" 2>&1 || ! grep -Fq 'specify the stable BASE tag' "$TMP/result"; then
+    echo "unqualified $entry did not require an explicit baseline" >&2; exit 1
+  fi
+done
+make_failure() {
+  if make api-check > "$TMP/result" 2>&1 || ! grep -Fq "$1" "$TMP/result"; then
+    cat "$TMP/result" >&2
+    echo "expected make api-check to reject: $1" >&2; exit 1
+  fi
+}
+printf 'package fixture\n' > sub/api.go
+make_failure 'Kept: removed'
+grep -Fq 'gorelease: sub (base=v1.8.0, version=v1.8.1-api-check)' "$TMP/result"
+git restore -- sub/api.go
+mv sub "$TMP/removed"
+make_failure 'published module missing: sub'
+mv "$TMP/removed" sub
+go -C sub mod edit -module=github.com/fastabc/fastconf/other
+make_failure 'module path mismatch: sub'
+git restore -- sub/go.mod
+git diff --exit-code
 echo 'check-api: OK'

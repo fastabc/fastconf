@@ -16,20 +16,20 @@ root). The benchmark module is not published; the matrix reports module minimums
 ## Prepare and verify
 
 The dependency candidate defaults to `VERSION=v1.8.0`, matching current internal
-pins. v1.8.0 establishes a new API compatibility baseline (`BASE=none`) and targets `API_VERSION=v1.8.0`.
+pins. The published baseline is `BASE=v1.8.0`; `API_VERSION` defaults to `VERSION`.
 Prepare and verify a release as follows:
 
 1. Update the changelog and any relevant migration notes. Add a non-empty
    `## [vX.Y.Z]` section for the exact tag, including any prerelease suffix.
    The release workflow uses that section as its Release Note and fails if it
    is missing, empty or duplicated; it never publishes the `Unreleased` section.
-2. Align in-repository module requirements and the Makefile `VERSION` and
-   `API_VERSION` defaults to the release version. Do not
+2. Align in-repository module requirements and the Makefile `VERSION` default to
+   the release version. Keep `BASE` at the previous stable release. Do not
    commit local `replace` directives or synthetic checksums in release modules.
    The standalone benchmark module is excluded from release inventory.
 3. Run the checks against the final source, then merge the reviewed release
    commit before tagging. The commands below assume step 2 has aligned pins
-   for the planned v1.8.0 release.
+   for the v1.8.0 reference checkout; substitute the actual candidate version.
 
 ```sh
 export GOPROXY=direct
@@ -40,7 +40,7 @@ make check VERSION=v1.8.0
 make lint VERSION=v1.8.0
 make test-workspace
 make test-candidate VERSION=v1.8.0
-make api-check VERSION=v1.8.0 API_VERSION=v1.8.0 BASE=none
+make api-check VERSION=v1.8.0
 VERSION=v1.8.0 bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
 ```
 
@@ -76,16 +76,16 @@ path and migration notes. Tests and review must also cover behavioral changes.
 establishes a new baseline because public v1.0.0 proxy content conflicts with its
 immutable checksum record. The v1.4.0 release establishes another baseline:
 fields of the unexported option struct, which gorelease reaches through
-`Option`, were renamed. For v1.8.0 this repository deliberately uses `BASE=none`
+`Option`, were renamed. For v1.8.0 this repository deliberately used `BASE=none`
 while removing legacy APIs. **That skips comparison with v1.7.0 and does not certify backward
 compatibility.** See the [v1.8.0 migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
 before changing dependency pins. Public users following normal Go semantic
-versioning should not treat this candidate as a drop-in minor upgrade.
+versioning should not treat v1.8.0 as a drop-in minor upgrade.
 Advance `BASE` to the latest stable tag when preparing the next release so that
 newer modules and exports are also checked. For v1.8.0 run:
 
 ```sh
-make api-check BASE=none VERSION=v1.8.0 API_VERSION=v1.8.0
+make api-check BASE=v1.8.0 VERSION=v1.8.0 API_VERSION=v1.8.0
 ```
 
 `VERSION` controls candidate dependency pins; `API_VERSION` controls gorelease's
@@ -102,7 +102,10 @@ the intended major/minor compatibility rules without rejecting an already-publis
 version. Source manifests stay unchanged. Never publish these check versions.
 
 Explicit baseline tags must be available locally (`git fetch --tags` for a shallow
-checkout). Candidate checks retain that tag's tree. A module whose `go.mod` does
+checkout). Candidate checks retain that tag's tree. Removing a published module
+directory or changing its module path fails before the symbol comparison. The
+bare scripts require an explicit baseline; do not use a floating `latest`.
+A module whose `go.mod` does
 not exist in that verified baseline tree uses `-base=none` for its first release;
 modules already present still require their published baseline to resolve.
 

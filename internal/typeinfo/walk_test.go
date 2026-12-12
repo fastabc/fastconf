@@ -60,50 +60,6 @@ func TestWalk_FieldDiscovery(t *testing.T) {
 	}
 }
 
-func TestResolveField_Canonical(t *testing.T) {
-	for _, tc := range []struct {
-		name, field string
-		tag         reflect.StructTag
-		want        string
-	}{
-		{"FieldName_PrefersJSON", "F", `json:"x" yaml:"y"`, "x"},
-		{"FieldName_FallsBackToYAML", "F", `yaml:"y"`, "y"},
-		{"FieldName_DefaultsLower", "Foo", "", "foo"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := reflect.StructField{Name: tc.field, Tag: tc.tag}
-			if got := typeinfo.FieldNamesOf(f).Primary; got != tc.want {
-				t.Fatalf("name=%q want=%q", got, tc.want)
-			}
-		})
-	}
-}
-
-func TestResolveField_Candidates(t *testing.T) {
-	type S struct {
-		Foo string `json:"foo_json,omitempty" yaml:"foo_yaml"`
-		Bar string
-	}
-	foo, _ := reflect.TypeOf(S{}).FieldByName("Foo")
-	got := typeinfo.FieldNamesOf(foo)
-	if got.Primary != "foo_json" {
-		t.Fatalf("Canonical = %q, want foo_json", got.Primary)
-	}
-	want := []string{"foo_json", "foo_yaml", "foo", "Foo"}
-	if !reflect.DeepEqual(got.InputAliases, want) {
-		t.Fatalf("Candidates = %v, want %v", got.InputAliases, want)
-	}
-
-	bar, _ := reflect.TypeOf(S{}).FieldByName("Bar")
-	got = typeinfo.FieldNamesOf(bar)
-	if got.Primary != "bar" {
-		t.Fatalf("Bar canonical = %q, want bar", got.Primary)
-	}
-	if !reflect.DeepEqual(got.InputAliases, []string{"bar", "Bar"}) {
-		t.Fatalf("Bar candidates = %v, want [bar Bar]", got.InputAliases)
-	}
-}
-
 func TestWalk_AnonymousEmbedFlattensChildren(t *testing.T) {
 	var cv pathCollector
 	typeinfo.Walk(reflect.TypeOf(UsesEmbed{}), cv.collect)

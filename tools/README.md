@@ -43,7 +43,11 @@ The published-baseline negative test has a separate command under [Release valid
 Use `MODULES=". cue"` with `test-all`, `test-workspace`, `test-candidate`, `lint`, `tidy` or `tidy-check` to
 select modules. `bash tools/modules.sh exec COMMAND ...` runs a command from the
 repository root in a temporary workspace containing all modules. Module inventory
-comes from tracked and unignored `go.mod` files, not a maintained list. Lint and
+comes from tracked and unignored `go.mod` files, not a maintained list.
+The inventory uses offline `go mod edit -json` to read module paths, Go floors
+and requirements. Published module paths must match root path + directory.
+`make deps-check` parses non-test Go files for all platforms and forbids imports
+of another module's internal packages, including across nested modules. Lint and
 tidy include benchmark-only modules under `benchmarks/`; tests and release inventory
 exclude them. Inventory and release tools require a Git checkout; `make test` also works in source archives.
 
@@ -62,13 +66,14 @@ may be absent; after publication, ordinary `GOWORK=off go mod tidy` in each modu
 can record the published checksums.
 
 Use Go 1.26+ for the full inventory. For a release, align the internal requirements
-and the Makefile `VERSION` / `API_VERSION` defaults, or pass the release version
+and the Makefile `VERSION` default, or pass the release version
 explicitly to `make tidy`, `make check` and `make api-check`. Checks may download dependencies but do not
 rewrite source `go.mod` or `go.sum` files.
 
 `bash tools/check-repo.sh docs` validates local file links in tracked and
 unignored Markdown, skipping fenced/inline code and external URLs. It checks file
-existence; heading anchors and translation equivalence still need review.
+existence and approximates local heading anchors. Renderer differences and
+translation equivalence still need review.
 Pass explicit Markdown paths to `python3 tools/check-doc-links.py PATH ...`
 to include local ignored plans.
 
@@ -90,8 +95,8 @@ archives with `go mod download all`; tests, lint and scanners fetch external
 dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
-- `make api-check`: compare APIs against `BASE=none`, targeting `API_VERSION=v1.8.0`
-  for this release. `VERSION=v1.8.0` identifies the
+- `make api-check`: compare APIs against the published `BASE=v1.8.0`, targeting
+  `API_VERSION` (defaults to `VERSION`). `VERSION=v1.8.0` identifies the
   in-repository dependency pins served by the disposable candidate proxy.
   Set `API_VERSION` to the intended release for other comparisons; a patch target
   still rejects additions and a minor target still rejects incompatible changes.
@@ -128,20 +133,21 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI compares the Makefile candidate (currently `VERSION=v1.8.0`) against `BASE=none`
-(establishing the v1.8.0 API baseline). API checks use a reserved prerelease of the next patch (`v1.8.1-api-check`), or
+CI compares the Makefile candidate (currently `VERSION=v1.8.0`) against `BASE=v1.8.0`.
+Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (`v1.8.1-api-check`), or
 append `.api-check` to an existing prerelease. The disposable candidate's archives
 and internal dependency pins use this version; `API_VERSION` is converted
 independently by the same rule before invoking gorelease. This keeps the published
 baseline separate from the candidate, allows reruns after publication even with
 an explicit API target, and preserves major/minor compatibility rules.
 No release or tag is created.
-Baseline download failures fail the check; never use `BASE=none` as a fallback.
+Use a locally available stable tag, not `latest`; the bare API scripts require
+an explicit `BASE`. Baseline download failures fail the check; never use `BASE=none` as a fallback.
 
-`BASE=v1.2.0 bash tools/check-candidate.sh --api bash tools/tests/check-api-negative.sh`
-verifies the real gorelease gate rejects removed root and pflag exports in
-disposable copies, including before the candidate version is published. It needs
-network access to the fixed v1.2.0 baseline and does not change the working tree.
+`make api-check-negative` runs the same gate in an isolated candidate checkout
+with one root export and one pflag export removed. It requires both specific
+removal diagnostics from the published baseline, not just a command failure.
+This optional negative control does not replace a successful `make api-check`.
 
 The isolated [comparison project](../benchmarks/compare/README.md) pins competitor
 dependencies outside the runtime/release modules. Run its tests separately.

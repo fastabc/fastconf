@@ -43,7 +43,8 @@ if bash tools/check-repo.sh docs > "$TMP/output" 2>&1; then
   exit 1
 fi
 grep -Fq 'README.md: missing missing.md' "$TMP/output"
-# Dependency checks allow frozen internals, but reject a new root internal import.
+# Docs and strings are not dependencies. Only Go imports cross boundaries.
+cp "$ROOT/tools/module_inventory.py" "$ROOT/tools/check-imports.go" tools/
 mkdir -p child internal/coalesce integrations/log/slogbridge
 printf 'module github.com/fastabc/fastconf\n\ngo 1.24.0\n' > go.mod
 printf 'module github.com/fastabc/fastconf/child\n\ngo 1.24.0\n' > child/go.mod
@@ -62,4 +63,35 @@ if bash tools/check-repo.sh deps > "$TMP/output" 2>&1; then
   echo 'deps check missed an untracked cross-module internal import' >&2; exit 1
 fi
 grep -Fq 'github.com/fastabc/fastconf/internal/scan' "$TMP/output"
+cat > child/untracked.go <<'GO'
+package child
+// import "github.com/fastabc/fastconf/internal/scan"
+const text = "github.com/fastabc/fastconf/internal/scan"
+GO
+printf '"github.com/fastabc/fastconf/internal/scan"\n' > child/README.md
+printf 'package child\nimport _ "github.com/fastabc/fastconf/internal/testonly"\n' > child/child_test.go
+mkdir -p benchmarks/compare child/nested
+printf 'package compare\nimport _ "github.com/fastabc/fastconf/internal/bench"\n' > benchmarks/compare/main.go
+printf 'module github.com/fastabc/fastconf/child/nested\n\ngo 1.24.0\n' > child/nested/go.mod
+printf 'package nested\nimport alias "github.com/fastabc/fastconf/child/nested/internal/pkg"\n' > child/nested/file.go
+bash tools/check-repo.sh deps
+expect_deps_failure() {
+  if bash tools/check-repo.sh deps > "$TMP/output" 2>&1 || ! grep -Fq "$1" "$TMP/output"; then
+    cat "$TMP/output" >&2; echo "missed $1" >&2; exit 1
+  fi
+}
+cat > child/platform_windows.go <<'GO'
+//go:build windows
+
+package child
+import alias `github.com/fastabc/fastconf/internal/platform`
+GO
+expect_deps_failure 'internal/platform'
+printf 'package child\nimport _ "github.com/fastabc/fastconf/child/nested/internal/pkg"\n' > child/platform_windows.go
+expect_deps_failure 'nested/internal/pkg'
+printf 'package child\nimport (\n' > child/platform_windows.go
+expect_deps_failure 'platform_windows.go'
+git add child/platform_windows.go
+rm child/platform_windows.go
+bash tools/check-repo.sh deps
 echo 'check-repo: OK'

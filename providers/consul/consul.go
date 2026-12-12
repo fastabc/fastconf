@@ -368,7 +368,11 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 			if err != nil {
 				return nil, fmt.Errorf("consul: base64 %s: %w", kv.Key, err)
 			}
-			return p.codec.Decode(raw)
+			tree, err := p.codec.Decode(raw)
+			if err != nil {
+				return nil, err
+			}
+			return confmap.DeepClone(tree), nil
 		}
 		return map[string]any{}, nil
 	}

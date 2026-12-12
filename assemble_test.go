@@ -8,9 +8,12 @@ import (
 	"sync/atomic"
 	"testing"
 	"testing/fstest"
+	"time"
 
+	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/testutil"
+	"github.com/fastabc/fastconf/providers/source"
 )
 
 func TestAssemble_RegistersDirectoriesBeforeFailure(t *testing.T) {
@@ -320,5 +323,143 @@ func TestAssemble_GeneratorCtxErrorIsNotErrProvider(t *testing.T) {
 	_, err = m.assembleGeneratorLayers(ctx)
 	if !errors.Is(err, context.Canceled) || errors.Is(err, ErrProvider) {
 		t.Fatalf("err = %v; want context.Canceled without ErrProvider", err)
+	}
+}
+
+func TestYAMLExtraDocumentPreservesSnapshot(t *testing.T) {
+	ctx := context.Background()
+	files := fstest.MapFS{"conf.d/base/00.yaml": {Data: []byte("a: 1\n")}}
+	m, err := New[map[string]any](ctx, WithFS(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	before := m.Snapshot()
+	files["conf.d/base/10.patch.yaml"] = &fstest.MapFile{Data: []byte("- op: replace\r  path: /a\r  value: 2\r---\r- op: remove\r  path: /a\r")}
+	if err = m.Reload(ctx); !errors.Is(err, ErrDecode) || m.Snapshot() != before {
+		t.Fatalf("multi-document patch: err=%v, published=%t", err, m.Snapshot() != before)
+	}
+}
+
+type borrowedDocument map[string]any
+
+func (d borrowedDocument) Decode([]byte) (map[string]any, error) { return d, nil }
+
+func TestCustomDecoderRetainsTree(t *testing.T) {
+	const name = "borrowed-test"
+	ctx := context.Background()
+	for _, entry := range []string{"file", "source", "generator", "discovery"} {
+		t.Run(entry, func(t *testing.T) {
+			input := borrowedDocument{"list": []any{map[string]any{"key": "before"}}}
+			codec.Register(name, input)
+			codec.RegisterExt(name, name)
+			leaf := func(tree map[string]any) map[string]any { return tree["list"].([]any)[0].(map[string]any) }
+			transformed := WithTransform(func(tree map[string]any) error {
+				node := leaf(tree)
+				if node["key"] != "before" {
+					return errors.New("decoder cache was mutated")
+				}
+				node["key"] = "after"
+				return nil
+			})
+			data := []byte("fixed")
+			files := fstest.MapFS{}
+			opts := []Option{WithFS(files), transformed}
+			switch entry {
+			case "file":
+				path := "input." + name
+				files[path] = &fstest.MapFile{Data: data}
+				got, err := LoadFile[map[string]any](path, opts...)
+				if err != nil || leaf(*got)["key"] != "after" {
+					t.Fatalf("file: %v %v", got, err)
+				}
+			case "source":
+				opts = append(opts, WithProvider(source.NewBytes("bytes", name, data)))
+			case "generator":
+				opts = append(opts, WithGenerator(priorityGen{[]contracts.RawLayer{{Name: "one", Codec: name, Data: data}}}))
+			case "discovery":
+				files["conf.d/base/one."+name] = &fstest.MapFile{Data: data}
+			}
+			if entry != "file" {
+				m, err := New[map[string]any](ctx, opts...)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = m.Close() }()
+				for range 2 {
+					plan, err := m.Plan(ctx)
+					if err != nil || leaf(*plan.Proposed.Value())["key"] != "after" {
+						t.Fatalf("preview: %v", err)
+					}
+				}
+				if leaf(*m.Get())["key"] != "after" {
+					t.Fatal("transform not applied")
+				}
+			}
+			if leaf(input)["key"] != "before" {
+				t.Fatal("transform wrote through to decoder cache")
+			}
+		})
+	}
+}
+
+func TestSharedDecoderIsolationAcrossManagersAndFailedPlans(t *testing.T) {
+	const name = "shared-failure-test"
+	tree := borrowedDocument{"nested": map[string]any{"key": "baseline"}}
+	codec.Register(name, tree)
+	codec.RegisterExt(name, name)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	rejected := errors.New("reject preview")
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for _, id := range []string{"one", "two"} {
+		fail := false
+		m, err := New[map[string]any](ctx, WithFS(fstest.MapFS{}),
+			WithProvider(source.NewBytes(id, name, []byte("fixed"))),
+			WithTransform(func(tree map[string]any) error {
+				node := tree["nested"].(map[string]any)
+				if node["key"] != "baseline" {
+					return errors.New("borrowed tree mutated")
+				}
+				node["key"] = id
+				if fail {
+					return rejected
+				}
+				return nil
+			}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = m.Close() })
+		fail = true
+		go func() {
+			select {
+			case <-start:
+			case <-ctx.Done():
+				return
+			}
+			before := m.Snapshot()
+			_, err := m.Plan(ctx)
+			if !errors.Is(err, rejected) || m.Snapshot() != before || (*m.Get())["nested"].(map[string]any)["key"] != id {
+				results <- fmt.Errorf("%s: unexpected failed plan/state: %v", id, err)
+				return
+			}
+			results <- nil
+		}()
+	}
+	close(start)
+	for range 2 {
+		select {
+		case err := <-results:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-ctx.Done():
+			t.Fatal(ctx.Err())
+		}
+	}
+	if tree["nested"].(map[string]any)["key"] != "baseline" {
+		t.Fatal("failed plan changed decoder input")
 	}
 }

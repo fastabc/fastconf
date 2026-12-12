@@ -23,7 +23,26 @@ for BENCH_OUTPUT in \
     echo "unexpected success: $BENCH_OUTPUT" >&2; exit 1
   fi
 done
-export BENCH_OUTPUT='compiler failed' BENCH_EXIT=1
-if bash "$ROOT/tools/bench-guard.sh" > "$TMP/output" 2>&1; then exit 1; fi
+# Every exact benchmark row is a sample; discarded rows cannot donate fields.
+good="BenchmarkGet 100 4.00 ns/op 0 B/op 0 allocs/op"
+bad="BenchmarkGet-4 100 6.00 ns/op 0 B/op 0 allocs/op"
+partial="BenchmarkGet-2 100 4.00 ns/op 0 B/op"
+noise="BenchmarkGetWarmState-4 100 9.00 ns/op 0 B/op 0 allocs/op"
+for BENCH_OUTPUT in "$bad"$'\n'"$good" "$good"$'\n'"$bad" "$good"$'\n'"$partial" "$noise"; do
+  if bash "$ROOT/tools/bench-guard.sh" > "$TMP/output" 2>&1; then
+    echo "unexpected success: $BENCH_OUTPUT" >&2; exit 1
+  fi
+done
+BENCH_OUTPUT="$good"$'\n'"$good"$'\n'"$noise"
+bash "$ROOT/tools/bench-guard.sh" > "$TMP/output"
+grep -Fq 'OK samples=2' "$TMP/output"
+for invalid in '' invalid -1 5ms; do
+  if MAX_NS_PER_OP="$invalid" bash "$ROOT/tools/bench-guard.sh" > "$TMP/output" 2>&1; then exit 1; fi
+  grep -Fq 'invalid budget' "$TMP/output"
+done
+if MAX_ALLOCS=0.5 bash "$ROOT/tools/bench-guard.sh" > "$TMP/output" 2>&1; then exit 1; fi
+grep -Fq 'invalid budget' "$TMP/output"
+export BENCH_OUTPUT='compiler failed' BENCH_EXIT=3
+if bash "$ROOT/tools/bench-guard.sh" > "$TMP/output" 2>&1; then exit 1; else [[ $? == 3 ]]; fi
 grep -q 'compiler failed' "$TMP/output"
 echo 'bench-guard tests: OK'

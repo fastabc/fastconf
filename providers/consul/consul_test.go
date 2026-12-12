@@ -359,3 +359,26 @@ func TestInjectedClientIsNotMutated(t *testing.T) {
 		t.Fatal("caller client mutated")
 	}
 }
+
+type cachedBlob map[string]any
+
+func (c cachedBlob) Decode([]byte) (map[string]any, error) { return c, nil }
+
+func TestBlobSnapshotOwnsDecodedTree(t *testing.T) {
+	tree := cachedBlob{"nested": map[string]any{"v": "before"}}
+	p, err := New("http://consul.invalid", "app", WithMode(ModeBlob), WithCodec(tree),
+		WithClient(consulDoerFunc(func(*nethttp.Request) (*nethttp.Response, error) {
+			return &nethttp.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`[{"Key":"app","Value":"eA=="}]`))}, nil
+		})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s, err := p.Load(context.Background())
+	if err != nil || !s.Owned {
+		t.Fatalf("load owned=%t, err=%v", s.Owned, err)
+	}
+	s.Map["nested"].(map[string]any)["v"] = "after"
+	if tree["nested"].(map[string]any)["v"] != "before" {
+		t.Fatal("snapshot writes modified decoder tree")
+	}
+}

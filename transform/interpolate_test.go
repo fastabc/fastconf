@@ -101,3 +101,101 @@ func TestInterpolate_ErrorPreservesInput(t *testing.T) {
 		t.Fatalf("failed interpolation changed the input: root = %v, items = %v", root, items)
 	}
 }
+
+func TestInterpolate_BraceWithDefault(t *testing.T) {
+	root := map[string]any{
+		"db":   map[string]any{"dsn": "${DB_DSN:-postgres://localhost/x}"},
+		"port": "${PORT}",
+		"raw":  "$2b$10$abcdef",
+		"list": []any{"${A:-x}", "static"},
+	}
+	tr := Interpolate(InterpolateOptions{Lookup: func(name string) (string, bool) {
+		if name == "PORT" {
+			return "9090", true
+		}
+		return "", false
+	}})
+	if err := tr(root); err != nil {
+		t.Fatal(err)
+	}
+	if got := root["db"].(map[string]any)["dsn"]; got != "postgres://localhost/x" {
+		t.Errorf("default substitution wrong: %v", got)
+	}
+	if got := root["port"]; got != "9090" {
+		t.Errorf("env substitution wrong: %v", got)
+	}
+	if got := root["raw"]; got != "$2b$10$abcdef" {
+		t.Errorf("bare $ should not be substituted: %v", got)
+	}
+	lst := root["list"].([]any)
+	if lst[0] != "x" || lst[1] != "static" {
+		t.Errorf("list walk wrong: %v", lst)
+	}
+}
+
+func TestInterpolate_RequiredVariableMissing(t *testing.T) {
+	root := map[string]any{
+		"db": map[string]any{"dsn": "${DB_DSN:?database DSN is required}"},
+	}
+	tr := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }})
+	err := tr(root)
+	if err == nil {
+		t.Fatal("expected error for missing required variable")
+	}
+	if !errors.Is(err, errRequired) {
+		t.Fatalf("error must wrap the required-variable error: %v", err)
+	}
+	const want = "database DSN is required"
+	if !strings.Contains(err.Error(), want) {
+		t.Fatalf("error must include user message %q: %v", want, err)
+	}
+}
+
+func TestInterpolate_RequiredVariableEmpty(t *testing.T) {
+	root := map[string]any{"x": "${X:?}"}
+	tr := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", true }})
+	err := tr(root)
+	if err == nil {
+		t.Fatal("expected error for required-but-empty variable")
+	}
+	if !errors.Is(err, errRequired) {
+		t.Fatalf("error must wrap the required-variable error: %v", err)
+	}
+}
+
+func TestInterpolate_RequiredVariablePresent(t *testing.T) {
+	root := map[string]any{"x": "${X:?missing}"}
+	tr := Interpolate(InterpolateOptions{Lookup: func(name string) (string, bool) {
+		if name == "X" {
+			return "set", true
+		}
+		return "", false
+	}})
+	if err := tr(root); err != nil {
+		t.Fatalf("expected no error when variable is set: %v", err)
+	}
+	if got := root["x"]; got != "set" {
+		t.Fatalf("got %v want set", got)
+	}
+}
+
+func TestInterpolate_RequiredFirstErrorWins(t *testing.T) {
+	// A single value gives a deterministic order without relying on map iteration.
+	root := map[string]any{"v": "${A:?first} ${B:?second}"}
+	err := Interpolate(InterpolateOptions{Lookup: func(string) (string, bool) { return "", false }})(root)
+	if !errors.Is(err, errRequired) || !strings.Contains(err.Error(), "first") || strings.Contains(err.Error(), "second") {
+		t.Fatalf("want only the first required-variable error, got %v", err)
+	}
+}
+
+func TestEnvReadsCurrentLiteral(t *testing.T) {
+	tr := Env()
+	t.Setenv("FASTCONF_SECOND", "must-not-expand")
+	for _, want := range []string{"one", "${FASTCONF_SECOND}"} {
+		t.Setenv("FASTCONF_INPUT", want)
+		root := map[string]any{"value": "${FASTCONF_INPUT}"}
+		if err := tr(root); err != nil || root["value"] != want {
+			t.Fatalf("got %v, err=%v; want %q", root["value"], err, want)
+		}
+	}
+}

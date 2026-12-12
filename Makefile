@@ -7,8 +7,8 @@ SHELL := /bin/bash
 export GOWORK := off
 export GOFLAGS := $(GOFLAGS) -mod=readonly
 VERSION ?= v1.8.0
-API_VERSION ?= v1.8.0
-BASE ?= none
+API_VERSION ?= $(VERSION)
+BASE ?= v1.8.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 MODULES ?=
 TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
@@ -17,7 +17,7 @@ BINS := fastconfd fastconfctl fastconfgen
 ALL_TARGETS := $(sort $(TARGETS) $(EXTRA_TARGETS))
 
 .PHONY: all help build test test-jsonv2 race test-all test-workspace test-candidate \
-        vulnerabilities api-check lint fmt-check deps-check tools-check test-tools check tidy tidy-check \
+        vulnerabilities api-check api-check-negative lint fmt-check deps-check tools-check test-tools check tidy tidy-check \
         bench bench-guard cover example example-optional module-matrix versions soak \
         dist dist-clean dist-verify $(addprefix dist-,$(BINS)) FORCE
 
@@ -52,6 +52,9 @@ vulnerabilities:
 
 api-check:
 	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) bash tools/check-candidate.sh --api
+
+api-check-negative:
+	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) bash tools/tests/check-api-negative.sh
 
 lint:
 	VERSION=$(VERSION) bash tools/check-candidate.sh bash tools/modules.sh lint $(MODULES) -- $(GOLANGCI_LINT)

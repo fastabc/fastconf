@@ -20,6 +20,8 @@ type errorStreamConfig struct {
 	Name string `json:"name"`
 }
 
+var _ func(*fastconf.Manager[errorStreamConfig]) <-chan fastconf.ReloadError = (*fastconf.Manager[errorStreamConfig]).Errors
+
 func TestErrors_NoEventsOnSuccess(t *testing.T) {
 	fs := fstest.MapFS{
 		"conf.d/base/00.yaml": &fstest.MapFile{Data: []byte("name: ok\n")},

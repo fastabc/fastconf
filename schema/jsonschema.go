@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"reflect"
+	"slices"
 
 	"github.com/fastabc/fastconf/internal/typeinfo"
 )
@@ -15,8 +17,8 @@ type schemaNode struct {
 	Description          string      `json:"description,omitempty"`
 	Default              any         `json:"default,omitempty"`
 	Enum                 []any       `json:"enum,omitempty"`
-	Minimum              *float64    `json:"minimum,omitempty"`
-	Maximum              *float64    `json:"maximum,omitempty"`
+	Minimum              any         `json:"minimum,omitempty"`
+	Maximum              any         `json:"maximum,omitempty"`
 	WriteOnly            bool        `json:"writeOnly,omitempty"`
 	Pattern              string      `json:"pattern,omitempty"`
 	ContentEncoding      string      `json:"contentEncoding,omitempty"`
@@ -64,6 +66,47 @@ func JSONSchema(t reflect.Type) ([]byte, error) {
 	root.Schema = "https://json-schema.org/draft/2020-12/schema"
 	return json.MarshalIndent(root, "", "  ")
 }
+
+// numericBound follows the runtime comparison domain. Integer fields compare
+// the original literal, not its float64 approximation. Only emit JSON numbers.
+func numericBound(kind, raw string, parsed *float64) any {
+	if parsed == nil {
+		return nil
+	}
+	if kind == "integer" {
+		if json.Valid([]byte(raw)) {
+			return json.Number(raw)
+		}
+		// Go also accepts +1, .5, leading zeroes and hexadecimal floats.
+		if r, ok := new(big.Rat).SetString(raw); ok {
+			if places, exact := r.FloatPrec(); exact {
+				return json.Number(r.FloatString(places))
+			}
+		}
+	}
+	return *parsed
+}
+
+func enumValue(t reflect.Type, raw string) (any, error) {
+	if t == durationType {
+		_, wire, err := typeinfo.ParseDurationChoice(raw)
+		return wire, err
+	}
+	v, err := defaultValue(t, raw)
+	if err != nil {
+		return nil, err
+	}
+	// Defaults allow "yes" and "01"; scalar oneof tests compare the decoded
+	// value's canonical spelling and would reject what such an enum advertises.
+	switch v.(type) {
+	case bool, int64, uint64:
+		if canonical := fmt.Sprint(v); canonical != raw {
+			return nil, fmt.Errorf("noncanonical %q; use %q", raw, canonical)
+		}
+	}
+	return v, nil
+}
+
 func buildSchema(t reflect.Type, stack map[reflect.Type]bool) (*schemaNode, error) {
 	t = baseType(t)
 	n := &schemaNode{}
@@ -123,8 +166,8 @@ func buildSchema(t reflect.Type, stack map[reflect.Type]bool) (*schemaNode, erro
 			child.Description = meta.Desc
 			child.WriteOnly = meta.Secret
 			if child.Type == "integer" || child.Type == "number" {
-				child.Minimum = meta.Min
-				child.Maximum = meta.Max
+				child.Minimum = numericBound(child.Type, meta.MinRaw, meta.Min)
+				child.Maximum = numericBound(child.Type, meta.MaxRaw, meta.Max)
 			}
 			if meta.HasDefault {
 				child.Default, e = defaultValue(f.Field.Type, meta.Default)
@@ -133,9 +176,13 @@ func buildSchema(t reflect.Type, stack map[reflect.Type]bool) (*schemaNode, erro
 				}
 			}
 			for _, v := range meta.OneOf {
-				enum, e := defaultValue(f.Field.Type, v)
+				typ := baseType(f.Field.Type)
+				enum, e := enumValue(typ, v)
 				if e != nil {
-					return nil, e
+					return nil, fmt.Errorf("schema: %s oneof: %w", f.Name, e)
+				}
+				if typ == durationType && slices.Contains(child.Enum, enum) {
+					continue
 				}
 				child.Enum = append(child.Enum, enum)
 			}

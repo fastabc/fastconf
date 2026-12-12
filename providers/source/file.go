@@ -43,41 +43,33 @@ func (f *File) Describe() contracts.ProviderInfo {
 
 // Load implements contracts.Provider. A missing file is an empty layer.
 func (f *File) Load(ctx context.Context) (contracts.Snapshot, error) {
-	data, ct, rev, err := f.read(ctx)
-	return snapshotFrom(f.Name(), data, ct, rev, err)
+	data, ext, rev, err := f.read(ctx)
+	return snapshotFrom(f.Name(), data, ext, rev, err, byExtension)
 }
 
-// read returns the raw file, its extension as content-type hint and a stat-based revision. A
+// read returns the raw file, its literal extension and a stat-based revision. A
 // missing file is reported as an empty payload + empty rev (and no error) so the layer can be
 // optional. Any other I/O error is propagated.
 func (f *File) read(_ context.Context) ([]byte, string, string, error) {
 	file, err := os.Open(f.path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, contentTypeForPath(f.path), "", nil
+			return nil, filepath.Ext(f.path), "", nil
 		}
 		return nil, "", "", fmt.Errorf("file source: %w", err)
 	}
 	defer func() { _ = file.Close() }()
 	st, err := file.Stat()
 	if err != nil {
-		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
+		return nil, filepath.Ext(f.path), "", fmt.Errorf("file source: %w", err)
 	}
 	if !st.Mode().IsRegular() {
-		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %s is not a regular file", f.path)
+		return nil, filepath.Ext(f.path), "", fmt.Errorf("file source: %s is not a regular file", f.path)
 	}
 	data, err := support.ReadAllMax(file, f.maxBodyBytes)
 	if err != nil {
-		return nil, contentTypeForPath(f.path), "", fmt.Errorf("file source: %w", err)
+		return nil, filepath.Ext(f.path), "", fmt.Errorf("file source: %w", err)
 	}
 	rev := strconv.FormatInt(st.ModTime().UnixNano(), 10) + ":" + strconv.FormatInt(st.Size(), 10)
-	return data, contentTypeForPath(f.path), rev, nil
-}
-
-func contentTypeForPath(p string) string {
-	ext := filepath.Ext(p)
-	if ext == "" {
-		return ""
-	}
-	return ext // ".yaml" / ".json" / ...
+	return data, filepath.Ext(f.path), rev, nil
 }

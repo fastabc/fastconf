@@ -38,6 +38,24 @@ func setting(key, label, v string) sdk.Setting {
 	return sdk.Setting{Key: &key, Label: &label, Value: &v}
 }
 
+func TestProviderRegistrationMetadata(t *testing.T) {
+	client := &fakeAPI{}
+	p, err := New(Config{Prefix: "app:", Label: "pre prod", Priority: 37}, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var provider contracts.Provider = p
+	if got, want := provider.Name(), "azappconfig:app:?label=pre+prod"; got != want {
+		t.Fatalf("Name() = %q; want %q", got, want)
+	}
+	if got := contracts.Describe(provider).Priority; got != 37 {
+		t.Fatalf("priority = %d; want 37", got)
+	}
+	if client.selector.KeyFilter != nil || client.selector.LabelFilter != nil {
+		t.Fatal("metadata lookup called the service")
+	}
+}
+
 func TestPagesLabelsAndRevision(t *testing.T) {
 	f := &fakeAPI{pages: [][]sdk.Setting{{setting("app:server:host", "prod", "one")}, {setting("app:literal.dot", "prod", "true")}}}
 	p, err := New(Config{Prefix: "app:", Label: "prod"}, f)

@@ -26,13 +26,15 @@ PY
   # either. Convert it independently because API and dependency targets differ.
   API_VERSION="$(check_version "${API_VERSION:-${VERSION:-v1.8.0}}")"
   VERSION="$(check_version "$SOURCE_VERSION")"
-  export VERSION API_VERSION BASE="${BASE:-none}"
+  : "${BASE:?Use make api-check or specify the stable BASE tag}"
+  [[ "$BASE" != latest ]] || { echo "pin a stable BASE tag, not latest" >&2; exit 2; }
+  export VERSION API_VERSION BASE
   [[ $# -gt 0 ]] || set -- bash tools/check-api.sh
 else
   VERSION="$SOURCE_VERSION"
 fi
 
-python3 "$ROOT/tools/build-candidate-proxy.py" "$ROOT" "$TMP" "$VERSION" "$SOURCE_VERSION"
+python3 -B "$ROOT/tools/build-candidate-proxy.py" "$ROOT" "$TMP" "$VERSION" "$SOURCE_VERSION"
 
 # Module discovery uses git ls-files; this index belongs only to the copy.
 git -C "$TMP/checkout" init -q
@@ -54,42 +56,10 @@ echo "check-candidate: $VERSION from checkout; isolated proxy/cache; GOWORK=off"
 if [[ "${1:-}" == --tidy || "${1:-}" == --tidy-check ]]; then
   MODE="${1#--}"
   shift
-  (cd "$TMP/checkout" && python3 tools/tidy-candidate.py "$ROOT" "$VERSION" "$MODE" "$@")
+  (cd "$TMP/checkout" && python3 tools/tidy-candidate.py "$ROOT" "$TMP/modules.json" "$VERSION" "$MODE" "$@")
   exit
 fi
-# Floor jobs pin an old toolchain; modules above it cannot load there and are
-# not under test, so leave their checksums unfilled.
-GOVER="$(go env GOVERSION)"; GOVER="${GOVER#go}"
-TOOLCHAIN="$(go env GOTOOLCHAIN)"
-above_toolchain() {
-  python3 - "$1" "$GOVER" <<'PYTHON'
-import re
-import sys
-def version(value):
-    parts = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", value)
-    return tuple(int(part or 0) for part in parts.groups())
-sys.exit(0 if version(sys.argv[1]) > version(sys.argv[2]) else 1)
-PYTHON
-}
-inventory="$(bash "$TMP/checkout/tools/modules.sh" list)"
-while IFS= read -r module; do
-  mod="$TMP/checkout/$module/go.mod"
-  candidates=()
-  while read -r path version; do
-    if [[ "$version" == "$VERSION" && ("$path" == github.com/fastabc/fastconf || "$path" == github.com/fastabc/fastconf/*) ]]; then
-      candidates+=("$path@$version")
-    fi
-  done < <(awk '$1 == "require" {print $2, $3; next} {print $1, $2}' "$mod")
-  [[ ${#candidates[@]} -gt 0 ]] || continue
-  floor="$(awk '$1 == "go" {print $2; exit}' "$mod")"
-  if [[ "$TOOLCHAIN" != auto* && "$TOOLCHAIN" != *+auto ]] && above_toolchain "$floor"; then
-    echo "check-candidate: skip $module (go $floor > go $GOVER)"
-    continue
-  fi
-  # Explicit queries record synthetic archive hashes; no-argument download
-  # can leave only go.mod hashes. Avoid unrelated transitive archives via all.
-  (cd "$TMP/checkout/$module" && go mod download "${candidates[@]}")
-done <<< "$inventory"
+python3 "$ROOT/tools/module_inventory.py" prepare "$TMP" "$VERSION"
 # gorelease requires a clean VCS revision. Commit only this disposable copy,
 # including its synthetic dependency sums; the source checkout is untouched.
 git -C "$TMP/checkout" add --all

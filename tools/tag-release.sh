@@ -29,17 +29,9 @@ if ! $DRYRUN && [[ -n "$(git status --porcelain)" ]]; then
 fi
 python3 "$ROOT/tools/release-notes.py" "$VERSION" >/dev/null
 TAGS=()
-MODULE_PATH="$(awk '$1 == "module" {print $2}' go.mod)"
-# Validate the entire plan before creating any tag.
-inventory="$(bash tools/modules.sh list)"
+# Validate all module identities and internal pins before creating any tag.
+inventory="$(python3 tools/module_inventory.py release "$VERSION")"
 while IFS= read -r module; do
-  while read -r dep version; do
-    if [[ "$dep" == "$MODULE_PATH" || "$dep" == "$MODULE_PATH/"* ]]; then
-      if [[ "$version" != "$VERSION" ]]; then
-        echo "$module requires $dep $version; align it to $VERSION first" >&2; exit 1
-      fi
-    fi
-  done < <(awk '$1 == "require" {print $2, $3; next} {print $1, $2}' "$module/go.mod")
   prefix="$module/"; [[ "$module" != . ]] || prefix=""
   tag="$prefix$VERSION"
   if git show-ref --verify --quiet "refs/tags/$tag" && [[ "$(git rev-list -n1 "$tag")" != "$(git rev-parse HEAD)" ]]; then

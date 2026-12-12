@@ -133,3 +133,40 @@ func (h panickingLogHandler) Handle(context.Context, slog.Record) error {
 	h.onHandle()
 	panic("fixture logger panic")
 }
+
+func TestColdPublisherOwnsGapUntilFirstSuccessfulSend(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	out := make(chan contracts.Event, 2)
+	out <- contracts.Event{}
+	out <- contracts.Event{}
+	publish := ColdPublisher(ctx, out, "previous")
+	if publish(contracts.Event{}) {
+		t.Fatal("accepted notification into full queue")
+	}
+	<-out
+	<-out
+	start, done := make(chan struct{}), make(chan bool, 2)
+	for _, reason := range []string{"lease-renew", "vault-version"} {
+		go func() { <-start; done <- publish(contracts.Event{Reason: reason}) }()
+	}
+	close(start)
+	for range 2 {
+		select {
+		case ok := <-done:
+			if !ok {
+				t.Fatal("notification rejected with free queue space")
+			}
+		case <-time.After(time.Second):
+			t.Fatal("concurrent publishers did not finish")
+		}
+	}
+	first, second := <-out, <-out
+	if !first.Gap || second.Gap || first.Reason == second.Reason {
+		t.Fatalf("unexpected cold events: %+v, %+v", first, second)
+	}
+	cancel()
+	if publish(contracts.Event{}) {
+		t.Fatal("published after cancellation")
+	}
+}

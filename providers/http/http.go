@@ -181,13 +181,14 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 
 // Watch ticks every interval (default 30s) and emits an event when the remote payload changes.
 // Returning a closed channel on ctx cancel keeps the manager's watcher loop tidy.
-func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event, error) {
+func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Event, error) {
 	if p.interval <= 0 {
 		return nil, nil
 	}
 	out := make(chan contracts.Event, 1)
 	go func() {
 		defer close(out)
+		publish := providerwatch.ColdPublisher(ctx, out, from)
 		t := time.NewTicker(p.interval)
 		defer t.Stop()
 		reporter := providerwatch.PollReporter{Handler: p.onError}
@@ -199,7 +200,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 				changed, revision, err := p.poll(ctx)
 				reporter.Report(ctx, err)
 				if changed {
-					providerwatch.Offer(out, contracts.Event{
+					publish(contracts.Event{
 						Source:   p.name,
 						Reason:   "http-poll-diff",
 						Revision: revision,

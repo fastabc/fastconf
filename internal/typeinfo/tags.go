@@ -66,6 +66,7 @@ type Meta struct {
 	HasDefault       bool
 	Required, Secret bool
 	Min, Max         *float64
+	MinRaw, MaxRaw   string
 	OneOf            []string
 }
 
@@ -79,6 +80,8 @@ func FieldMeta(f reflect.StructField) Meta {
 		Secret:   parsed.Secret,
 		Min:      parsed.Min,
 		Max:      parsed.Max,
+		MinRaw:   parsed.MinRaw,
+		MaxRaw:   parsed.MaxRaw,
 		OneOf:    parsed.OneOf,
 	}
 	if desc, ok := f.Tag.Lookup("desc"); ok {

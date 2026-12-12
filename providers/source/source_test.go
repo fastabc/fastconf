@@ -81,3 +81,52 @@ func TestSource_DescribeCarriesPriorityAndWatchPaths(t *testing.T) {
 		t.Fatalf("file Load = %#v, %v", snap, err)
 	}
 }
+
+func TestLiteralFileExtensionsAndMIMEHints(t *testing.T) {
+	dir := t.TempDir()
+	ctx := context.Background()
+	codec.RegisterExt("custom;explicit", "json")
+	for _, tc := range []struct {
+		file    string
+		unknown bool
+	}{{"input.json;draft", true}, {"input.CUSTOM;EXPLICIT", false}, {"input.JSON", false}} {
+		t.Run(tc.file, func(t *testing.T) {
+			full := filepath.Join(dir, tc.file)
+			data := []byte(`{"value":"ok"}`)
+			if err := os.WriteFile(full, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			files := os.DirFS(dir)
+			for _, p := range []contracts.Provider{source.NewFile(full), source.NewFS(files, tc.file)} {
+				snap, err := p.Load(ctx)
+				if tc.unknown {
+					if !errors.Is(err, codec.ErrUnknownCodec) {
+						t.Errorf("%s: want unknown codec, got %v", p.Name(), err)
+					}
+				} else if err != nil || snap.Map["value"] != "ok" {
+					t.Errorf("%s: snapshot=%v error=%v", p.Name(), snap, err)
+				}
+			}
+			for _, virtual := range []bool{false, true} {
+				name := full
+				var opts []fastconf.Option
+				if virtual {
+					name = tc.file
+					opts = []fastconf.Option{fastconf.WithFS(files)}
+				}
+				got, err := fastconf.LoadFile[map[string]string](name, opts...)
+				if tc.unknown {
+					if !errors.Is(err, codec.ErrUnknownCodec) || !errors.Is(err, fastconf.ErrDecode) {
+						t.Errorf("LoadFile(%q): want ErrDecode + ErrUnknownCodec, got %v", name, err)
+					}
+				} else if err != nil || (*got)["value"] != "ok" {
+					t.Errorf("LoadFile(%q)=%v, %v", name, got, err)
+				}
+			}
+		})
+	}
+	snap, err := source.NewBytes("inline", "application/json; charset=utf-8", []byte(`{"value":"ok"}`)).Load(ctx)
+	if err != nil || snap.Map["value"] != "ok" {
+		t.Fatalf("MIME with parameters: %v, %v", snap, err)
+	}
+}

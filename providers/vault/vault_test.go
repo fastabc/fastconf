@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/internal/providerwatch"
 	"github.com/fastabc/fastconf/internal/testutil"
 )
 
@@ -96,10 +97,14 @@ func TestProvider_WatchOnVersionBump(t *testing.T) {
 	}
 
 	for _, name := range []string{"initial watch", "restart before loading"} {
+		from := ""
+		if name == "restart before loading" {
+			from = "1"
+		}
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 			defer cancel()
-			ch, err := p.Watch(ctx, "")
+			ch, err := p.Watch(ctx, from)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -114,8 +119,8 @@ func TestProvider_WatchOnVersionBump(t *testing.T) {
 			version.Store(2)
 			select {
 			case ev := <-ch:
-				if ev.Reason != "vault-version" {
-					t.Fatalf("bad reason %q", ev.Reason)
+				if ev.Reason != "vault-version" || ev.Gap != (from != "") {
+					t.Fatalf("from=%q event=%+v", from, ev)
 				}
 			case <-ctx.Done():
 				t.Fatal("no version event")
@@ -250,7 +255,7 @@ func TestProvider_WatchLoopRetriesAfterBackpressure(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})
-	go func() { defer close(done); p.watchLoop(ctx, out) }()
+	go func() { defer close(done); p.watchLoop(ctx, providerwatch.ColdPublisher(ctx, out, "")) }()
 	defer func() { cancel(); <-done }()
 
 	// Bump remote version while the channel is still full — watchLoop
@@ -332,7 +337,7 @@ func TestProvider_WatchRetriesAfterFailedLoad(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	out := make(chan contracts.Event, 1)
-	go p.watchLoop(ctx, out)
+	go p.watchLoop(ctx, providerwatch.ColdPublisher(ctx, out, ""))
 
 	failNext.Store(true)
 	version.Store(2)
@@ -418,7 +423,7 @@ func TestProvider_WatchIgnoresStaleLoadCompletion(t *testing.T) {
 	defer cancel()
 	out := make(chan contracts.Event, 1)
 	done := make(chan struct{})
-	go func() { defer close(done); p.watchLoop(ctx, out) }()
+	go func() { defer close(done); p.watchLoop(ctx, providerwatch.ColdPublisher(ctx, out, "")) }()
 	defer func() { cancel(); <-done }()
 
 	version.Store(2)

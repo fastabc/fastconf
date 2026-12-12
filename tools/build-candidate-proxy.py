@@ -2,22 +2,21 @@
 
 import json
 import pathlib
-import re
 import shutil
 import subprocess
 import sys
 import zipfile
 
+from module_inventory import edit, records
+
 root, temp = map(pathlib.Path, sys.argv[1:3])
 version = sys.argv[3]
 source_version = sys.argv[4]
 checkout = temp / "checkout"
-modules = subprocess.check_output(["bash", str(root / "tools/modules.sh"), "list"], text=True).splitlines()
+modules = records(root)
 nested = [m for m in modules if m != "."]
-candidate_sums = {
-    ("github.com/fastabc/fastconf" + ("" if m == "." else "/" + m), v)
-    for m in modules for v in (version, version + "/go.mod")
-}
+candidate_sums = {(mod["path"], v) for mod in modules.values()
+                  for v in (version, version + "/go.mod")}
 files = subprocess.check_output([
     "git", "-C", str(root), "ls-files", "--cached", "--others",
     "--exclude-standard", "-z",
@@ -43,13 +42,13 @@ for name in sorted(set(files)):
         continue
     module = owner(name)
     if source_version != version and name == ("go.mod" if module == "." else module + "/go.mod"):
-        # Rewrite only inventory-module pins in the disposable API candidate.
-        def rewrite_pin(match):
-            prefix, path, space, pinned = match.groups()
-            if pinned == source_version and (path, version) in candidate_sums:
-                pinned = version
-            return prefix + path + space + pinned
-        target.write_text(re.sub(r"(?m)^([ \t]*(?:require[ \t]+)?)(\S+)([ \t]+)(\S+)", rewrite_pin, target.read_text()))
+        # Only change require directives, not replace/exclude or third parties.
+        pins = modules[module]["requires"]
+        updates = [path for path, pin in pins.items()
+                   if pin == source_version and (path, version) in candidate_sums]
+        if updates:
+            edit(target, *(f"-require={path}@{version}" for path in updates))
+            pins.update(dict.fromkeys(updates, version))
     if name == ("go.sum" if module == "." else module + "/go.sum"):
         # Published sums describe different archives from this synthetic proxy.
         # Regenerate only the discovered candidates, in the disposable copy;
@@ -58,7 +57,7 @@ for name in sorted(set(files)):
             line for line in target.read_text().splitlines(keepends=True)
             if tuple(line.split()[:2]) not in candidate_sums
         ))
-    path = "github.com/fastabc/fastconf" + ("" if module == "." else "/" + module)
+    path = modules[module]["path"]
     if path not in archives:
         proxy = temp / "proxy" / path / "@v"
         proxy.mkdir(parents=True)
@@ -73,3 +72,6 @@ for path, (archive, proxy, module) in archives.items():
     }))
     # Do not serve a version list or @latest: gorelease's baseline must resolve
     # from the published upstream proxy, never from this synthetic candidate.
+
+# The inventory is temporary metadata, never part of a module archive.
+(temp / "modules.json").write_text(json.dumps(modules))

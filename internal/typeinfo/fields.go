@@ -205,6 +205,28 @@ func JSONFields(t reflect.Type) []JSONField {
 	return out
 }
 
+// JSONFoldName indexes encoding/json's case-insensitive match (EqualFold).
+// Simple lowercase misses e.g. σ and ς. Use the smallest rune in a fold
+// cycle and keep ASCII keys lowercase, so typical input needs no allocation.
+func JSONFoldName(name string) string {
+	return strings.Map(func(r rune) rune {
+		if r > unicode.MaxASCII {
+			for {
+				next := unicode.SimpleFold(r)
+				if next <= r {
+					r = next
+					break
+				}
+				r = next
+			}
+		}
+		if 'A' <= r && r <= 'Z' {
+			return r + ('a' - 'A')
+		}
+		return r
+	}, name)
+}
+
 // Match encoding/json's accepted tag names; invalid tags fall back to Name.
 func validJSONName(name string) bool {
 	if name == "" {

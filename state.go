@@ -15,18 +15,18 @@ import (
 
 // State is an immutable snapshot of the configuration at a point in time.
 type State[T any] struct {
-	value      *T
-	hash       [32]byte
-	sources    []SourceRef
-	generation uint64
-	cause      ReloadCause
+	value          *T
+	typedValueHash [32]byte
+	sources        []SourceRef
+	generation     uint64
+	cause          ReloadCause
 
-	origins         *provenance.Index
-	redactor        secret.Redactor
-	secretPatterns  []string
-	redactionPlan   *secret.Plan
-	resolvedSecrets [][]string // sorted immutable input paths resolved by this snapshot
-	jsonTree        atomic.Pointer[jsonTreeBox]
+	origins             *provenance.Index
+	redactor            secret.Redactor
+	secretPatterns      []string
+	redactionPlan       *secret.Plan
+	resolvedSecretPaths [][]string // sorted immutable input paths resolved by this snapshot
+	jsonTree            atomic.Pointer[jsonTreeBox]
 }
 
 type jsonTreeBox struct{ value map[string]any }
@@ -48,7 +48,7 @@ func (s *State[T]) Hash() [32]byte {
 	if s == nil {
 		return [32]byte{}
 	}
-	return s.hash
+	return s.typedValueHash
 }
 
 // Sources returns the ordered list of source layers that were merged
@@ -125,7 +125,7 @@ func (s *State[T]) rawPath(dottedPath string, redactor secret.Redactor) (json.Ra
 }
 
 // newState builds an immutable snapshot from the completed pipeline.
-func (m *Manager[T]) newState(p *pipelineState[T], hash [32]byte, generation uint64, cause ReloadCause) *State[T] {
+func (m *Manager[T]) newState(p *pipelineState[T], typedValueHash [32]byte, generation uint64, cause ReloadCause) *State[T] {
 	redactionPlan := m.redactionPlan
 	// Interfaces may decode to a concrete map or an application-defined type.
 	// Resolve the type once per snapshot, before adding per-load secret paths.
@@ -134,11 +134,21 @@ func (m *Manager[T]) newState(p *pipelineState[T], hash [32]byte, generation uin
 			redactionPlan = secret.Compile(typ, m.opts.secretPaths)
 		}
 	}
-	if len(p.resolvedSecrets) > 0 {
-		redactionPlan = redactionPlan.WithExactPaths(p.resolvedSecrets)
+	if len(p.resolvedSecretPaths) > 0 {
+		redactionPlan = redactionPlan.WithExactPaths(p.resolvedSecretPaths)
 	}
-	return &State[T]{value: p.target, hash: hash, sources: p.sources, generation: generation,
-		origins: p.origins, cause: cause, redactor: m.opts.secretRedactor, secretPatterns: m.opts.secretPaths, redactionPlan: redactionPlan, resolvedSecrets: p.resolvedSecrets}
+	return &State[T]{
+		value:               p.target,
+		typedValueHash:      typedValueHash,
+		sources:             p.sources,
+		generation:          generation,
+		origins:             p.origins,
+		cause:               cause,
+		redactor:            m.opts.secretRedactor,
+		secretPatterns:      m.opts.secretPaths,
+		redactionPlan:       redactionPlan,
+		resolvedSecretPaths: p.resolvedSecretPaths,
+	}
 }
 
 // republishState returns a snapshot with the same immutable payload as s but a new
@@ -149,16 +159,16 @@ func republishState[T any](s *State[T], generation uint64, cause ReloadCause) *S
 		return nil
 	}
 	next := &State[T]{
-		value:           s.value,
-		hash:            s.hash,
-		sources:         slices.Clone(s.sources),
-		generation:      generation,
-		origins:         s.origins,
-		cause:           cause,
-		redactor:        s.redactor,
-		secretPatterns:  s.secretPatterns,
-		redactionPlan:   s.redactionPlan,
-		resolvedSecrets: s.resolvedSecrets,
+		value:               s.value,
+		typedValueHash:      s.typedValueHash,
+		sources:             slices.Clone(s.sources),
+		generation:          generation,
+		origins:             s.origins,
+		cause:               cause,
+		redactor:            s.redactor,
+		secretPatterns:      s.secretPatterns,
+		redactionPlan:       s.redactionPlan,
+		resolvedSecretPaths: s.resolvedSecretPaths,
 	}
 	next.jsonTree.Store(s.jsonTree.Load())
 	return next
@@ -263,7 +273,7 @@ func (s *State[T]) secretPlan() *secret.Plan {
 	if s.value != nil {
 		typ = reflect.TypeOf(*s.value)
 	}
-	return secret.Compile(typ, s.secretPatterns).WithExactPaths(s.resolvedSecrets)
+	return secret.Compile(typ, s.secretPatterns).WithExactPaths(s.resolvedSecretPaths)
 }
 
 // cachedJSONTree returns a shared read-only JSON view of this immutable value.

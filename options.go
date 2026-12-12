@@ -436,7 +436,7 @@ type options struct {
 	profileMatch   string
 	profileEnv     string
 	profileDefault string
-	strict         bool
+	strict         bool // strict discovery and raw merge; unknownFields controls typed decoding
 	logger         *slog.Logger
 	providers      []providerEntry
 	notifiers      []contracts.Notifier

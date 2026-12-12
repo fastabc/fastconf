@@ -85,7 +85,7 @@ type typePlan struct {
 	direct      bool
 	fields      []*fieldPlan          // struct fields
 	inputNames  map[string]*fieldPlan // JSON fields, including fields without hooks
-	foldedNames map[string]*fieldPlan // precomputed lowercase JSON field index
+	foldedNames map[string]*fieldPlan // precomputed case-insensitive JSON field index
 	elem        *typePlan             // slice, array or map elements
 	// live: a hook is reachable. assigns: a direct hook is reachable.
 	live, assigns bool
@@ -173,7 +173,7 @@ func (b *planBuilder) shapeFor(t reflect.Type) *typePlan {
 			for _, f := range typeinfo.JSONFields(t) {
 				field := b.addField(tp, f.Field, f.Field.Index)
 				tp.inputNames[f.Name] = field
-				folded := strings.ToLower(f.Name)
+				folded := typeinfo.JSONFoldName(f.Name)
 				if prev := tp.foldedNames[folded]; prev == nil || slices.Compare(field.index, prev.index) < 0 {
 					tp.foldedNames[folded] = field
 				}
@@ -503,5 +503,5 @@ func (tp *typePlan) jsonField(key string) *fieldPlan {
 	if f := tp.inputNames[key]; f != nil {
 		return f
 	}
-	return tp.foldedNames[strings.ToLower(key)]
+	return tp.foldedNames[typeinfo.JSONFoldName(key)]
 }

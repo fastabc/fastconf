@@ -23,17 +23,8 @@ case "${1:-}" in
     ;;
   docs) python3 "$ROOT/tools/check-doc-links.py" ;;
   deps)
-    # Released submodules may import only their own or frozen root internals.
-    inventory="$(bash tools/modules.sh list)"
-    while IFS= read -r module; do
-      [[ "$module" != . ]] || continue
-      while IFS= read -r imported; do
-        case "$imported" in
-          "github.com/fastabc/fastconf/$module/"*) ;;
-          *) printf '%s imports unfrozen cross-module internal: %s\n' "$module" "$imported" >&2; exit 1 ;;
-        esac
-      done < <(git grep --untracked -h -o '"github.com/fastabc/fastconf/[^"]*internal/[^"]*"' -- "$module" ':!*_test.go' | tr -d '"' | sort -u)
-    done <<< "$inventory"
+    # Resolve both file ownership and import ownership at module boundaries.
+    python3 tools/module_inventory.py records | go run tools/check-imports.go
     for package in ./internal/coalesce ./integrations/log/slogbridge; do
       deps="$(go list -deps -f '{{if not .Standard}}{{.ImportPath}}{{end}}' "$package")"
       prefix="github.com/fastabc/fastconf/${package#./}"

@@ -28,7 +28,8 @@ func TestProvider_Load(t *testing.T) {
 		{"nil replacer restores default", "APP_", []string{"APP_SERVER_PORT=8080"}, func(p *Provider) *Provider { return p.WithReplacer(nil) }, map[string]any{"server": map[string]any{"port": "8080"}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			p := New(tc.prefix).withEnviron(func() []string { return tc.vars })
+			p := New(tc.prefix)
+			p.getenv = func() []string { return tc.vars }
 			if tc.configure != nil {
 				p = tc.configure(p)
 			}
@@ -43,5 +44,23 @@ func TestProvider_Load(t *testing.T) {
 				t.Fatalf("metadata: name=%q info=%+v", p.Name(), p.Describe())
 			}
 		})
+	}
+}
+
+func TestProviderFreshSnapshot(t *testing.T) {
+	p := New("FASTCONF_ENV_SNAPSHOT_")
+	var first contracts.Snapshot
+	for i, want := range []string{"one", "two"} {
+		t.Setenv("FASTCONF_ENV_SNAPSHOT_VALUE", want)
+		snap, err := p.Load(context.Background())
+		if err != nil || !snap.Owned || snap.Map["value"] != want {
+			t.Fatalf("Load: value=%v, owned=%v, err=%v; want %q and exclusive ownership", snap.Map["value"], snap.Owned, err, want)
+		}
+		if i == 0 {
+			first = snap
+		}
+	}
+	if first.Map["value"] != "one" {
+		t.Fatal("previous snapshot changed")
 	}
 }

@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/repo/tools" "$TMP/repo/providers/new" "$TMP/repo/benchmarks/compare"
-cp "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
+cp "$ROOT/tools/module_inventory.py" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
 cd "$TMP/repo"
 if bash tools/modules.sh matrix > "$TMP/output" 2>&1; then
   echo 'matrix accepted failed Git discovery' >&2; exit 1
@@ -52,10 +52,10 @@ module example.com/root
 
 go 1.24.0
 
-require example.com/root/provider v1.1.0
+require example.com/root/providers/new v1.1.0
 MOD
 cat > providers/new/go.mod <<'MOD'
-module example.com/root/provider
+module example.com/root/providers/new
 
 go 1.24.0
 
@@ -63,6 +63,11 @@ require (
  example.com/root v1.2.0
 )
 MOD
+# Module paths follow the repository layout. Benchmarks do not enter CI floors.
+bash tools/modules.sh matrix | python3 -c '
+import json, sys
+assert json.load(sys.stdin) == {"include": [{"module": "providers/new", "go": "1.24.0"}]}
+'
 cat > "$TMP/workspace stub" <<'STUB'
 #!/usr/bin/env bash
 set -euo pipefail
@@ -82,7 +87,7 @@ from pathlib import Path
 work = json.loads(Path(sys.argv[1]).read_text())
 assert {(r["Old"]["Path"], r["Old"]["Version"]): r["New"]["Path"] for r in work["Replace"]} == {
     ("example.com/root", "v1.2.0"): sys.argv[2] + "/.",
-    ("example.com/root/provider", "v1.1.0"): sys.argv[2] + "/providers/new",
+    ("example.com/root/providers/new", "v1.1.0"): sys.argv[2] + "/providers/new",
 }
 PYTHON
 if WORKSPACE_STATUS=7 bash tools/modules.sh exec bash "$TMP/workspace stub" 'argument with spaces'; then

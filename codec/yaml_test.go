@@ -127,3 +127,45 @@ func TestDecodeAny_YAML(t *testing.T) {
 		})
 	}
 }
+
+func TestYAMLDocumentLineBreaks(t *testing.T) {
+	// yaml.v3 recognizes these line boundaries even without a literal LF.
+	for _, sep := range []string{"\n", "\r\n", "\r", "\u0085", "\u2028", "\u2029"} {
+		for _, doc := range []string{"a: 1", "- op: add"} {
+			first := doc + sep + "---" + sep
+			decode := func(data string) error {
+				if strings.HasPrefix(doc, "-") {
+					_, err := DecodeAny("yaml", []byte(data))
+					return err
+				}
+				_, err := (yamlDecoder{}).Decode([]byte(data))
+				return err
+			}
+			if err := decode(first + "# empty" + sep); err != nil {
+				t.Errorf("empty tail after %q, separator %q: %v", doc, sep, err)
+			}
+			for _, tail := range []string{"b: 2", "---" + sep + "b: 2", "invalid: ["} {
+				if err := decode(first + tail + sep); err == nil {
+					t.Errorf("accepted %q followed by %q, separator %q", doc, tail, sep)
+				}
+			}
+		}
+	}
+}
+
+func BenchmarkYAMLDocument(b *testing.B) {
+	for _, doc := range []struct{ name, data string }{
+		{"small", "server:\n  port: 8080\n  debug: false\n"},
+		{"large", "rules:\n" + strings.Repeat("  - enabled: true\n    target: config.example\n", 512)},
+	} {
+		b.Run(doc.name, func(b *testing.B) {
+			data := []byte(doc.data)
+			b.ReportAllocs()
+			for b.Loop() {
+				if _, err := (yamlDecoder{}).Decode(data); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}

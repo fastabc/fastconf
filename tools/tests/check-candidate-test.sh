@@ -5,7 +5,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 TMP="$(mktemp -d)"
 trap 'chmod -R u+w "$TMP"; rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/repo/tools" "$TMP/repo/sub"
-cp "$ROOT/tools/check-candidate.sh" "$ROOT/tools/build-candidate-proxy.py" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
+cp "$ROOT/tools/module_inventory.py" "$ROOT/tools/check-candidate.sh" "$ROOT/tools/build-candidate-proxy.py" "$ROOT/tools/modules.sh" "$TMP/repo/tools/"
 cd "$TMP/repo"
 git init -q
 printf 'module github.com/fastabc/fastconf\n\ngo 1.24.0\n' > go.mod
@@ -105,4 +105,16 @@ BASE=v1.0.0 GOPROXY=off VERSION=v1.1.0 bash tools/check-candidate.sh bash -c '
 if BASE=v9.9.9 GOPROXY=off VERSION=v1.1.0 bash tools/check-candidate.sh true > "$TMP/missing-baseline" 2>&1; then
   echo "missing baseline tag was accepted" >&2; exit 1
 fi
+# A newer floor is parsed, never loaded by a local older toolchain.
+mkdir future
+cat > future/go.mod <<'MOD'
+module github.com/fastabc/fastconf/future
+
+go 1.99.0
+
+require github.com/fastabc/fastconf v1.1.0
+MOD
+GOPROXY=off GOTOOLCHAIN=local VERSION=v1.1.0 bash tools/check-candidate.sh \
+  bash -ec 'test ! -e future/go.sum; grep -q "fastconf v1.1.0 h1:" sub/go.sum' > "$TMP/floor"
+grep -Fq 'skip future (go 1.99.0' "$TMP/floor"
 echo 'check-candidate: OK'

@@ -88,9 +88,9 @@ func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) error 
 		At:      time.Now(),
 		Tenant:  m.tenant,
 	}
-	next := republishState(target, m.gen.Add(1), cause)
+	next := republishState(target, m.snapshotGeneration.Add(1), cause)
 	// The live state no longer reflects the last reload's inputs.
-	m.publishedFingerprint = [32]byte{}
+	m.acceptedInputFingerprint = [32]byte{}
 	m.publishSnapshot(ctx, prev, next, "rollback")
 	m.notifySubscribers(ctx, prev, next)
 	if prev != nil {

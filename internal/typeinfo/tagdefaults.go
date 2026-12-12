@@ -12,10 +12,9 @@ import (
 // DefaultTagKey declares a literal default used only when an input key is absent.
 const DefaultTagKey = "default"
 
-// TagDefault is an immutable path plan for one absent-key default.
 type fieldFoldIndex struct {
 	exact  map[string]struct{}
-	folded map[string]string // strings.ToLower(name) -> winning canonical JSON field name
+	folded map[string]string // JSONFoldName(name) -> winning canonical JSON field name
 }
 
 func buildFieldFoldIndex(fields []JSONField) *fieldFoldIndex {
@@ -25,7 +24,7 @@ func buildFieldFoldIndex(fields []JSONField) *fieldFoldIndex {
 	for i := range fields {
 		f := &fields[i]
 		exact[f.Name] = struct{}{}
-		low := strings.ToLower(f.Name)
+		low := JSONFoldName(f.Name)
 		if prev, ok := winIdx[low]; !ok || slices.Compare(f.Field.Index, prev) < 0 {
 			folded[low] = f.Name
 			winIdx[low] = f.Field.Index
@@ -34,6 +33,7 @@ func buildFieldFoldIndex(fields []JSONField) *fieldFoldIndex {
 	return &fieldFoldIndex{exact: exact, folded: folded}
 }
 
+// TagDefault is an immutable path plan for one absent-key default.
 type TagDefault struct {
 	Path      string
 	Keys      []string
@@ -233,5 +233,5 @@ func (d *TagDefault) matchesFolded(i int, actual string) bool {
 	if _, exact := idx.exact[actual]; exact {
 		return actual == key
 	}
-	return idx.folded[strings.ToLower(actual)] == key
+	return idx.folded[JSONFoldName(actual)] == key
 }

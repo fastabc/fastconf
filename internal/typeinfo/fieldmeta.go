@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // FCTag holds all parsed directives from a struct field's `fc` tag.
@@ -67,10 +68,21 @@ func ParseFCTag(tag string) (FCTag, error) {
 			return out, fmt.Errorf("unknown fc directive %q", tok)
 		}
 	}
-	if out.Min != nil && out.Max != nil && *out.Min > *out.Max {
-		return out, fmt.Errorf("fc min (%v) exceeds max (%v)", *out.Min, *out.Max)
+	if out.Min != nil && out.Max != nil && out.invertedBounds() {
+		return out, fmt.Errorf("fc min (%s) exceeds max (%s)", out.MinRaw, out.MaxRaw)
 	}
 	return out, nil
+}
+
+// Float conversion is monotonic, but adjacent large integers can round to
+// the same float. Break ties with the same numeric grammar as compareNumeric.
+func (tag FCTag) invertedBounds() bool {
+	if *tag.Min != *tag.Max || tag.MinRaw == tag.MaxRaw {
+		return *tag.Min > *tag.Max
+	}
+	lo, lok := new(big.Rat).SetString(tag.MinRaw)
+	hi, hik := new(big.Rat).SetString(tag.MaxRaw)
+	return lok && hik && lo.Cmp(hi) > 0
 }
 
 // ValidateFCTags checks every reachable struct field's `fc` tag for syntax
@@ -106,14 +118,15 @@ func ValidateFCTags(t reflect.Type) error {
 
 // fieldConstraint stores a field's path, index and parsed fc constraints.
 type fieldConstraint struct {
-	Path     string
-	Index    []int
-	Required bool
-	Min      *float64
-	Max      *float64
-	MinRaw   string
-	MaxRaw   string
-	OneOf    []string
+	Path      string
+	Index     []int
+	Required  bool
+	Min       *float64
+	Max       *float64
+	MinRaw    string
+	MaxRaw    string
+	OneOf     []string
+	durations []time.Duration
 }
 
 var fieldMetaCache = NewCache[[]fieldConstraint]()
@@ -134,6 +147,21 @@ func parseFieldTag(tag string) fieldConstraint {
 	}
 }
 
+// ParseDurationChoice normalizes a duration enum for comparison and schema output.
+// Only enum tags support the original canonical integer nanosecond spelling.
+func ParseDurationChoice(raw string) (time.Duration, string, error) {
+	d, err := time.ParseDuration(raw)
+	if err == nil {
+		return d, raw, nil
+	}
+	n, parseErr := strconv.ParseInt(raw, 10, 64)
+	if parseErr != nil || strconv.FormatInt(n, 10) != raw {
+		return 0, "", err
+	}
+	d = time.Duration(n)
+	return d, d.String(), nil
+}
+
 // fieldMetaPlanFor returns the cached metadata plan after pointer indirection; non-struct types yield nil.
 func fieldMetaPlanFor(t reflect.Type) []fieldConstraint {
 	for t.Kind() == reflect.Pointer {
@@ -145,18 +173,28 @@ func fieldMetaPlanFor(t reflect.Type) []fieldConstraint {
 	return fieldMetaCache.GetOrCompute(t, func() []fieldConstraint {
 		var entries []fieldConstraint
 		Walk(t, func(path string, idx []int, f reflect.StructField) bool {
+			ft := f.Type
+			for ft.Kind() == reflect.Pointer {
+				ft = ft.Elem()
+			}
 			tag := f.Tag.Get(TagKey)
 			if tag != "" {
 				spec := parseFieldTag(tag)
+				if len(spec.OneOf) > 0 && ft == reflect.TypeFor[time.Duration]() {
+					// Keep unmatched choices invalid, without making a malformed
+					// alternative reject other choices or an optional nil field.
+					spec.durations = make([]time.Duration, 0, len(spec.OneOf))
+					for _, raw := range spec.OneOf {
+						if d, _, err := ParseDurationChoice(raw); err == nil {
+							spec.durations = append(spec.durations, d)
+						}
+					}
+				}
 				if spec.Required || spec.Min != nil || spec.Max != nil || len(spec.OneOf) > 0 {
 					spec.Path = path
 					spec.Index = append([]int(nil), idx...)
 					entries = append(entries, spec)
 				}
-			}
-			ft := f.Type
-			for ft.Kind() == reflect.Pointer {
-				ft = ft.Elem()
 			}
 			return ft.Kind() == reflect.Struct
 		})
@@ -207,7 +245,12 @@ fields:
 				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: value %s above max %s", spec.Path, valStr, spec.MaxRaw)})
 			}
 		}
-		if len(spec.OneOf) > 0 {
+		if spec.durations != nil {
+			d := time.Duration(fv.Int())
+			if !slices.Contains(spec.durations, d) {
+				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: %q not in oneof %v", spec.Path, d.String(), spec.OneOf)})
+			}
+		} else if len(spec.OneOf) > 0 {
 			got, ok := formatScalarValue(fv)
 			if ok && !slices.Contains(spec.OneOf, got) {
 				out = append(out, Violation{Path: spec.Path, Msg: fmt.Sprintf("%s: %q not in oneof %v", spec.Path, got, spec.OneOf)})

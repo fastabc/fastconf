@@ -84,7 +84,12 @@ optional external dependencies stay in their adapter modules.
 Submodules must use public packages rather than root-module `internal/`
 packages. `tools/check-repo.sh deps` enforces this boundary, allowing only
 each module's own internal packages. Shared logging adapter helpers live in
-the public `integrations/log/slogbridge` package. `providers/support` exports only the bounded read, safe error and load gate shared across module boundaries. Transport construction, polling and retry state, event delivery, env helpers and stream caches are private. Applications inject clients via the provider-specific `Doer` interfaces, not a shared transport abstraction. `contracts` contains declarations, not helper implementations.
+the public `integrations/log/slogbridge` package. `providers/support` exports only the bounded read, safe error and load gate shared across module boundaries. Transport construction, polling and retry state, event delivery, env helpers and stream caches are private. Applications inject clients via the provider-specific `Doer` interfaces, not a shared transport abstraction.
+
+The `contracts` package restricts direct imports and function declarations in
+non-test files. Its only package-level function, `Describe`, dispatches to the
+optional `Describer` interface and returns zero metadata when absent. Keep
+provider I/O and runtime helpers out of this package.
 
 ## Tests and checks
 

@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/fastabc/fastconf/contracts"
 )
 
 func TestWatch_ReportsPolledRevision(t *testing.T) {
@@ -222,5 +224,40 @@ func assertQuiet(t *testing.T, hits <-chan struct{}, reports <-chan error) {
 	}
 	if len(reports) != 0 {
 		t.Fatalf("unexpected report %v", <-reports)
+	}
+}
+
+func TestWatchGapBelongsToSubscription(t *testing.T) {
+	client := &pollClient{status: 200, body: `{"value":2}`, etag: "r2"}
+	p, err := New("poll", "https://config.invalid", nil, WithClient(client), WithInterval(time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	fresh, err := p.Watch(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	restarted, err := p.Watch(ctx, "r1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// With no Load, the unaccepted change is delivered again. Only the first
+	// successfully queued event of a cold subscription carries the gap.
+	for i := range 2 {
+		for _, tc := range []struct {
+			ch  <-chan contracts.Event
+			gap bool
+		}{{fresh, false}, {restarted, i == 0}} {
+			select {
+			case e, ok := <-tc.ch:
+				if !ok || e.Revision != "r2" || e.Gap != tc.gap {
+					t.Fatalf("event %d: %+v, want gap=%t", i, e, tc.gap)
+				}
+			case <-ctx.Done():
+				t.Fatal("missing event")
+			}
+		}
 	}
 }

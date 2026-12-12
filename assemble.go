@@ -69,14 +69,14 @@ type stagedLayer struct {
 
 type assemblyResult struct {
 	staged       []stagedLayer
-	strict       bool
+	strictMerge  bool
 	appendSlices bool
 	mergeKeys    map[string]string
-	// fingerprint identifies the inputs when every layer is a file and
-	// nothing else can change the result (see inputFingerprint); zero
+	// inputFingerprint identifies the inputs when every layer is a file and
+	// nothing else can change the result (see computeInputFingerprint); zero
 	// otherwise.
-	fingerprint     [32]byte
-	codecGeneration uint64
+	inputFingerprint [32]byte
+	codecGeneration  uint64
 }
 
 type rootMetaSettings struct {
@@ -85,7 +85,7 @@ type rootMetaSettings struct {
 	mergeKeys    map[string]string
 }
 
-// assemble loads and orders layers for a preview, without publication.
+// assembleForPlan loads and orders layers for a preview, without publication.
 // hostnameOverride pins hostname-derived axes for Plan; empty uses the OS hostname.
 // Extra override layers sort by class/priority with declaration order breaking ties.
 // A preview may add decoded layers to the writer-owned cache but never evicts
@@ -96,32 +96,32 @@ func (m *Manager[T]) assembleForPlan(ctx context.Context, hostnameOverride strin
 }
 
 // assembleForReload assembles a live reload. onDir subscribes discovered
-// directories; unchanged permits the live-input shortcut, and a zero
+// directories; acceptedInputFingerprint permits the live-input shortcut, and a zero
 // fingerprint forces decoding. The layer cache is trimmed to this reload's files.
-func (m *Manager[T]) assembleForReload(ctx context.Context, hostnameOverride string, onDir func(string), unchanged [32]byte, extra ...stagedLayer) (assemblyResult, error) {
-	return m.assembleInputs(ctx, hostnameOverride, onDir, unchanged, false, extra...)
+func (m *Manager[T]) assembleForReload(ctx context.Context, hostnameOverride string, onDir func(string), acceptedInputFingerprint [32]byte, extra ...stagedLayer) (assemblyResult, error) {
+	return m.assembleInputs(ctx, hostnameOverride, onDir, acceptedInputFingerprint, false, extra...)
 }
 
 // assembleInputs is shared by live reloads and previews. onDir is provided
 // only for live reloads; previews must not subscribe to directories chosen by
 // their hypothetical hostname/profile inputs. preview leaves cache eviction to
 // the next live reload.
-func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string, onDir func(string), unchanged [32]byte, preview bool, extra ...stagedLayer) (assemblyResult, error) {
+func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string, onDir func(string), acceptedInputFingerprint [32]byte, preview bool, extra ...stagedLayer) (assemblyResult, error) {
 	if err := ctx.Err(); err != nil {
 		return assemblyResult{}, err
 	}
-	generation := codec.Generation()
+	codecGeneration := codec.Generation()
 
 	var meta rootMetaSettings
 	var staged []stagedLayer
-	strict := m.opts.strict
+	strictMerge := m.opts.strict
 	if !m.opts.skipDiscovery {
 		scanOpt, discovered, err := m.resolveDiscovery(ctx, hostnameOverride)
 		if err != nil {
 			return assemblyResult{}, discoveryError(err)
 		}
 		meta = discovered
-		strict = scanOpt.Strict
+		strictMerge = scanOpt.Strict
 		scanOpt.OnDir = onDir
 		staged, err = m.assembleFileLayers(scanOpt)
 		if err != nil {
@@ -144,15 +144,17 @@ func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string
 	}
 	slices.SortStableFunc(staged, compareLayers)
 	result := assemblyResult{
-		staged:          staged,
-		strict:          strict,
-		appendSlices:    meta.appendSlices,
-		mergeKeys:       meta.mergeKeys,
-		fingerprint:     m.inputFingerprint(staged, meta.metaSum, generation),
-		codecGeneration: generation,
+		staged:           staged,
+		strictMerge:      strictMerge,
+		appendSlices:     meta.appendSlices,
+		mergeKeys:        meta.mergeKeys,
+		inputFingerprint: m.computeInputFingerprint(staged, meta.metaSum, codecGeneration),
+		codecGeneration:  codecGeneration,
 	}
-	if result.fingerprint == ([32]byte{}) || result.fingerprint != unchanged {
+	if result.inputFingerprint == ([32]byte{}) || result.inputFingerprint != acceptedInputFingerprint {
 		if preview {
+			// A failed preview may already have admitted files before the error.
+			m.layerCache.previewed = true
 			err = m.decodeStagedFiles(ctx, staged)
 		} else {
 			err = m.decodeFileLayers(ctx, staged)
@@ -160,9 +162,12 @@ func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string
 		if err != nil {
 			return result, err
 		}
-		if generation != codec.Generation() {
-			result.fingerprint = [32]byte{}
+		if codecGeneration != codec.Generation() {
+			result.inputFingerprint = [32]byte{}
 		}
+	} else if !preview && m.layerCache.previewed {
+		// An identical live input skips decoding, not the cleanup owed by Plan.
+		m.layerCache.retain(staged)
 	}
 	return result, nil
 }
@@ -259,13 +264,13 @@ func (m *Manager[T]) decodeStagedFiles(ctx context.Context, staged []stagedLayer
 			}
 			l.bytes = patch
 		} else {
-			generation := codec.Generation()
+			codecGeneration := codec.Generation()
 			dec, err := codec.For(l.src.Codec)
 			if err != nil {
 				return fmt.Errorf("%w: %w", fcerr.ErrDecode, err)
 			}
 			layer := scan.Layer{Path: l.src.Path, Codec: l.src.Codec, Bytes: l.bytes}
-			raw, err := m.layerCache.getOrDecode(layer, l.fileSum, dec, generation)
+			raw, err := m.layerCache.getOrDecode(layer, l.fileSum, dec, codecGeneration)
 			if err != nil {
 				return fmt.Errorf("%w: %s: %w", fcerr.ErrDecode, l.src.Path, err)
 			}
@@ -301,7 +306,7 @@ func (m *Manager[T]) assembleGeneratorLayers(ctx context.Context) ([]stagedLayer
 				},
 				class:         classGenerator,
 				classPriority: gs.Priority,
-				data:          raw,
+				data:          confmap.DeepClone(raw),
 			})
 		}
 	}
@@ -395,16 +400,17 @@ type layerCacheKey struct {
 type layerCache struct {
 	entries     map[layerCacheKey]*decodedLayer
 	sourceBytes int
+	previewed   bool // a Plan may have admitted entries since the last live scan
 }
 
 // decodedLayer payload is immutable after decoding. Only a cloneTree may enter
 // merge, whose output can alias its layer inputs. active is writer-owned cache bookkeeping.
 type decodedLayer struct {
-	sum         [32]byte
-	generation  uint64
-	tree        map[string]any
-	sourceBytes int
-	active      bool
+	sum             [32]byte
+	codecGeneration uint64
+	tree            map[string]any
+	sourceBytes     int
+	active          bool
 }
 
 func (l *decodedLayer) cloneTree() map[string]any { return confmap.DeepClone(l.tree) }
@@ -414,6 +420,7 @@ func (l *decodedLayer) cloneTree() map[string]any { return confmap.DeepClone(l.t
 // are never evicted to admit another path: a sequential scan larger than the
 // cache must not evict every hit before it is visited.
 func (c *layerCache) retain(layers []stagedLayer) {
+	c.previewed = false
 	if len(c.entries) == 0 {
 		return
 	}
@@ -435,16 +442,16 @@ func (c *layerCache) retain(layers []stagedLayer) {
 	}
 }
 
-func (c *layerCache) getOrDecode(layer scan.Layer, sum [32]byte, dec contracts.Decoder, generation uint64) (*decodedLayer, error) {
+func (c *layerCache) getOrDecode(layer scan.Layer, sum [32]byte, dec contracts.Decoder, codecGeneration uint64) (*decodedLayer, error) {
 	key := layerCacheKey{layer.Path, layer.Codec}
-	if cached := c.entries[key]; cached != nil && cached.sum == sum && cached.generation == generation {
+	if cached := c.entries[key]; cached != nil && cached.sum == sum && cached.codecGeneration == codecGeneration {
 		return cached, nil
 	}
 	raw, err := dec.Decode(layer.Bytes)
 	if err != nil {
 		return nil, err
 	}
-	entry := &decodedLayer{sum: sum, generation: generation, tree: raw, sourceBytes: len(layer.Bytes)}
+	entry := &decodedLayer{sum: sum, codecGeneration: codecGeneration, tree: raw, sourceBytes: len(layer.Bytes)}
 	if old := c.entries[key]; old != nil {
 		c.sourceBytes -= old.sourceBytes
 		delete(c.entries, key)
@@ -517,14 +524,14 @@ func hasCustomEncoding(t reflect.Type) bool {
 	})
 }
 
-// inputFingerprint hashes ordered file inputs, metadata and codec generation.
+// computeInputFingerprint hashes ordered file inputs, metadata and codec generation.
 // Non-file layers, user code and observers disable this shortcut; see
 // docs/design/perf.md for the full eligibility rules.
-func (m *Manager[T]) inputFingerprint(staged []stagedLayer, metaSum [32]byte, generation uint64) [32]byte {
+func (m *Manager[T]) computeInputFingerprint(staged []stagedLayer, metaSum [32]byte, codecGeneration uint64) [32]byte {
 	o := &m.opts
 	// A concurrent registration may have changed a decoder during assembly.
 	// Do not stamp that mixed result with the newer registry generation.
-	if generation != codec.Generation() {
+	if codecGeneration != codec.Generation() {
 		return [32]byte{}
 	}
 	if len(o.transforms) > 0 || len(o.secretResolvers) > 0 || len(o.typedHooks) > 0 ||
@@ -541,7 +548,7 @@ func (m *Manager[T]) inputFingerprint(staged []stagedLayer, metaSum [32]byte, ge
 	}
 	buf := make([]byte, 0, 64+len(staged)*96)
 	buf = append(buf, metaSum[:]...)
-	buf = binary.LittleEndian.AppendUint64(buf, generation)
+	buf = binary.LittleEndian.AppendUint64(buf, codecGeneration)
 	for _, l := range staged {
 		buf = append(append(buf, l.src.Path...), 0)
 		buf = binary.LittleEndian.AppendUint64(buf, uint64(int64(l.src.Priority)))

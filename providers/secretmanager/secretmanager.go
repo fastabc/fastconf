@@ -11,6 +11,7 @@ import (
 	sdk "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"github.com/fastabc/fastconf/codec"
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/providers/support"
 	"github.com/googleapis/gax-go/v2"
@@ -130,7 +131,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, support.SafeError("fastconf/secretmanager: decode failed", err)
 	}
-	return contracts.Snapshot{Map: tree, Revision: out.Name, Owned: true}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(tree), Revision: out.Name, Owned: true}, nil
 }
 
 var _ contracts.Provider = (*Provider)(nil)
