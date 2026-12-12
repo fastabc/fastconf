@@ -106,16 +106,16 @@ func (p *Provider) loadMap(_ context.Context) (map[string]any, error) {
 			if os.IsNotExist(err) {
 				continue
 			}
-			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, err)
+			return nil, fmt.Errorf("fastconf/dotenv: read %q: %w", path, err)
 		}
 		data, rerr := support.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
 		_ = f.Close()
 		if rerr != nil {
-			return nil, fmt.Errorf("dotenv provider: read %q: %w", path, rerr)
+			return nil, fmt.Errorf("fastconf/dotenv: read %q: %w", path, rerr)
 		}
 		pairs, err := parseDotEnv(data)
 		if err != nil {
-			return nil, fmt.Errorf("dotenv provider: parse %q: %w", path, err)
+			return nil, fmt.Errorf("fastconf/dotenv: parse %q: %w", path, err)
 		}
 		for _, pair := range pairs {
 			// Look up the original key so even an empty process value wins.

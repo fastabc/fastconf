@@ -245,10 +245,10 @@ func (e bridgeInput) release() {
 	}
 }
 
-func (e bridgeInput) decode(target any, strict bool) error {
+func (e bridgeInput) decode(target any, rejectUnknownFields bool) error {
 	if e.yaml {
 		dec := yaml.NewDecoder(bytes.NewReader(e.data))
-		dec.KnownFields(strict)
+		dec.KnownFields(rejectUnknownFields)
 		if err := dec.Decode(target); err != nil && !errors.Is(err, io.EOF) {
 			return err
 		}
@@ -256,14 +256,14 @@ func (e bridgeInput) decode(target any, strict bool) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(e.data))
 	dec.UseNumber()
-	if strict {
+	if rejectUnknownFields {
 		dec.DisallowUnknownFields()
 	}
 	return dec.Decode(target)
 }
 
-// isUnknownField reports whether err is a strict decode's unknown-key error.
-func isUnknownField(err error) bool {
+// hasUnknownFieldDiagnostic recognizes an unknown key even if YAML also reports other errors.
+func hasUnknownFieldDiagnostic(err error) bool {
 	if err == nil {
 		return false
 	}
@@ -281,9 +281,9 @@ func isUnknownField(err error) bool {
 	return false
 }
 
-// canonicalHash uses the same field rules as the decode bridge. Both encoders
+// hashTypedValue uses the same field rules as the decode bridge. Both encoders
 // sort map keys; custom marshalers are responsible for deterministic output.
-func canonicalHash[T any](v *T, yamlBridge bool) ([32]byte, error) {
+func hashTypedValue[T any](v *T, yamlBridge bool) ([32]byte, error) {
 	if yamlBridge {
 		buf, err := yaml.Marshal(v)
 		if err != nil {

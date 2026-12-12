@@ -1,7 +1,7 @@
 # Documentation
 
 These pages describe the current checkout, including the
-[changes in v1.8.0](../CHANGELOG.md#v180). Read the
+[changes in v1.9.0](../CHANGELOG.md#v190). Read the
 same path at your installed tag for release-specific behavior. Commands run from the repository
 root unless stated otherwise.
 
@@ -17,6 +17,7 @@ root unless stated otherwise.
 | Generate JSON Schema, YAML and env examples | [Schema and examples](cookbook/processing/schema.md); added in v1.6.0 |
 | Find a task-specific recipe | [Cookbook by function](cookbook/README.md) |
 | Upgrade from v0.20.0 | [Migration guide](cookbook/migration-v1.md#constructors-and-options) |
+| Upgrade from v1.8.0 | [v1.9.0 input and CLI checks](cookbook/migration-v1.md#upgrading-from-v180-to-v190) |
 | Upgrade from v1.7.0 | [v1.8.0 breaking changes and migration checklist](cookbook/migration-v1.md#upgrading-from-v170-to-v180) |
 | Upgrade from v1.6.0 | [v1.7.0 upgrade notes](cookbook/migration-v1.md#upgrading-from-v160-to-v170) |
 | Upgrade from v1.5.0 | [v1.6.0 upgrade notes](cookbook/migration-v1.md#upgrading-from-v150-to-v160) |
@@ -54,6 +55,6 @@ When changing behavior or moving code:
 
 Avoid copied module counts, source-file inventories, benchmark results or
 claims that every extension is built in. Discover modules through
-`bash tools/modules.sh matrix`; keep dated measurements with their environment.
+`python3 tools/fc.py modules matrix`; keep dated measurements with their environment.
 Local `archive/`, `plans/` and review directories are ignored by Git and are
 not published API contracts. This index does not depend on those local records.

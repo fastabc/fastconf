@@ -5,6 +5,58 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [Unreleased]
 
+## [v1.9.0]
+
+### Security
+
+- Update network dependencies in the affected adapters to x/net v0.64.0 for
+  GO-2026-7051 and GO-2026-7052. The declared Go minimums are unchanged.
+
+### Added
+
+- Cloud notification consumers expose stable low-cardinality names for
+  reload and provider-event diagnostics.
+- `transform.InterpolateWithLimit` controls the cumulative positive byte
+  growth of substitutions without changing the shape of `InterpolateOptions`.
+
+### Fixed
+
+- JSON defaults and typed hooks agree on folded field names, including Unicode
+  aliases. An explicitly supplied zero is not replaced by a default.
+- Use the YAML parser to enforce a single non-empty document consistently.
+  Inputs containing a second non-empty document return a decoding error instead
+  of silently using the first.
+- Explicit files and filesystem-backed providers use the literal registered
+  filename extension. A suffix such as `.json;draft` is not a MIME type;
+  HTTP content types such as `application/json; charset=utf-8` are unchanged.
+- A custom decoder's borrowed configuration tree is not mutated by later
+  merge, transform, or defaulting steps.
+- Fix duration enum validation and precise integer bounds so generated JSON
+  Schema and runtime validation agree. Schema generation rejects invalid
+  collection-element defaults and enum labels that cannot round-trip.
+- HTTP and Vault watchers that cannot resume a nonempty cursor mark the first
+  delivered change as a gap. The normal initial subscription is unchanged.
+- Serialize the first render and reconcile updates during registration.
+  Cancel context-aware hooks when the worker stops, and avoid logging webhook
+  URLs or draining unbounded responses.
+- Bound fastconfd event stream admission and writes, send idle heartbeats, and
+  keep slow streams from interfering with short requests.
+- Preserve literal Consul/Vault key paths, avoid invalidating a newly rotated
+  Vault token on a stale response, and bound error-response cleanup.
+- Limit interpolation expansion and reduce allocations in interpolation and
+  deep merging. Failed transforms leave the last published snapshot intact.
+- Reject ambiguous fastconfgen YAML input and malformed provider CLI JSON,
+  honor environment prefixes, and remove the unused validate plaintext flag.
+- Isolate notification and observer callback failures without weakening the
+  established public Go API or existing provider option defaults.
+
+### Tooling
+
+- API checks compare against v1.8.0 by default and reject missing or renamed
+  published modules before comparing public Go symbols.
+- Repository checks and release packaging now use the unified Python tooling
+  entry point; public Make targets are unchanged.
+
 ## [v1.8.0]
 
 **Breaking Go API changes from v1.7.0.** v1.8.0 deliberately establishes a new

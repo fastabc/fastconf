@@ -1,19 +1,34 @@
 # FastConf v1 migration guide
 
-Start at the section for your installed release. The older tables describe
-historical APIs; the v1.8.0 checklist below takes precedence for the current checkout.
-After publication, update the root and each imported adapter to its matching v1.8.0 tag:
+Start at your installed release and apply each later checklist in order. The
+older sections document historical APIs. Run these commands in your application
+module only after the v1.9.0 root and adapter tags are published:
 
 ```sh
-go get github.com/fastabc/fastconf@v1.8.0
+go get github.com/fastabc/fastconf@v1.9.0
 # Example optional module; update the adapters your application imports.
-go get github.com/fastabc/fastconf/providers/s3@v1.8.0
+go get github.com/fastabc/fastconf/providers/s3@v1.9.0
 go mod tidy
 ```
 
 The root now requires Go 1.25 (Go 1.24 through v1.4.0; Go 1.22 in v0.20.0).
 Optional modules can require a newer toolchain; check their `go.mod` files.
 Import paths remain under `github.com/fastabc/fastconf`.
+
+## Upgrading from v1.8.0 to v1.9.0
+
+The Go API baseline is v1.8.0. Recheck these inputs and operational settings
+even if your application compiles without changes:
+
+| Check | Action |
+|---|---|
+| Environment and field interpolation | The default budget is 16 MiB of cumulative positive growth per call, not a cap on document size. If needed, pass `transform.InterpolateWithLimit(opts, bytes)` to `WithTransform`. Zero selects the default. See [budget semantics](processing/interpolation.md). |
+| Source files and generators | Keep one non-empty YAML document per file. Use registered filename extensions rather than MIME parameters. `fastconfgen` rejects extra samples and nested keys that collide after string conversion. |
+| CLI scripts | Remove `-unredacted` from `fastconfctl validate`. Check `-provider` JSON and use an explicit environment prefix, e.g. `-provider 'env={"prefix":"APP_"}'`. See [CLI examples](runtime/introspect.md#cli-providers-and-samples). |
+| Notification dashboards | Match the built-in cause labels `notify:sns`, `notify:azservicebus` and `notify:pubsub` instead of assuming positional labels. See [cloud notifications](sources/cloud-notifications.md#managed-lifecycle-and-recovery). |
+
+Before publication, run the [focused checks](../../examples/README.md#v190-upgrade-checks)
+against the checkout. See the [release notes](../../CHANGELOG.md#v190) for the full list.
 
 ## Upgrading from v1.7.0 to v1.8.0
 

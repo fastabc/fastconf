@@ -8,7 +8,9 @@ import (
 	"reflect"
 	"slices"
 	"strings"
+	"sync/atomic"
 
+	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/internal/fcerr"
 	"github.com/fastabc/fastconf/internal/provenance"
@@ -20,17 +22,17 @@ import (
 // pipelineState holds assembly inputs and incremental stage outputs.
 // Only commit may publish them; Plan leaves manager state and history unchanged.
 type pipelineState[T any] struct {
-	trigger         ReloadTrigger
-	reason          string
-	staged          []stagedLayer
-	sources         []SourceRef
-	merged          map[string]any
-	origins         *provenance.Index
-	target          *T
-	strict          bool
-	appendSlices    bool
-	mergeKeys       map[string]string
-	resolvedSecrets [][]string
+	trigger             ReloadTrigger
+	reason              string
+	staged              []stagedLayer
+	sources             []SourceRef
+	merged              map[string]any
+	origins             *provenance.Index
+	target              *T
+	strictMerge         bool
+	appendSlices        bool
+	mergeKeys           map[string]string
+	resolvedSecretPaths [][]string
 
 	// dryRun collects validation and policy findings instead of rejecting
 	// the pipeline. Publication is handled separately by commit.
@@ -45,10 +47,46 @@ type pipelineState[T any] struct {
 	policyViolations []policy.Violation
 }
 
+// evalDeps confines stages to evaluation. The slices and plans are immutable;
+// the warning deduplicator is shared across live evaluations, never copied or
+// updated by previews. Publication, history and watcher state stay in Manager.
+type evalDeps struct {
+	logger           *slog.Logger
+	provenance       provenance.Level
+	transforms       []func(map[string]any) error
+	secretResolvers  []secret.Resolver
+	tagDefaults      []typeinfo.TagDefault
+	typedHookPlan    *codec.TypedHookPlan
+	unknownFields    UnknownFields
+	yamlBridge       bool
+	lastUnknownField *atomic.Value
+	validators       []func(any) error
+	policies         []anyPolicy
+	tenant           string
+}
+
+func (m *Manager[T]) evalDeps() evalDeps {
+	o := &m.opts
+	return evalDeps{
+		logger:           o.logger,
+		provenance:       o.provenance,
+		transforms:       o.transforms,
+		secretResolvers:  o.secretResolvers,
+		tagDefaults:      m.tagDefaults,
+		typedHookPlan:    m.typedHookPlan,
+		unknownFields:    o.unknownFields,
+		yamlBridge:       o.yamlBridge,
+		lastUnknownField: &m.lastUnknownField,
+		validators:       o.validators,
+		policies:         o.policies,
+		tenant:           m.tenant,
+	}
+}
+
 // stage is one step in the reload pipeline.
 type stage[T any] struct {
 	name string
-	run  func(context.Context, *Manager[T], *pipelineState[T]) error
+	run  func(context.Context, evalDeps, *pipelineState[T]) error
 }
 
 // defaultStages defines the ordered reload pipeline shared by Reload and Plan.
@@ -71,13 +109,14 @@ func defaultStages[T any]() []stage[T] {
 // spans per stage. Returns the first error encountered; subsequent
 // stages are skipped.
 func (m *Manager[T]) runStages(ctx context.Context, pipeline *pipelineState[T]) error {
+	deps := m.evalDeps()
 	for i, s := range m.stages {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
 		name := s.name
 		elapsed, err := m.runTimedStage(ctx, pipeline.trigger, "fastconf."+name, func(ctx context.Context, sp Span) error {
-			err := s.run(ctx, m, pipeline)
+			err := s.run(ctx, deps, pipeline)
 			sp.SetAttribute("fastconf.stage", name)
 			sp.SetAttribute("fastconf.stage.index", int64(i))
 			sp.SetAttribute("fastconf.reload.reason", pipeline.reason)
@@ -94,15 +133,19 @@ func (m *Manager[T]) runStages(ctx context.Context, pipeline *pipelineState[T]) 
 
 // runPipeline executes the shared commit/preview stages and hashes their result.
 func (m *Manager[T]) runPipeline(ctx context.Context, a assemblyResult, trigger ReloadTrigger, reason string, dryRun bool) (*pipelineState[T], [32]byte, error) {
-	p := &pipelineState[T]{trigger: trigger, reason: reason, staged: a.staged, strict: a.strict, appendSlices: a.appendSlices, mergeKeys: a.mergeKeys, dryRun: dryRun}
+	p := &pipelineState[T]{
+		trigger: trigger, reason: reason, staged: a.staged,
+		strictMerge: a.strictMerge, appendSlices: a.appendSlices, mergeKeys: a.mergeKeys,
+		dryRun: dryRun,
+	}
 	if err := m.runStages(ctx, p); err != nil {
 		return nil, [32]byte{}, err
 	}
-	hash, err := canonicalHash(p.target, m.opts.yamlBridge)
+	typedValueHash, err := hashTypedValue(p.target, m.opts.yamlBridge)
 	if err != nil {
-		return nil, hash, fmt.Errorf("%w: hash: %w", fcerr.ErrDecode, err)
+		return nil, typedValueHash, fmt.Errorf("%w: hash: %w", fcerr.ErrDecode, err)
 	}
-	return p, hash, nil
+	return p, typedValueHash, nil
 }
 
 // finding retains successful validator reports in previews as well as failures.
@@ -116,11 +159,11 @@ func (p *pipelineState[T]) finding(name string, err error) error {
 
 // --- merge ---
 
-func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
+func runMerge[T any](ctx context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
 	pipeline.merged = map[string]any{}
 	pipeline.sources = make([]SourceRef, 0, len(pipeline.staged))
-	pipeline.origins = provenance.NewIndex(m.opts.provenance)
-	mergeOpt := confmap.Options{Strict: pipeline.strict, AppendSlices: pipeline.appendSlices, MergeKeys: pipeline.mergeKeys}
+	pipeline.origins = provenance.NewIndex(deps.provenance)
+	mergeOpt := confmap.Options{Strict: pipeline.strictMerge, AppendSlices: pipeline.appendSlices, MergeKeys: pipeline.mergeKeys}
 	for i, l := range pipeline.staged {
 		if l.src.Kind == LayerPatch && l.bytes != nil {
 			next, err := confmap.ApplyPatchInPlace(pipeline.merged, l.bytes)
@@ -135,7 +178,7 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 			if pipeline.origins != nil {
 				paths, perr := confmap.PatchPaths(l.bytes)
 				if perr != nil {
-					m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf patch provenance skipped",
+					deps.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf patch provenance skipped",
 						slog.String("source", l.src.Path), slog.Any("err", perr))
 				}
 				for _, p := range paths {
@@ -163,8 +206,8 @@ func runMerge[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState
 
 // --- transform ---
 
-func runTransform[T any](_ context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	for i, fn := range m.opts.transforms {
+func runTransform[T any](_ context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
+	for i, fn := range deps.transforms {
 		if err := fn(pipeline.merged); err != nil {
 			return fmt.Errorf("%w: transform[%d]: %w", fcerr.ErrTransform, i, err)
 		}
@@ -174,40 +217,39 @@ func runTransform[T any](_ context.Context, m *Manager[T], pipeline *pipelineSta
 
 // --- secret ---
 
-func runSecretResolve[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-
-	if len(m.opts.secretResolvers) == 0 {
+func runSecretResolve[T any](ctx context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
+	if len(deps.secretResolvers) == 0 {
 		return nil
 	}
 	// One Resolve per reference per reload, keyed by resolver so two
 	// resolvers that recognize the same Ref stay independent.
-	type cacheKey struct {
+	type resolverRefKey struct {
 		resolver int
 		ref      secret.Ref
 	}
-	resolved := map[cacheKey]string{}
+	plaintextByRef := map[resolverRefKey]string{}
 	var firstErr error
 	secret.WalkLeafSegments(pipeline.merged, func(segs []string, v string) (string, bool) {
 		if firstErr != nil {
 			return v, false
 		}
-		for i, r := range m.opts.secretResolvers {
+		for i, r := range deps.secretResolvers {
 			ref, ok := r.Recognize(v)
 			if !ok {
 				continue
 			}
 			path := strings.Join(segs, ".")
-			key := cacheKey{i, ref}
-			plain, ok := resolved[key]
+			key := resolverRefKey{resolver: i, ref: ref}
+			plain, ok := plaintextByRef[key]
 			if !ok {
 				var err error
 				if plain, err = r.Resolve(ctx, ref); err != nil {
 					firstErr = fmt.Errorf("%w: secret %s@%s: %w", fcerr.ErrTransform, ref.Scheme, path, err)
 					return v, false
 				}
-				resolved[key] = plain
+				plaintextByRef[key] = plain
 			}
-			pipeline.resolvedSecrets = append(pipeline.resolvedSecrets, append([]string(nil), segs...))
+			pipeline.resolvedSecretPaths = append(pipeline.resolvedSecretPaths, append([]string(nil), segs...))
 			if pipeline.origins != nil {
 				pipeline.origins.Record(path, SourceRef{Kind: LayerSecret, Path: "secret://" + ref.Scheme, Priority: rankSecretResolved})
 			}
@@ -216,25 +258,25 @@ func runSecretResolve[T any](ctx context.Context, m *Manager[T], pipeline *pipel
 		return v, false
 	})
 	// Map iteration order is unstable; publication compares path sets, not visit order.
-	slices.SortFunc(pipeline.resolvedSecrets, func(a, b []string) int { return slices.Compare(a, b) })
+	slices.SortFunc(pipeline.resolvedSecretPaths, func(a, b []string) int { return slices.Compare(a, b) })
 	return firstErr
 }
 
 // --- defaults ---
 
-func runTagDefaults[T any](_ context.Context, m *Manager[T], p *pipelineState[T]) error {
+func runTagDefaults[T any](_ context.Context, deps evalDeps, p *pipelineState[T]) error {
 	var record func(string, string)
 	if p.origins != nil {
 		record = func(path, raw string) {
 			src := SourceRef{Kind: LayerDefault, Path: "default://tag", Priority: rankTagDefault}
 			var value any
-			if m.opts.provenance == provenance.Full {
+			if deps.provenance == provenance.Full {
 				value = raw
 			}
 			p.origins.RecordValue(path, src, value)
 		}
 	}
-	typeinfo.InjectTagDefaults(p.merged, m.tagDefaults, false, record)
+	typeinfo.InjectTagDefaults(p.merged, deps.tagDefaults, false, record)
 	return nil
 }
 
@@ -242,11 +284,11 @@ func runTagDefaults[T any](_ context.Context, m *Manager[T], p *pipelineState[T]
 // selected decode bridge can assign to *T's fields ("30s" → int64
 // nanoseconds for time.Duration, etc). Field selection and hook dispatch are
 // precomputed at Manager construction; conversions may still use reflection.
-func runTypedHooks[T any](_ context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	if m.typedHookPlan == nil {
+func runTypedHooks[T any](_ context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
+	if deps.typedHookPlan == nil {
 		return nil
 	}
-	if err := m.typedHookPlan.Apply(pipeline.merged); err != nil {
+	if err := deps.typedHookPlan.Apply(pipeline.merged); err != nil {
 		return fmt.Errorf("%w: typed-hook: %w", fcerr.ErrTransform, err)
 	}
 	return nil
@@ -254,29 +296,29 @@ func runTypedHooks[T any](_ context.Context, m *Manager[T], pipeline *pipelineSt
 
 // --- decode ---
 
-func runDecode[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
+func runDecode[T any](ctx context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
 	pipeline.target = new(T)
-	mode := m.opts.unknownFields
-	input, err := encodeBridgeInput(pipeline.merged, m.opts.yamlBridge)
+	mode := deps.unknownFields
+	input, err := encodeBridgeInput(pipeline.merged, deps.yamlBridge)
 	if err != nil {
 		return fmt.Errorf("%w: %w", fcerr.ErrDecode, err)
 	}
 	defer input.release()
 	err = input.decode(pipeline.target, mode != UnknownIgnore)
-	if mode == UnknownWarn && isUnknownField(err) {
+	if mode == UnknownWarn && hasUnknownFieldDiagnostic(err) {
 		if !pipeline.dryRun {
-			m.warnUnknownField(ctx, err)
+			deps.warnUnknownField(ctx, err)
 		}
 		pipeline.target = new(T)
 		err = input.decode(pipeline.target, false)
 	} else if err == nil && !pipeline.dryRun {
-		m.lastUnknownField.Store("")
+		deps.lastUnknownField.Store("")
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %w", fcerr.ErrDecode, err)
 	}
 	// Hook results without a wire form (e.g. *url.URL) land after decoding.
-	m.typedHookPlan.Assign(pipeline.merged, pipeline.target)
+	deps.typedHookPlan.Assign(pipeline.merged, pipeline.target)
 	// Absent-key default tags were injected before decoding; Defaulter supplies
 	// computed defaults and runs before validation.
 	if d, ok := any(pipeline.target).(Defaulter); ok {
@@ -287,7 +329,7 @@ func runDecode[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 
 // --- field-meta ---
 
-func runFieldMetaCheck[T any](_ context.Context, _ *Manager[T], pipeline *pipelineState[T]) error {
+func runFieldMetaCheck[T any](_ context.Context, _ evalDeps, pipeline *pipelineState[T]) error {
 	if pipeline.target == nil {
 		return nil
 	}
@@ -306,8 +348,8 @@ func runFieldMetaCheck[T any](_ context.Context, _ *Manager[T], pipeline *pipeli
 
 // --- validate ---
 
-func runValidate[T any](_ context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	for i, validate := range m.opts.validators {
+func runValidate[T any](_ context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
+	for i, validate := range deps.validators {
 		name := ""
 		if pipeline.dryRun {
 			name = fmt.Sprintf("validator[%d]", i)
@@ -321,11 +363,11 @@ func runValidate[T any](_ context.Context, m *Manager[T], pipeline *pipelineStat
 
 // --- policy ---
 
-func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineState[T]) error {
-	if len(m.opts.policies) == 0 {
+func runPolicy[T any](ctx context.Context, deps evalDeps, pipeline *pipelineState[T]) error {
+	if len(deps.policies) == 0 {
 		return nil
 	}
-	polErr, warns, ctxErr := m.evaluatePolicies(ctx, pipeline.target, pipeline.reason)
+	polErr, warns, ctxErr := evaluatePolicies(ctx, deps, pipeline.target, pipeline.reason)
 	if ctxErr != nil {
 		return ctxErr
 	}
@@ -339,7 +381,7 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 		return nil
 	}
 	for _, w := range warns {
-		m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf policy warning", slog.String("rule", w.Rule), slog.String("path", w.Path), slog.String("msg", w.Message))
+		deps.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf policy warning", slog.String("rule", w.Rule), slog.String("path", w.Path), slog.String("msg", w.Message))
 	}
 	if polErr != nil {
 		return polErr
@@ -347,18 +389,15 @@ func runPolicy[T any](ctx context.Context, m *Manager[T], pipeline *pipelineStat
 	return nil
 }
 
-func (m *Manager[T]) evaluatePolicies(ctx context.Context, cfg *T, reason string) (*PolicyError, []policy.Violation, error) {
-	if len(m.opts.policies) == 0 {
-		return nil, nil, nil
-	}
+func evaluatePolicies[T any](ctx context.Context, deps evalDeps, cfg *T, reason string) (*PolicyError, []policy.Violation, error) {
 	var errs []policy.Violation
 	var warns []policy.Violation
 	var evalCauses []error
-	for _, p := range m.opts.policies {
+	for _, p := range deps.policies {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
 		}
-		vs, err := p.EvaluateAny(ctx, cfg, reason, m.tenant)
+		vs, err := p.EvaluateAny(ctx, cfg, reason, deps.tenant)
 		if err != nil {
 			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 				return nil, nil, err
@@ -445,13 +484,13 @@ func warnIfYAMLOnlyTags[T any](ctx context.Context, logger *slog.Logger) {
 }
 
 // warnUnknownField logs err unless it repeats the previously logged one.
-func (m *Manager[T]) warnUnknownField(ctx context.Context, err error) {
+func (deps evalDeps) warnUnknownField(ctx context.Context, err error) {
 	msg := err.Error()
-	if prev, _ := m.lastUnknownField.Load().(string); prev == msg {
+	if prev, _ := deps.lastUnknownField.Load().(string); prev == msg {
 		return
 	}
-	m.lastUnknownField.Store(msg)
-	m.opts.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: configuration key has no matching field; ignored (WithUnknownFields(UnknownError) rejects it)", slog.String("err", msg))
+	deps.lastUnknownField.Store(msg)
+	deps.logger.LogAttrs(ctx, slog.LevelWarn, "fastconf: configuration key has no matching field; ignored (WithUnknownFields(UnknownError) rejects it)", slog.String("err", msg))
 }
 
 // Defaulter supplies computed defaults after decoding, which already includes

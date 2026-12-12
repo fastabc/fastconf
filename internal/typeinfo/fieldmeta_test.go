@@ -46,7 +46,7 @@ type withMeta struct {
 	Lvl  int     `fc:"oneof=1|2|3"`
 }
 
-func TestFieldMetaFor_Caches(t *testing.T) {
+func TestFieldMetaPlanFor_ReusesCachedSlice(t *testing.T) {
 	specs1 := fieldMetaPlanFor(reflect.TypeFor[withMeta]())
 	specs2 := fieldMetaPlanFor(reflect.TypeFor[withMeta]())
 	if len(specs1) != 3 {
@@ -120,7 +120,7 @@ func TestParseFCTag_RejectsInvalidAndUnknown(t *testing.T) {
 	}
 }
 
-func TestCheckFieldMeta_Int64Precision(t *testing.T) {
+func TestCheckFieldMeta_Uint64Around2To53(t *testing.T) {
 	type cfg struct {
 		ID uint64 `fc:"min=9007199254740993,max=9007199254740995"`
 	}
@@ -135,7 +135,33 @@ func TestCheckFieldMeta_Int64Precision(t *testing.T) {
 	}
 }
 
-func TestFieldMetaFor_IgnoresNonConstraintTags(t *testing.T) {
+func TestCheckFieldMeta_IntegerBoundaries(t *testing.T) {
+	type signed struct {
+		ID int64 `fc:"min=-9007199254740993"`
+	}
+	type unsigned struct {
+		ID uint64 `fc:"min=9223372036854775809"`
+	}
+	for _, tc := range []struct {
+		name           string
+		input          any
+		wantViolations int
+	}{
+		{"int64 below negative min", &signed{-9007199254740994}, 1},
+		{"int64 at negative min", &signed{-9007199254740993}, 0},
+		{"uint64 below min above MaxInt64", &unsigned{9223372036854775808}, 1},
+		{"uint64 at min above MaxInt64", &unsigned{9223372036854775809}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := CheckFieldMeta(tc.input)
+			if len(got) != tc.wantViolations || (len(got) > 0 && got[0].Path != "id") {
+				t.Fatalf("got %+v; want %d violations at id", got, tc.wantViolations)
+			}
+		})
+	}
+}
+
+func TestFieldMetaPlanFor_IgnoresNonConstraintTags(t *testing.T) {
 	type config struct {
 		Host string `fc:"desc=host,secret"`
 	}
@@ -179,5 +205,25 @@ func TestValidateUnexportedEmbeddedConstraintsFailureAndOneof(t *testing.T) {
 	vs := CheckFieldMeta(&outer{inner: inner{Port: 0, Env: "staging"}})
 	if len(vs) != 2 {
 		t.Fatalf("want 2 violations (min + oneof), got %+v", vs)
+	}
+}
+
+type MetadataEmbedded struct {
+	Port int `fc:"min=1"`
+}
+
+func TestCheckFieldMeta_NilParents(t *testing.T) {
+	type embedded struct{ *MetadataEmbedded }
+	type deep struct{ Parent **MetadataEmbedded }
+	for _, value := range []any{&embedded{}, &deep{}, (*deep)(nil), map[string]any{}} {
+		if got := CheckFieldMeta(value); len(got) != 0 {
+			t.Fatal("absent parent was validated")
+		}
+	}
+	d := deep{}
+	p := &MetadataEmbedded{Port: -1}
+	d.Parent = &p
+	if got := CheckFieldMeta(&d); len(got) != 1 {
+		t.Fatal("existing invalid child not validated")
 	}
 }

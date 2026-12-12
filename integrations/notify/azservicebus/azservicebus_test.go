@@ -128,3 +128,53 @@ func TestExpiredLockDoesNotRefresh(t *testing.T) {
 	cancel()
 	<-done
 }
+
+func TestConsumer_OnErrorPanicRecovered(t *testing.T) {
+	r := &fakeReceiver{make(chan *sdk.ReceivedMessage, 2), make(chan struct{}, 2), make(chan struct{}, 2)}
+	failure := errors.New("temporary")
+	reported := make(chan error, 2)
+	c, err := New(Config{Source: Blob, ResourceID: "/resource", Container: "c", Key: "a +.json", OnError: func(err error) {
+		reported <- err
+		panic("callback failed")
+	}}, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Name() != "azservicebus" {
+		t.Fatalf("Name = %q", c.Name())
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	done := make(chan error, 1)
+	go func() {
+		attempt := 0
+		done <- c.Run(ctx, func(context.Context) error {
+			attempt++
+			if attempt == 1 {
+				return failure
+			}
+			return nil
+		})
+	}()
+	lock := time.Now().Add(time.Minute)
+	for _, want := range []chan struct{}{r.abandon, r.complete} {
+		r.messages <- &sdk.ReceivedMessage{Body: []byte(blobEvent), LockedUntil: &lock}
+		select {
+		case <-want:
+		case <-ctx.Done():
+			t.Fatal("expected abandon then complete despite callback panic")
+		}
+	}
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Run returned %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("receiver did not stop")
+	}
+	if len(reported) != 1 || !errors.Is(<-reported, failure) {
+		t.Fatal("expected one report with the original cause")
+	}
+}

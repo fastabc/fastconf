@@ -19,6 +19,8 @@ embedding rules. `desc:"…"` takes precedence over `fc:"desc=…"`; defaults co
 from `default:"…"` in v1.7.0. All three generators check for removed
 `fc:"default=…"` declarations before generating output. As with manager
 construction, a declaration on a skipped field or inside a collection is an error.
+All three also reject `default:"…"` inside collection elements selected
+by the JSON bridge. Put those defaults in a `Defaults()` method instead.
 Use `desc` tags for descriptions because reflection cannot read source comments.
 
 Schemas support primitive scalars, durations (strings with a pattern), `[]byte`
@@ -27,9 +29,16 @@ string; `json.Unmarshaler` and interfaces use an unconstrained schema. Recursive
 occurrences preserve their object or array types, including array element types.
 `required`, numeric `min`/`max`, `oneof` and `secret` map to required properties,
 numeric bounds, enums and writeOnly. Objects allow additional properties, matching
-the default `UnknownWarn` behavior.
+the default `UnknownWarn` behavior. Integer constraints keep their exact
+numeric bounds, including values above 2⁵³. Read them with `json.Number`
+or an equivalent exact representation when consuming a generated schema.
 Duration patterns accept signed, fractional and zero literals, and duration
-defaults use the same literals, such as `default:"5s"`.
+defaults use the same literals, such as `default:"5s"`. Duration enums
+list the supplied spellings (integer nanosecond choices become strings with
+units); they do not enumerate every equivalent input spelling. For booleans
+and integers, schema generation rejects noncanonical enum spellings (e.g.
+`oneof=yes|no` or `oneof=01|02`) instead of advertising decoded values
+that runtime string comparison would reject.
 
 YAML/env comments follow field declaration order. Descriptions are followed by
 applicable `(required, secret)` annotations. YAML emits zero values when defaults

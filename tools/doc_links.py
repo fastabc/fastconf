@@ -4,7 +4,6 @@ import re
 import subprocess
 import sys
 import unicodedata
-from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 # Ignore fenced examples and inline code before recognizing Markdown links.
@@ -118,20 +117,14 @@ def missing_links(root, files):
                     yield f"{file}: missing anchor {destination}"
 
 
-def main():
-    root = Path(__file__).resolve().parent.parent
-    files = sys.argv[1:]
+def check(root, files):
     if not files:
         output = subprocess.check_output([
             "git", "-C", str(root), "ls-files", "--cached", "--others",
-            "--exclude-standard", "-z", "--", "*.md",
+            "--exclude-standard", "-z", "--", "*.md", ":(exclude)docs/archive/**",
         ])
         files = sorted(set(output.decode().rstrip("\0").split("\0")))
     errors = list(missing_links(root, files))
     for error in errors:
         print(error, file=sys.stderr)
     return bool(errors)
-
-
-if __name__ == "__main__":
-    sys.exit(main())

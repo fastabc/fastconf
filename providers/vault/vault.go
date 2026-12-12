@@ -85,7 +85,7 @@ func WithSeparator(s string) Option { return func(p *Provider) { p.separator = s
 func WithInterval(d time.Duration) Option { return func(p *Provider) { p.interval = d } }
 
 // WithMaxBodyBytes limits successful KV and metadata response bodies. Zero restores the 4 MiB
-// default and rejects oversized documents before decode.
+// default and rejects oversized documents before decode. New rejects negative limits.
 func WithMaxBodyBytes(n int64) Option { return func(p *Provider) { p.maxBodyBytes = n } }
 
 // WithClient injects an alternate HTTP client. The caller must enforce redirect and credential
@@ -106,10 +106,10 @@ func WithErrorHandler(fn func(error)) Option {
 // "https://vault.example.com:8200"; path is the secret path under data/, e.g. "myapp/config".
 func New(addr, path, token string, opts ...Option) (*Provider, error) {
 	if addr == "" {
-		return nil, errors.New("vault: addr is empty")
+		return nil, errors.New("fastconf/vault: addr is empty")
 	}
 	if path == "" {
-		return nil, errors.New("vault: path is empty")
+		return nil, errors.New("fastconf/vault: path is empty")
 	}
 	p := &Provider{
 		addr:         strings.TrimRight(addr, "/"),
@@ -131,19 +131,19 @@ func New(addr, path, token string, opts ...Option) (*Provider, error) {
 		}
 	}
 	if p.client == nil {
-		return nil, errors.New("vault: client must not be nil")
+		return nil, errors.New("fastconf/vault: client must not be nil")
 	}
 	if p.interval < 0 {
-		return nil, errors.New("vault: interval must not be negative")
+		return nil, errors.New("fastconf/vault: interval must not be negative")
 	}
 	if p.maxBodyBytes < 0 {
-		return nil, errors.New("vault: maxBodyBytes must not be negative")
+		return nil, errors.New("fastconf/vault: maxBodyBytes must not be negative")
 	}
 	if p.renewBefore < 0 {
-		return nil, errors.New("vault: renewBefore must not be negative")
+		return nil, errors.New("fastconf/vault: renewBefore must not be negative")
 	}
 	if p.token == "" && p.auth == nil {
-		return nil, errors.New("vault: token is empty (use WithAuth for dynamic tokens)")
+		return nil, errors.New("fastconf/vault: token is empty (use WithAuth for dynamic tokens)")
 	}
 	if p.name == "" {
 		p.name = fmt.Sprintf("vault://%s/%s", p.mount, p.path)
@@ -171,7 +171,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	seq := p.loadStarts
 	p.mu.Unlock()
 
-	data, version, err := p.readData(ctx)
+	data, version, err := p.readDataAt(ctx, p.path)
 	p.mu.Lock()
 	if err == nil {
 		p.version = version
@@ -179,7 +179,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	p.loadedThrough = max(p.loadedThrough, seq)
 	p.mu.Unlock()
 	if err != nil {
-		return contracts.Snapshot{}, support.SafeError("vault: load failed", err)
+		return contracts.Snapshot{}, support.SafeError("fastconf/vault: load failed", err)
 	}
 	var rev string
 	if version > 0 {
@@ -191,8 +191,8 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 // Watch starts an independent polling/renewal session and closes its event channel after
 // cancellation and all session publishers have stopped. It returns nil when both metadata polling
 // and auth renewal are disabled.
-func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event, error) {
-	if err := p.ensureToken(ctx); err != nil {
+func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Event, error) {
+	if _, err := p.ensureToken(ctx); err != nil {
 		return nil, err
 	}
 	if p.interval == 0 && (p.auth == nil || p.renewBefore <= 0) {
@@ -201,16 +201,17 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 	out := make(chan contracts.Event, 4)
 	go func() {
 		defer close(out)
+		publish := providerwatch.ColdPublisher(ctx, out, from)
 		var publishers sync.WaitGroup
 		if p.auth != nil && p.renewBefore > 0 {
 			publishers.Add(1)
 			go func() {
 				defer publishers.Done()
-				p.renewLoop(ctx, out)
+				p.renewLoop(ctx, publish)
 			}()
 		}
 		if p.interval > 0 {
-			p.watchLoop(ctx, out)
+			p.watchLoop(ctx, publish)
 		} else {
 			<-ctx.Done()
 		}
@@ -219,7 +220,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 	return out, nil
 }
 
-func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
+func (p *Provider) watchLoop(ctx context.Context, publish func(contracts.Event) bool) {
 	tick := time.NewTicker(p.interval)
 	defer tick.Stop()
 	reporter := providerwatch.PollReporter{Handler: p.onError}
@@ -233,7 +234,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		}
 		v, err := p.readMetadataVersion(ctx)
 		if err != nil {
-			err = support.SafeError("vault: metadata poll failed", err)
+			err = support.SafeError("fastconf/vault: metadata poll failed", err)
 		}
 		reporter.Report(ctx, err)
 		if err != nil || v == 0 {
@@ -248,13 +249,9 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event) {
 		if v == version || (v == notified && loadedThrough <= notifiedAt) {
 			continue
 		}
-		select {
-		case <-ctx.Done():
-			return
-		case out <- contracts.Event{Source: p.name, Reason: "vault-version", Revision: strconv.Itoa(v), At: time.Now()}:
+		// Retry on the next tick when the queue is full.
+		if publish(contracts.Event{Source: p.name, Reason: "vault-version", Revision: strconv.Itoa(v), At: time.Now()}) {
 			notified, notifiedAt = v, loadStarts
-		default:
-			// Consumer back-pressure: retry the send on the next tick.
 		}
 	}
 }
@@ -278,47 +275,51 @@ func (p *Provider) loadToken() string {
 	return p.token
 }
 
-func (p *Provider) invalidateToken() {
-	p.mu.Lock()
-	p.token = ""
-	p.mu.Unlock()
-}
-
-func (p *Provider) readData(ctx context.Context) (map[string]any, int, error) {
-	if err := p.ensureToken(ctx); err != nil {
-		return nil, 0, err
-	}
-	data, ver, err := p.readDataAt(ctx, p.path)
-	var status *dataStatusError
-	if p.auth != nil && errors.As(err, &status) && status.code == nethttp.StatusForbidden {
-		p.invalidateToken()
-		if err := p.ensureToken(ctx); err != nil {
-			return nil, 0, err
+// getKV owns request encoding and a single dynamic-auth retry for Load,
+// metadata polling and scalar resolution. A stale 403 must not evict a
+// replacement already installed by the renewer or another request.
+func (p *Provider) getKV(ctx context.Context, kind, path string) (*nethttp.Response, error) {
+	endpoint := fmt.Sprintf("%s/v1/%s/%s/%s", p.addr, providerhttp.EscapePath(p.mount), kind, providerhttp.EscapePath(path))
+	for retried := false; ; retried = true {
+		tok, err := p.ensureToken(ctx)
+		if err != nil {
+			return nil, err
 		}
-		data, ver, err = p.readDataAt(ctx, p.path)
+		req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, endpoint, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("X-Vault-Token", tok)
+		resp, err := p.client.Do(req)
+		if err != nil {
+			return nil, err
+		}
+		if retried || p.auth == nil || resp.StatusCode != nethttp.StatusForbidden {
+			return resp, nil
+		}
+		providerhttp.DrainError(resp)
+		_ = resp.Body.Close()
+		p.mu.Lock()
+		if p.token == tok {
+			p.token = ""
+		}
+		p.mu.Unlock()
 	}
-	return data, ver, err
 }
 
 func (p *Provider) readDataAt(ctx context.Context, path string) (map[string]any, int, error) {
-	url := fmt.Sprintf("%s/v1/%s/data/%s", p.addr, p.mount, path)
-	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, url, nil)
-	if err != nil {
-		return nil, 0, err
-	}
-	req.Header.Set("X-Vault-Token", p.loadToken())
-	resp, err := p.client.Do(req)
+	resp, err := p.getKV(ctx, "data", path)
 	if err != nil {
 		return nil, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != nethttp.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, 0, &dataStatusError{code: resp.StatusCode, body: strings.TrimSpace(string(body))}
+		providerhttp.DrainError(resp)
+		return nil, 0, fmt.Errorf("fastconf/vault: status %d", resp.StatusCode)
 	}
 	body, err := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
-		return nil, 0, fmt.Errorf("vault: read body: %w", err)
+		return nil, 0, fmt.Errorf("fastconf/vault: read body: %w", err)
 	}
 	var out kvData
 	// Preserve integers and decimal literals before either typed decoding or
@@ -326,10 +327,10 @@ func (p *Provider) readDataAt(ctx context.Context, path string) (map[string]any,
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
 	if err := dec.Decode(&out); err != nil {
-		return nil, 0, fmt.Errorf("vault: decode: %w", err)
+		return nil, 0, fmt.Errorf("fastconf/vault: decode: %w", err)
 	}
 	if err := dec.Decode(new(any)); err != io.EOF {
-		return nil, 0, errors.New("vault: expected one JSON response")
+		return nil, 0, errors.New("fastconf/vault: expected one JSON response")
 	}
 	return out.Data.Data, out.Data.Metadata.Version, nil
 }
@@ -341,44 +342,24 @@ type kvMetadata struct {
 }
 
 func (p *Provider) readMetadataVersion(ctx context.Context) (int, error) {
-	if err := p.ensureToken(ctx); err != nil {
+	resp, err := p.getKV(ctx, "metadata", p.path)
+	if err != nil {
 		return 0, err
-	}
-	ver, code, err := p.readMetadataVersionOnce(ctx)
-	if p.auth != nil && code == nethttp.StatusForbidden {
-		p.invalidateToken()
-		if err := p.ensureToken(ctx); err != nil {
-			return 0, err
-		}
-		ver, _, err = p.readMetadataVersionOnce(ctx)
-	}
-	return ver, err
-}
-
-func (p *Provider) readMetadataVersionOnce(ctx context.Context) (int, int, error) {
-	url := fmt.Sprintf("%s/v1/%s/metadata/%s", p.addr, p.mount, p.path)
-	req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodGet, url, nil)
-	if err != nil {
-		return 0, 0, err
-	}
-	req.Header.Set("X-Vault-Token", p.loadToken())
-	resp, err := p.client.Do(req)
-	if err != nil {
-		return 0, 0, err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != nethttp.StatusOK {
-		return 0, resp.StatusCode, fmt.Errorf("vault metadata: status %d", resp.StatusCode)
+		providerhttp.DrainError(resp)
+		return 0, fmt.Errorf("fastconf/vault: metadata: status %d", resp.StatusCode)
 	}
 	body, err := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
-		return 0, resp.StatusCode, fmt.Errorf("vault metadata: read body: %w", err)
+		return 0, fmt.Errorf("fastconf/vault: metadata: read body: %w", err)
 	}
 	var out kvMetadata
 	if err := json.Unmarshal(body, &out); err != nil {
-		return 0, resp.StatusCode, err
+		return 0, err
 	}
-	return out.Data.CurrentVersion, resp.StatusCode, nil
+	return out.Data.CurrentVersion, nil
 }
 
 // expand reconstructs nested maps from flat keys split on separator. "database.dsn" → {database:
@@ -428,10 +409,3 @@ func (p *Provider) expand(in map[string]any) map[string]any {
 	}
 	return out
 }
-
-type dataStatusError struct {
-	code int
-	body string
-}
-
-func (e *dataStatusError) Error() string { return fmt.Sprintf("vault: status %d: %s", e.code, e.body) }

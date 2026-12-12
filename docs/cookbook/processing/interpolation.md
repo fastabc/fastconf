@@ -37,3 +37,27 @@ references are processed by the subsequent secret stage.
 `transform.Env()` is a convenience wrapper around `Interpolate(InterpolateOptions{})`
 for environment-only expansion (including `:-`, `:default`, `:?`, and `$${` escapes).
 Enable `Refs: true` in `Interpolate` for cross-field scalar references.
+
+## Limit substitution growth
+
+`Env` and `Interpolate` allow 16 MiB of growth per invocation, not per key.
+For example, to allow 64 KiB across one merged tree:
+
+```go
+fastconf.WithTransform(transform.InterpolateWithLimit(
+    transform.InterpolateOptions{Refs: true}, 64<<10,
+))
+```
+
+A zero limit selects the default. A negative limit fails before lookup.
+The charge for each substitution is `max(0, len(result) - len(token))` in
+bytes. Replacing `${X}` with `hello` costs one byte. Static text costs nothing;
+shortening another value does not refund bytes. This is a work budget, not
+a limit on the input file, final document size or process memory. Expanding a
+referenced string for the cache and expanding its own field are separate work;
+each insertion also counts, even when its value comes from the cache.
+
+An over-budget substitution fails before its result is appended. The error
+identifies the configuration path, not the replacement value. No partial
+edits are applied to the input tree. A failed reload retains the published
+snapshot; the next call has a fresh budget.

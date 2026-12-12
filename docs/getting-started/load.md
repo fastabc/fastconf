@@ -47,7 +47,7 @@ go run ./examples/single-file
 ## 默认行为
 
 - 只读取指定文件，不扫描 `conf.d`，不合并 profile 或环境变量。
-- 扩展名选择 YAML / JSON / TOML / INI 解析器；结构体统一使用 `json` 标签。
+- 按注册的字面文件后缀选择 YAML / JSON / TOML / INI 解析器；`config.json;draft` 不会按 JSON 解析。YAML 只允许一个非空文档；结构体统一使用 `json` 标签。
 - 默认拒绝未知字段，自动执行缺失键 `default`、typed hooks、`Defaults()` 和 `fc` 校验。
 - 不启动后台任务；返回值由调用方拥有，不涉及共享快照或关闭操作。
 

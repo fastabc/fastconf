@@ -194,13 +194,18 @@ prints the resolved version and masked typed diagnostics.
 
 The six non-S3 cloud adapters above default to `contracts.PriorityKV` and a
 4 MiB limit, configurable through `Config.Priority` and `WithMaxBodyBytes`.
-Non-positive body limits restore the default. FS/GCS/Azure Blob bound document
+All seven cloud adapters, including S3, restore the 4 MiB default for zero or
+negative `WithMaxBodyBytes` values. In contrast, [HTTP](http.md),
+[Consul](consul.md) and [Vault](vault.md) reject negative limits in `New`.
+Use zero to restore the default across all of these providers.
+
+FS/GCS/Azure Blob bound document
 bytes before decoding; Parameter Store bounds cumulative names and values.
 AppConfig, Azure settings and Secret Manager SDKs buffer responses before the
 adapter checks decoded input or cumulative fields; these limits do not bound
 all transport memory. Oversized inputs return `contracts.ErrTooLarge`.
 GCS/Azure Blob select codecs by key extension; set `Config.Codec` for keys without
-an extension. S3 has its own defaults; the example explicitly sets 4 MiB.
+an extension. The S3 example explicitly sets 4 MiB.
 
 These loaders start no polling or native watchers. Pass them to
 `fastconf.WithProvider` in `Load` or `New`. Call `Manager.Reload` with a bounded

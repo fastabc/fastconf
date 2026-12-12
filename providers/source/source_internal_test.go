@@ -56,7 +56,7 @@ func TestBytes_RejectsOversizedResponse(t *testing.T) {
 	}
 }
 
-func TestFile_ReadsAndDerivesContentType(t *testing.T) {
+func TestFile_ReadsAndDerivesExtension(t *testing.T) {
 	dir := t.TempDir()
 	p := filepath.Join(dir, "config.yaml")
 	if err := os.WriteFile(p, []byte("a: 1\n"), 0o644); err != nil {
@@ -71,7 +71,7 @@ func TestFile_ReadsAndDerivesContentType(t *testing.T) {
 		t.Errorf("data = %q", data)
 	}
 	if ct != ".yaml" {
-		t.Errorf("contentType = %q", ct)
+		t.Errorf("extension = %q", ct)
 	}
 	if rev == "" {
 		t.Error("rev empty")
@@ -88,7 +88,7 @@ func TestFile_MissingFileReturnsEmpty(t *testing.T) {
 		t.Errorf("missing file should yield empty data + rev, got data=%q rev=%q", data, rev)
 	}
 	if ct != ".yaml" {
-		t.Errorf("contentType lost on missing file: %q", ct)
+		t.Errorf("extension lost on missing file: %q", ct)
 	}
 }
 

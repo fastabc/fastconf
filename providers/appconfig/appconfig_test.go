@@ -31,6 +31,24 @@ func response(body, token string) *sdk.GetLatestConfigurationOutput {
 	return &sdk.GetLatestConfigurationOutput{Configuration: []byte(body), ContentType: aws.String("application/json"), NextPollConfigurationToken: aws.String(token), NextPollIntervalInSeconds: 60}
 }
 
+func TestProviderRegistrationMetadata(t *testing.T) {
+	client := &fakeAPI{}
+	p, err := New(Config{Application: "a", Environment: "e", Profile: "p", Priority: 37}, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var provider contracts.Provider = p
+	if got, want := provider.Name(), "appconfig:a/e/p"; got != want {
+		t.Fatalf("Name() = %q; want %q", got, want)
+	}
+	if got := contracts.Describe(provider).Priority; got != 37 {
+		t.Fatalf("priority = %d; want 37", got)
+	}
+	if client.starts != 0 || len(client.tokens) != 0 {
+		t.Fatal("metadata lookup called the service")
+	}
+}
+
 func TestSessionTokensCacheAndRejectedDocument(t *testing.T) {
 	bodies := []string{`{"nested":{"value":"one"}}`, "", `secret-invalid-json`, "", `{"nested":{"value":"two"}}`}
 	f := &fakeAPI{get: func(n int) (*sdk.GetLatestConfigurationOutput, error) {

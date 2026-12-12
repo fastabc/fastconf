@@ -34,16 +34,12 @@ func Deep(dst, src map[string]any, opt Options) error {
 
 func deepAt(dst, src map[string]any, prefix string, opt Options) error {
 	for k, sv := range src {
-		path := k
-		if prefix != "" {
-			path = prefix + "." + k
-		}
 		dv, ok := dst[k]
 		if !ok {
 			dst[k] = sv
 			continue
 		}
-		merged, err := mergeValue(path, dv, sv, opt)
+		merged, err := mergeValue(prefix, k, dv, sv, opt)
 		if err != nil {
 			return err
 		}
@@ -52,20 +48,32 @@ func deepAt(dst, src map[string]any, prefix string, opt Options) error {
 	return nil
 }
 
-func mergeValue(path string, dv, sv any, opt Options) (any, error) {
+func mergeValue(prefix, field string, dv, sv any, opt Options) (any, error) {
+	// A successful scalar overwrite never needs a dotted path, even in
+	// strict mode. Construct it only for diagnostics, recursion or list lookup.
+	path := func() string {
+		if prefix == "" {
+			return field
+		}
+		return prefix + "." + field
+	}
 	switch ds := dv.(type) {
 	case map[string]any:
 		ss, ok := sv.(map[string]any)
 		if !ok {
 			if opt.Strict {
-				return nil, fmt.Errorf("merger: type mismatch at %q: have map, got %T", path, sv)
+				return nil, fmt.Errorf("merger: type mismatch at %q: have map, got %T", path(), sv)
 			}
 			return sv, nil
 		}
 		if ds == nil {
 			return ss, nil
 		}
-		if err := deepAt(ds, ss, path, opt); err != nil {
+		var child string
+		if opt.Strict || len(opt.MergeKeys) != 0 {
+			child = path()
+		}
+		if err := deepAt(ds, ss, child, opt); err != nil {
 			return nil, err
 		}
 		return ds, nil
@@ -73,15 +81,18 @@ func mergeValue(path string, dv, sv any, opt Options) (any, error) {
 		ss, ok := sv.([]any)
 		if !ok {
 			if opt.Strict {
-				return nil, fmt.Errorf("merger: type mismatch at %q: have slice, got %T", path, sv)
+				return nil, fmt.Errorf("merger: type mismatch at %q: have slice, got %T", path(), sv)
 			}
 			return sv, nil
 		}
 		// Strategic merge: if this path is registered in MergeKeys,
 		// align entries by the configured key field and merge in place
 		// rather than append/replace.
-		if key, ok := opt.MergeKeys[path]; ok && key != "" {
-			return strategicMergeList(path, ds, ss, key, opt)
+		if len(opt.MergeKeys) != 0 {
+			list := path()
+			if key := opt.MergeKeys[list]; key != "" {
+				return strategicMergeList(list, ds, ss, key, opt)
+			}
 		}
 		if opt.AppendSlices {
 			return append(ds, ss...), nil
@@ -89,7 +100,7 @@ func mergeValue(path string, dv, sv any, opt Options) (any, error) {
 		return ss, nil
 	default:
 		if opt.Strict && !sameKind(dv, sv) {
-			return nil, fmt.Errorf("merger: type mismatch at %q: %T vs %T", path, dv, sv)
+			return nil, fmt.Errorf("merger: type mismatch at %q: %T vs %T", path(), dv, sv)
 		}
 		return sv, nil
 	}

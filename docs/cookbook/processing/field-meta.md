@@ -21,7 +21,7 @@ type Config struct {
 | `default:"…"` | inject a literal when the input key is absent; see [absent-key defaults](#absent-key-defaults-with-default-tags) | `defaults` (before `typed-hooks` and `decode`) |
 | `fc:"required"` | reject a Go zero value; does not check whether an input key was present | `field-meta` (before `validate`) |
 | `fc:"min=N"` / `fc:"max=N"` | inclusive bounds for numeric fields; not string length or collection size | `field-meta` |
-| `fc:"oneof=a\|b\|c"` | match the field's `fmt.Sprint` representation; strings and numeric scalars can be enumerated | `field-meta` |
+| `fc:"oneof=a\|b\|c"` | match scalar spellings; `time.Duration` matches by elapsed time | `field-meta` |
 | Pointer fields | `required` checks for nil; `min` / `max` / `oneof` check the pointed-to value and skip nil pointers | `field-meta` |
 | `fc:"secret"` | mark for diagnostic redaction | display only — see [secrets.md](secrets.md) for *decryption* |
 | `fc:"desc=…"` | human-readable source annotation; ignored by the runtime | none |
@@ -29,6 +29,12 @@ type Config struct {
 `fc:"default=…"` was removed in v1.7.0. A field that still declares it, including
 one inside a collection element, fails construction with an error naming the
 field; see [migrating from `fc` defaults](#migrating-from-fc-defaults).
+
+For `oneof` use canonical booleans (`true` / `false`) and decimal integers
+(`1`, not `01`). On a `time.Duration`, `fc:"oneof=1s|2s"` accepts an input
+of `1000ms` because it denotes one second. Canonical decimal nanoseconds
+in an enum tag also work (`1000000000` means `1s`). This exception does not
+change the units for `min` / `max`, default literals, or ordinary `int64` fields.
 
 The `fc` parser does not support escaping commas or `|` inside directive values.
 Unknown directives, invalid `min` / `max` numbers, empty `oneof=` lists, and

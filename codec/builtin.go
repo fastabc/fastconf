@@ -39,16 +39,6 @@ func (yamlDecoder) Decode(data []byte) (map[string]any, error) {
 // their own empty value.
 func decodeSingleYAMLDocument(data []byte) (any, error) {
 	var raw any
-	if !hasYAMLDocumentBoundary(data) {
-		// Fast path: without a boundary line the stream cannot hold a second
-		// document, so skip the decoder and the drain below. This keeps the
-		// per-layer reload cost at one Unmarshal for the overwhelmingly
-		// common single-document file.
-		if err := yaml.Unmarshal(data, &raw); err != nil {
-			return nil, fmt.Errorf("yaml: %w", err)
-		}
-		return raw, nil
-	}
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 	if err := dec.Decode(&raw); err != nil {
 		if errors.Is(err, io.EOF) {
@@ -60,23 +50,6 @@ func decodeSingleYAMLDocument(data []byte) (any, error) {
 		return nil, err
 	}
 	return raw, nil
-}
-
-var (
-	yamlDocStart = []byte("---")
-	yamlDocEnd   = []byte("...")
-	yamlNLStart  = []byte("\n---")
-	yamlNLEnd    = []byte("\n...")
-)
-
-// hasYAMLDocumentBoundary conservatively finds --- or ... at line starts, including CRLF.
-// False positives inside scalars use the strict path; false negatives would silently
-// accept truncated multi-document input.
-func hasYAMLDocumentBoundary(data []byte) bool {
-	if bytes.HasPrefix(data, yamlDocStart) || bytes.HasPrefix(data, yamlDocEnd) {
-		return true
-	}
-	return bytes.Contains(data, yamlNLStart) || bytes.Contains(data, yamlNLEnd)
 }
 
 // rejectExtraYAMLDocuments drains the stream, allowing empty trailing documents

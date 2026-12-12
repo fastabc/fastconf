@@ -124,5 +124,5 @@ file host surviving an untouched CLI default, an explicit port override and
 `--debug=false`. Run against this checkout with:
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
 ```

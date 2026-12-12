@@ -45,12 +45,10 @@ type Option func(*Provider)
 // WithMaxBodyBytes bounds the aggregate parameter names and values. Non-positive
 // values restore the default 4 MiB limit.
 func WithMaxBodyBytes(n int64) Option {
-	return func(p *Provider) {
-		if n <= 0 {
-			n = contracts.DefaultMaxBodyBytes
-		}
-		p.maxBodyBytes = n
+	if n <= 0 {
+		n = contracts.DefaultMaxBodyBytes
 	}
+	return func(p *Provider) { p.maxBodyBytes = n }
 }
 
 // New uses a configured SDK client. Path must be absolute; a trailing slash is

@@ -55,7 +55,7 @@ Extensions in the root module need no separate installation. Choose by use case:
 After the coordinated tags are published, install the matching version of each adapter you import, for example:
 
 ```sh
-go get github.com/fastabc/fastconf/providers/s3@v1.8.0
+go get github.com/fastabc/fastconf/providers/s3@v1.9.0
 ```
 
 The table below helps locate modules. Each linked `go.mod` is authoritative for
@@ -91,7 +91,7 @@ for client ownership, refresh behavior and size limits, and
 [cloud notifications](../cookbook/sources/cloud-notifications.md) for SNS, Service
 Bus and Pub/Sub setup.
 
-Within this repository, `bash tools/modules.sh exec <command>` validates the
+Within this repository, `python3 tools/fc.py modules exec <command>` validates the
 current source in a temporary workspace instead of using a published root
 module. See [repository tooling](../../tools/README.md) for module discovery and
 release rules.
@@ -99,20 +99,24 @@ release rules.
 ## Configuration output for file-based daemons
 
 `integrations/render.Wire` accepts a Manager, `Renderer[T]`, output path, options
-and hooks. It subscribes and immediately renders the current snapshot. Output is
-written to a temporary file in the same directory, then atomically renamed;
-identical bytes skip the write. Render or write failures preserve the existing
-file. A post-write hook failure does not roll back the file or configuration
-snapshot.
+and hooks. It writes the first snapshot synchronously, subscribes, then checks
+for a newer generation committed during startup. `Options.SkipFirstHook` skips
+only the initial hooks. Each change uses a same-directory temporary file and
+atomic rename. Identical bytes skip the write and hooks.
 
-The renderer, write and subsequent hooks run synchronously by default and can
-delay the writer; set `Options.Async = true` to run post-initial updates
-asynchronously, and bound external operations. Initial render or write failures
-are returned directly by `Wire` (which also cleans up the subscription);
-subsequent failures are reported through `Options.OnError`. Each hook receives
-a fresh `Options.HookTimeout` deadline (default 5s) and must honor cancellation;
-a failed hook does not stop later hooks. A panic in the renderer or a hook is
-reported as `ErrPanic`, without the panic payload. Panics in `OnError` itself
-do not stop rendering. Call the returned cancel function to unsubscribe, and close the Manager when the service exits.
+Render and write failures preserve the existing file. Initial failures return
+directly without installing a subscriber. Later updates run on the writer by
+default; use `Options.Async` for a single worker that coalesces them. A failed
+hook neither rolls back the file nor stops later hooks. `Options.OnError`
+receives failures, including renderer or hook panics as `ErrPanic` without
+their payload. A panic in `OnError` does not stop rendering.
+
+Each hook gets a separate `Options.HookTimeout` (default 5s). Call the returned
+cancel function **outside callbacks** before closing the Manager. It unsubscribes,
+cancels the active hook and skips remaining hooks. In async mode it waits for
+the worker: hooks must honor context cancellation, and the renderer and
+`OnError` must return. `render.HTTPGet` omits URLs from error messages, does
+not follow redirects and drains up to 64 KiB for connection reuse.
+
 Full interfaces and contract tests are in
 [`integrations/render`](../../integrations/render).

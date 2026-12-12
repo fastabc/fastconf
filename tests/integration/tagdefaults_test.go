@@ -240,3 +240,51 @@ func TestTagDefaults_MergedJSONAliasesPreserveExplicitChildren(t *testing.T) {
 		}
 	}
 }
+
+func TestTagDefaults_JSONUnicodeAliases(t *testing.T) {
+	type limits struct {
+		Count int `json:"σ" yaml:"σ" default:"7"`
+	}
+	type cfg struct {
+		Limits limits `json:"s" yaml:"s"`
+	}
+	for _, tc := range []struct {
+		name, input string
+		format      fastconf.Format
+		want        int
+	}{
+		{"absent", `{}`, fastconf.JSON, 7},
+		{"zero", `{"s":{"ς":0}}`, fastconf.JSON, 0},
+		{"nonzero", `{"s":{"ς":4}}`, fastconf.JSON, 4},
+		{"converted", `{"s":{"ς":"4"}}`, fastconf.JSON, 4},
+		{"parent alias", `{"ſ":{"σ":0}}`, fastconf.JSON, 0},
+		{"YAML does not fold", `{"s":{"ς":0}}`, fastconf.YAML, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			files := fstest.MapFS{"app.json": {Data: []byte(tc.input)}}
+			got, err := fastconf.LoadFile[cfg]("app.json", fastconf.WithFS(files), fastconf.WithDecodeFormat(tc.format), fastconf.WithUnknownFields(fastconf.UnknownIgnore))
+			if err != nil || got.Limits.Count != tc.want {
+				t.Fatalf("got %+v, %v; want count %d", got, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestTagDefaults_JSONUnicodeFieldPrecedence(t *testing.T) {
+	type cfg struct {
+		First  int `json:"ς" default:"5"`
+		Second int `json:"σ" default:"7"`
+	}
+	for _, tc := range []struct {
+		input string
+		want  cfg
+	}{
+		{`{"Σ":"2"}`, cfg{2, 7}},
+		{`{"σ":"3"}`, cfg{5, 3}},
+	} {
+		got, err := fastconf.LoadFile[cfg]("app.json", fastconf.WithFS(fstest.MapFS{"app.json": {Data: []byte(tc.input)}}))
+		if err != nil || *got != tc.want {
+			t.Errorf("%s: got %+v, %v; want %+v", tc.input, got, err, tc.want)
+		}
+	}
+}

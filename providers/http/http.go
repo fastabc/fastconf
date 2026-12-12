@@ -63,7 +63,7 @@ func WithClient(c Doer) Option { return func(pr *Provider) { pr.client = c } }
 func WithInterval(d time.Duration) Option { return func(pr *Provider) { pr.interval = d } }
 
 // WithMaxBodyBytes limits successful response bodies. Zero restores the 4 MiB default. The reader
-// consumes one extra byte to reject truncation.
+// consumes one extra byte to reject truncation. New rejects negative limits.
 func WithMaxBodyBytes(n int64) Option { return func(pr *Provider) { pr.maxBodyBytes = n } }
 
 // WithHeader adds a static request header (Bearer tokens, tenant IDs, ...). Multiple calls
@@ -181,13 +181,14 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 
 // Watch ticks every interval (default 30s) and emits an event when the remote payload changes.
 // Returning a closed channel on ctx cancel keeps the manager's watcher loop tidy.
-func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event, error) {
+func (p *Provider) Watch(ctx context.Context, from string) (<-chan contracts.Event, error) {
 	if p.interval <= 0 {
 		return nil, nil
 	}
 	out := make(chan contracts.Event, 1)
 	go func() {
 		defer close(out)
+		publish := providerwatch.ColdPublisher(ctx, out, from)
 		t := time.NewTicker(p.interval)
 		defer t.Stop()
 		reporter := providerwatch.PollReporter{Handler: p.onError}
@@ -199,7 +200,7 @@ func (p *Provider) Watch(ctx context.Context, _ string) (<-chan contracts.Event,
 				changed, revision, err := p.poll(ctx)
 				reporter.Report(ctx, err)
 				if changed {
-					providerwatch.Offer(out, contracts.Event{
+					publish(contracts.Event{
 						Source:   p.name,
 						Reason:   "http-poll-diff",
 						Revision: revision,
@@ -276,6 +277,7 @@ func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, e
 		}
 		return b, resp.Header.Get("ETag"), resp.Header.Get("Content-Type"), false, nil
 	default:
+		providerhttp.DrainError(resp)
 		return nil, "", "", false, fmt.Errorf("fastconf/http: unexpected status %d", resp.StatusCode)
 	}
 }

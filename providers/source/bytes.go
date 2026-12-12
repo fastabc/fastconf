@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"fmt"
 
+	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
 )
 
@@ -56,7 +57,7 @@ func (b *Bytes) Describe() contracts.ProviderInfo {
 // Load implements contracts.Provider.
 func (b *Bytes) Load(ctx context.Context) (contracts.Snapshot, error) {
 	data, ct, rev, err := b.read(ctx)
-	return snapshotFrom(b.name, data, ct, rev, err)
+	return snapshotFrom(b.name, data, ct, rev, err, codec.ByContentType)
 }
 
 // read returns a copy of the raw document, its content-type hint and revision.

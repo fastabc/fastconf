@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -476,5 +477,208 @@ func TestWire_HookDeadlinesArePerInvocation(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatalf("generation %d: hooks did not finish", v)
 		}
+	}
+}
+
+func TestWire_SkipFirstHook_ConcurrentReload(t *testing.T) {
+	for _, async := range []bool{false, true} {
+		t.Run("async="+strconv.FormatBool(async), func(t *testing.T) {
+			mgr := newVersionedManager(t)
+			out := filepath.Join(t.TempDir(), "out")
+			entered, release := make(chan struct{}), make(chan struct{})
+			unblock := sync.OnceFunc(func() { close(release) })
+			defer unblock()
+			renderer := RendererFunc[versioned](func(v *versioned) ([]byte, error) {
+				if v.V == 1 {
+					close(entered)
+					<-release
+				}
+				return renderV(v)
+			})
+			seen := make(chan string, 3)
+			wired := make(chan func(), 1)
+			go func() {
+				cancel, err := Wire(mgr, renderer, out, Options{Async: async, SkipFirstHook: true}, func(_ context.Context, path string) error {
+					data, err := os.ReadFile(path)
+					if err == nil {
+						seen <- string(data)
+					}
+					return err
+				})
+				if err != nil {
+					t.Error(err)
+				}
+				wired <- cancel
+			}()
+			select {
+			case <-entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("initial render did not start")
+			}
+			// The writer must finish a concurrent commit even if the first
+			// render is blocked. Wire must reconcile this gap after it subscribes.
+			reloaded := make(chan error, 1)
+			go func() { reloaded <- mgr.Reload(t.Context(), fastconf.WithOverride(map[string]any{"v": 2})) }()
+			select {
+			case err := <-reloaded:
+				if err != nil {
+					t.Error(err)
+				}
+			case <-time.After(time.Second):
+				t.Error("initial render blocked the writer")
+			}
+			unblock()
+			select {
+			case stop := <-wired:
+				if stop == nil {
+					t.Fatal("missing cancellation")
+				}
+				defer stop()
+			case <-time.After(2 * time.Second):
+				t.Fatal("Wire stalled")
+			}
+			select {
+			case got := <-seen:
+				if got != "2" {
+					t.Fatalf("first hook observed %q, want 2", got)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("lost update during first render")
+			}
+		})
+	}
+}
+
+func TestWire_AsyncCancel_AbortsInFlightHook(t *testing.T) {
+	mgr := newVersionedManager(t)
+	started, release := make(chan struct{}), make(chan struct{})
+	finish := sync.OnceFunc(func() { close(release) })
+	defer finish()
+	observed := make(chan error, 1)
+	var later atomic.Bool
+	stop, err := Wire(mgr, RendererFunc[versioned](renderV), filepath.Join(t.TempDir(), "out"),
+		Options{Async: true, SkipFirstHook: true, HookTimeout: 10 * time.Second},
+		func(ctx context.Context, _ string) error {
+			close(started)
+			select {
+			case <-ctx.Done():
+			case <-release:
+			}
+			observed <- ctx.Err()
+			<-release // Cancel must join callbacks; it cannot preempt user code.
+			return ctx.Err()
+		},
+		func(context.Context, string) error { later.Store(true); return nil })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Reload(t.Context(), fastconf.WithOverride(map[string]any{"v": 2})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("no async hook")
+	}
+	done := make(chan struct{})
+	go func() { stop(); stop(); close(done) }()
+	deadline := time.After(200 * time.Millisecond)
+	select {
+	case err := <-observed:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("hook: %v", err)
+		}
+	case <-deadline:
+		t.Fatal("cancel did not interrupt the hook")
+	}
+	select {
+	case <-done:
+		t.Fatal("cancel returned while the worker was still in a callback")
+	default:
+	}
+	finish()
+	select {
+	case <-done:
+		if later.Load() {
+			t.Fatal("cancellation started a later hook")
+		}
+	case <-deadline:
+		t.Fatal("cancel did not join worker")
+	}
+}
+
+func TestHTTPGet_SanitizesCredentialsInError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusInternalServerError) }))
+	defer srv.Close()
+	raw := strings.Replace(srv.URL, "://", "://test-user:test-password@", 1) + "/private-hook?token=test-token"
+	for _, tc := range []struct {
+		name, url string
+		cancel    bool
+	}{
+		{"status", raw, false}, {"request", raw + "%xx\n", false}, {"transport", raw, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tc.cancel {
+				cancel()
+			}
+			err := HTTPGet(tc.url)(ctx, "")
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			for _, part := range []string{"test-user", "test-password", "private-hook", "test-token"} {
+				if strings.Contains(err.Error(), part) {
+					t.Error("error exposed URL contents")
+				}
+			}
+			if tc.cancel && !errors.Is(err, context.Canceled) {
+				t.Error("missing cancellation cause")
+			}
+			if tc.name == "status" && !strings.Contains(err.Error(), "500") {
+				t.Error("missing response status")
+			}
+		})
+	}
+}
+
+func TestHTTPGet_BoundedBodyDrain(t *testing.T) {
+	// A response longer than the drain budget need not reach EOF. Hold
+	// back the remainder until the hook has returned and closed its body.
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1048576")
+		_, _ = w.Write(make([]byte, 64<<10))
+		w.(http.Flusher).Flush()
+		select {
+		case <-r.Context().Done():
+		case <-release:
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if err := HTTPGet(srv.URL)(ctx, ""); err != nil || ctx.Err() != nil {
+		t.Fatalf("hook waited past the drain limit: %v, ctx=%v", err, ctx.Err())
+	}
+}
+
+func TestHTTPGet_ReusesConnectionAfterSmallBody(t *testing.T) {
+	peers := make(chan string, 2)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		peers <- r.RemoteAddr
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	hook := HTTPGet(srv.URL)
+	for range 2 {
+		if err := hook(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, second := <-peers, <-peers
+	if first != second {
+		t.Fatal("small response did not reuse connection")
 	}
 }

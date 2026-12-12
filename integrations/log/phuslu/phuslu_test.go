@@ -10,6 +10,7 @@ import (
 
 	"github.com/fastabc/fastconf/integrations/log/internal/logtest"
 	phusluadapter "github.com/fastabc/fastconf/integrations/log/phuslu"
+	"github.com/fastabc/fastconf/integrations/log/slogbridge"
 	plog "github.com/phuslu/log"
 )
 
@@ -84,4 +85,23 @@ func TestHandler_LevelGate(t *testing.T) {
 
 func TestHandler_Contract(t *testing.T) {
 	logtest.HandlerCases(t, func(buf *bytes.Buffer) slog.Handler { h, _ := newLogger(buf); return h })
+}
+
+func TestHandler_FollowsLoggerLevel(t *testing.T) {
+	var buf bytes.Buffer
+	logger := &plog.Logger{Level: plog.InfoLevel, Writer: plog.IOWriter{Writer: &buf}}
+	// Compile both argument and result directions of the exported alias.
+	toAdapter := func(shared slogbridge.Options) phusluadapter.Options { return shared }
+	opts := toAdapter(phusluadapter.Options{GroupSeparator: "/"})
+	log := slog.New(phusluadapter.NewHandler(logger, opts)).WithGroup("request")
+	logger.Level = plog.ErrorLevel
+	log.Info("probe", "id", "one")
+	if buf.Len() != 0 {
+		t.Fatal("handler ignored updated logger level")
+	}
+	logger.Level = plog.InfoLevel
+	log.Info("visible", "id", "two")
+	if got := parse(t, &buf)["request/id"]; got != "two" {
+		t.Fatalf("updated handler: request/id = %v", got)
+	}
 }

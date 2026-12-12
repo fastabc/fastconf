@@ -243,13 +243,13 @@ func drainWriter(t *testing.T, m *Manager[snapshotConfig]) {
 	}
 }
 
-func TestRollbackContextCanceledBeforeCall(t *testing.T) {
+func TestHistory_RollbackCanceledBeforeCall(t *testing.T) {
 	m, target := newRollbackFixture(t)
 	before := m.Snapshot()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if err := m.History().Rollback(ctx, target); !errors.Is(err, context.Canceled) {
-		t.Fatalf("RollbackContext with canceled ctx = %v; want context.Canceled", err)
+		t.Fatalf("History.Rollback with canceled ctx = %v; want context.Canceled", err)
 	}
 	drainWriter(t, m)
 	if got := m.Snapshot(); got != before {
@@ -257,13 +257,13 @@ func TestRollbackContextCanceledBeforeCall(t *testing.T) {
 	}
 }
 
-func TestRollbackContextSucceedsWithinDeadline(t *testing.T) {
+func TestHistory_RollbackSucceedsWithinDeadline(t *testing.T) {
 	m, target := newRollbackFixture(t)
 	before := m.Snapshot()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	if err := m.History().Rollback(ctx, target); err != nil {
-		t.Fatalf("RollbackContext: %v", err)
+		t.Fatalf("History.Rollback: %v", err)
 	}
 	got := m.Snapshot()
 	if got.Value().Name != "alpha" || got.Generation() != before.Generation()+1 || got.Cause().Reason != "rollback" {

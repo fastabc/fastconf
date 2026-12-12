@@ -23,6 +23,7 @@ import (
 	"github.com/fastabc/fastconf"
 	"github.com/fastabc/fastconf/internal/obs"
 	"github.com/fastabc/fastconf/internal/providerhttp"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Renderer converts a typed configuration snapshot to file contents.
@@ -41,8 +42,8 @@ func (f RendererFunc[T]) Render(v *T) ([]byte, error) { return f(v) }
 type Hook func(ctx context.Context, outPath string) error
 
 // Options configures Wire. The zero value is valid: temp files are
-// created next to the destination, the hook context defaults to
-// context.Background(), and write mode falls back to 0o644.
+// created next to the destination, hooks have a 5s deadline and the file
+// mode defaults to 0o644.
 type Options struct {
 	// FileMode for the rendered file (default 0o644).
 	FileMode os.FileMode
@@ -75,10 +76,11 @@ func (o *Options) applyDefaults() {
 	}
 }
 
-// Wire subscribes to mgr's typed snapshot stream, atomically writes the
-// rendered bytes to outPath, then runs every hook in order. The returned
-// cancel removes the subscription; the renderer fires once eagerly for
-// the current snapshot so the file exists before the function returns.
+// Wire renders the initial snapshot synchronously, subscribes to changes,
+// then reconciles the latest generation so updates during startup are not
+// missed. Call cancel from outside the callbacks to unsubscribe and cancel
+// the current hook. In async mode it also joins the worker; renderers and
+// error callbacks must return and hooks must honor context cancellation.
 func Wire[T any](
 	mgr *fastconf.Manager[T],
 	r Renderer[T],
@@ -97,9 +99,9 @@ func Wire[T any](
 	}
 	opts.applyDefaults()
 
-	// mu serializes render, write and hooks so a slow initial render cannot
-	// land after a newer reload; lastGen drops snapshots older than the one
-	// already handled. lastBytes is only trusted once written is set.
+	ctx, stop := context.WithCancel(context.Background())
+	// Serialize the post-registration catch-up with callbacks. Only a
+	// successful write or byte-identical render advances lastGen.
 	var (
 		mu        sync.Mutex
 		lastGen   uint64
@@ -109,7 +111,7 @@ func Wire[T any](
 	apply := func(snap *fastconf.State[T], initial bool) error {
 		mu.Lock()
 		defer mu.Unlock()
-		if snap == nil || snap.Value() == nil || (lastGen != 0 && snap.Generation() <= lastGen) {
+		if ctx.Err() != nil || snap == nil || snap.Value() == nil || (lastGen != 0 && snap.Generation() <= lastGen) {
 			return nil
 		}
 		buf, rerr := callRenderer(r, snap.Value())
@@ -117,6 +119,9 @@ func Wire[T any](
 			err := fmt.Errorf("render: %w", rerr)
 			opts.report(err)
 			return err
+		}
+		if ctx.Err() != nil {
+			return nil
 		}
 		if written && bytes.Equal(buf, lastBytes) {
 			lastGen = snap.Generation()
@@ -134,62 +139,60 @@ func Wire[T any](
 			return nil
 		}
 		for _, h := range hooks {
+			if ctx.Err() != nil {
+				break
+			}
 			if h == nil {
 				continue
 			}
-			if herr := callHook(h, opts.HookTimeout, outPath); herr != nil {
+			if herr := callHook(ctx, h, opts.HookTimeout, outPath); herr != nil {
 				opts.report(fmt.Errorf("render: hook: %w", herr))
 			}
 		}
 		return nil
 	}
 
+	// No callback can win the first write or bypass SkipFirstHook.
+	if err := apply(mgr.Snapshot(), true); err != nil {
+		stop()
+		return nil, err
+	}
+	initialGen := lastGen
+	update := func() { _ = apply(mgr.Snapshot(), false) }
+	var done chan struct{}
 	if opts.Async {
 		notify := make(chan struct{}, 1)
-		stopCh := make(chan struct{})
-		doneCh := make(chan struct{})
+		done = make(chan struct{})
 		go func() {
-			defer close(doneCh)
+			defer close(done)
 			for {
 				select {
-				case <-stopCh:
+				case <-ctx.Done():
 					return
 				case <-notify:
 					_ = apply(mgr.Snapshot(), false)
 				}
 			}
 		}()
-		unsub := fastconf.Subscribe(mgr, func(t *T) *T { return t }, func(_, _ *T) {
+		update = func() {
 			select {
 			case notify <- struct{}{}:
 			default:
 			}
-		})
-		var stopOnce sync.Once
-		stop := func() {
-			stopOnce.Do(func() {
-				unsub()
-				close(stopCh)
-				<-doneCh
-			})
 		}
-		if err := apply(mgr.Snapshot(), true); err != nil {
-			stop()
-			return nil, err
-		}
-		return stop, nil
 	}
 
-	// The callback only signals a change; the current snapshot carries the
-	// generation that orders it against the eager first render.
-	cancel = fastconf.Subscribe(mgr, func(t *T) *T { return t }, func(_, _ *T) {
-		_ = apply(mgr.Snapshot(), false)
-	})
-	if err := apply(mgr.Snapshot(), true); err != nil {
-		cancel()
-		return nil, err
+	unsub := fastconf.Subscribe(mgr, func(t *T) *T { return t }, func(_, _ *T) { update() })
+	if cur := mgr.Snapshot(); cur != nil && cur.Generation() > initialGen {
+		update()
 	}
-	return cancel, nil
+	return sync.OnceFunc(func() {
+		unsub()
+		stop()
+		if done != nil {
+			<-done
+		}
+	}), nil
 }
 
 func callRenderer[T any](r Renderer[T], value *T) (buf []byte, err error) {
@@ -197,8 +200,8 @@ func callRenderer[T any](r Renderer[T], value *T) (buf []byte, err error) {
 	return r.Render(value)
 }
 
-func callHook(h Hook, timeout time.Duration, outPath string) (err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+func callHook(parent context.Context, h Hook, timeout time.Duration, outPath string) (err error) {
+	ctx, cancel := context.WithTimeout(parent, timeout)
 	defer cancel()
 	defer recoverCallback("hook", &err)
 	return h(ctx, outPath)
@@ -309,22 +312,23 @@ func SignalProcess(pidFile string, sig os.Signal) Hook {
 // HTTPGet returns a Hook that issues a GET to url and treats any
 // 2xx/3xx response as success without following redirects. Requests time out
 // after 10 seconds or when ctx is canceled. Use it to poke a webhook or kick off
-// an external orchestrator after every config change.
+// an external orchestrator after every config change. Error messages omit
+// the URL. At most 64 KiB of the response is drained for connection reuse.
 func HTTPGet(url string) Hook {
 	client := providerhttp.HTTPClient(10 * time.Second)
 	return func(ctx context.Context, _ string) error {
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 		if err != nil {
-			return err
+			return support.SafeError("render: HTTP GET request creation failed", err)
 		}
 		resp, err := client.Do(req)
 		if err != nil {
-			return err
+			return support.SafeError("render: HTTP GET request failed", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
 		if resp.StatusCode >= 400 {
-			return fmt.Errorf("render: http %s -> %d", url, resp.StatusCode)
+			return fmt.Errorf("render: HTTP GET returned status %d", resp.StatusCode)
 		}
 		return nil
 	}

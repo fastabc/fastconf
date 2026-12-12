@@ -12,6 +12,7 @@ import (
 
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/contracts/providertest"
+	"github.com/fastabc/fastconf/internal/providerwatch"
 )
 
 func TestAppRoleAuth_LoginAndRenew(t *testing.T) {
@@ -84,7 +85,7 @@ func TestWithRenewBeforeZeroDisablesSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ensureToken(context.Background()); err != nil {
+	if _, err := p.ensureToken(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ch, err := p.Watch(context.Background(), "")
@@ -112,14 +113,17 @@ func TestWatchSessionsCloseAndRenewAgain(t *testing.T) {
 	for session := 0; session < 2; session++ {
 		ctx, cancel := context.WithCancel(context.Background())
 		t.Cleanup(cancel)
-		t.Cleanup(cancel)
-		ch, err := p.Watch(ctx, "")
+		from := ""
+		if session > 0 {
+			from = "previous"
+		}
+		ch, err := p.Watch(ctx, from)
 		if err != nil {
 			t.Fatal(err)
 		}
 		select {
 		case event := <-ch:
-			if event.Reason != "lease-renew" {
+			if event.Reason != "lease-renew" || event.Gap != (from != "") {
 				t.Fatalf("session %d: event = %+v", session, event)
 			}
 		case <-time.After(3 * time.Second):
@@ -173,7 +177,7 @@ func TestRenewFailurePreservesTTLAndRetries(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		p.renewLoop(ctx, out)
+		p.renewLoop(ctx, providerwatch.ColdPublisher(ctx, out, ""))
 	}()
 	defer func() {
 		cancel()

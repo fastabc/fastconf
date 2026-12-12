@@ -319,7 +319,7 @@ func TestOptions_NilEntries(t *testing.T) {
 	}
 }
 
-func TestWithValidate_Result(t *testing.T) {
+func TestWithValidator_Result(t *testing.T) {
 	fs := fstest.MapFS{"conf.d/base/00.yaml": {Data: []byte("port: 8080")}}
 	rejected := errors.New("port rejected")
 	accept := func(c *portCfg) error {

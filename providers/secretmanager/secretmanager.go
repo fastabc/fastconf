@@ -11,6 +11,7 @@ import (
 	sdk "cloud.google.com/go/secretmanager/apiv1"
 	"cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	"github.com/fastabc/fastconf/codec"
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/providers/support"
 	"github.com/googleapis/gax-go/v2"
@@ -47,12 +48,10 @@ type Option func(*Provider)
 // WithMaxBodyBytes bounds decoded input, after SDK buffering. Non-positive
 // values restore the default 4 MiB. Service limits may be smaller.
 func WithMaxBodyBytes(n int64) Option {
-	return func(p *Provider) {
-		if n <= 0 {
-			n = contracts.DefaultMaxBodyBytes
-		}
-		p.maxBytes = n
+	if n <= 0 {
+		n = contracts.DefaultMaxBodyBytes
 	}
+	return func(p *Provider) { p.maxBytes = n }
 }
 
 // New validates the selection and borrows the client without changing it.
@@ -130,7 +129,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err != nil {
 		return contracts.Snapshot{}, support.SafeError("fastconf/secretmanager: decode failed", err)
 	}
-	return contracts.Snapshot{Map: tree, Revision: out.Name, Owned: true}, nil
+	return contracts.Snapshot{Map: confmap.DeepClone(tree), Revision: out.Name, Owned: true}, nil
 }
 
 var _ contracts.Provider = (*Provider)(nil)

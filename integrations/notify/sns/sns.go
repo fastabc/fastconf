@@ -45,7 +45,7 @@ type Config struct {
 	// RefreshTimeout defaults to 30s. Refresh must honor cancellation.
 	RefreshTimeout time.Duration
 	// OnError observes safe error messages, with causes available via errors.As.
-	// Nil logs warnings through slog.Default. It must not block or panic.
+	// Nil logs warnings through slog.Default. Must not block. Panics are recovered.
 	OnError func(error)
 }
 
@@ -65,6 +65,9 @@ type Consumer struct {
 	cfg    Config
 	client API
 }
+
+// Name identifies the notification transport without disclosing resource names.
+func (*Consumer) Name() string { return "sns" }
 
 // New validates source selection. Cloud resources must already exist.
 func New(cfg Config, client API) (*Consumer, error) {
@@ -146,11 +149,17 @@ func (c *Consumer) Run(ctx context.Context, refresh func(context.Context) error)
 
 func (c *Consumer) report(operation string, err error) {
 	safe := &operationError{operation, err}
-	if c.cfg.OnError != nil {
-		c.cfg.OnError(safe)
-	} else {
+	if c.cfg.OnError == nil {
 		slog.Warn("fastconf notification error", "error", safe)
+		return
 	}
+	defer func() {
+		if recover() != nil {
+			// Neither the callback's panic value nor the unwrapped cause is safe to log.
+			slog.Error("fastconf notification OnError panicked", "error", safe.Error())
+		}
+	}()
+	c.cfg.OnError(safe)
 }
 
 type operationError struct {

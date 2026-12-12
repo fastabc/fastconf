@@ -29,10 +29,14 @@ jobs:
       floors: ${{ steps.inventory.outputs.floors }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+          cache: false
       - name: Discover module Go floors
         id: inventory
         run: |
-          floors=$(bash tools/modules.sh matrix)
+          floors=$(python3 tools/fc.py modules matrix)
           echo "floors=$floors" >> "$GITHUB_OUTPUT"
 
   test:
@@ -97,7 +101,7 @@ jobs:
           go-version: "1.26.x"
           check-latest: true
           cache-dependency-path: "**/go.sum"
-      - run: bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
+      - run: python3 tools/fc.py candidate -- vuln
 
   # Test each isolated candidate at its declared Go floor. Root platforms above
   # exercise the shared core; one workspace job verifies local development.
@@ -166,5 +170,5 @@ jobs:
       - name: Install workflow checker
         run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
 
-      - name: Shell and workflow checks
+      - name: Python and workflow checks
         run: make tools-check

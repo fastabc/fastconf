@@ -11,7 +11,7 @@ import (
 func runValidate(args []string) error {
 	fs := flag.NewFlagSet("validate", flag.ExitOnError)
 	var f cli.Flags
-	cli.RegisterFlags(fs, &f)
+	cli.RegisterLoadFlags(fs, &f)
 	_ = fs.Parse(args)
 	if _, err := loadSnapshot(f); err != nil {
 		fmt.Fprintln(os.Stderr, "FAIL:", err)

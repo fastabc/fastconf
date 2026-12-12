@@ -10,7 +10,7 @@ import (
 )
 
 func TestEventBusPublishUnsubscribeRace(t *testing.T) {
-	b := newEventBus()
+	b := newEventBus(defaultMaxSubscribers)
 	var wg sync.WaitGroup
 	for i := 0; i < 8; i++ {
 		wg.Add(1)
@@ -41,7 +41,7 @@ func TestEventBusPublishUnsubscribeRace(t *testing.T) {
 // A subscriber whose buffer is full is disconnected instead of silently
 // missing commits; its client reconnects and reads the current state.
 func TestEventBusDisconnectsLaggingSubscriber(t *testing.T) {
-	b := newEventBus()
+	b := newEventBus(1)
 	slow := b.subscribe()
 	for i := 0; i < cap(slow)+1; i++ {
 		b.publish(fastconf.ReloadCause{Reason: "r"})
@@ -58,6 +58,9 @@ func TestEventBusDisconnectsLaggingSubscriber(t *testing.T) {
 		}
 	case <-time.After(time.Second):
 		t.Fatal("lagging subscriber still open; want closed after an overflow")
+	}
+	if b.subscribe() != nil {
+		t.Fatal("a draining subscriber must hold its slot until the handler exits")
 	}
 	b.unsubscribe(slow) // the handler still unsubscribes; must not double-close
 

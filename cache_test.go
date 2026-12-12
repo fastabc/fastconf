@@ -636,3 +636,29 @@ func TestInputFingerprint_CacheCapacityBoundary(t *testing.T) {
 		})
 	}
 }
+
+func TestInputFingerprintAdvancesWithoutPublishingAnEqualValue(t *testing.T) {
+	ctx := context.Background()
+	const file = "conf.d/base/config.yaml"
+	files := fstest.MapFS{file: {Data: []byte("name: example\n")}}
+	m, err := New[fingerprintConfig](ctx, WithFS(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	before, initial := m.Snapshot(), m.acceptedInputFingerprint
+	var callbacks int
+	Subscribe(m, func(c *fingerprintConfig) *string { return &c.Name }, func(_, _ *string) { callbacks++ }, WithEqual(func(_, _ *string) bool { return false }))
+	files[file] = &fstest.MapFile{Data: []byte("name: example  # comment only\n")}
+	for range 2 {
+		if err := m.Reload(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if m.Snapshot() != before || callbacks != 0 {
+			t.Fatal("published a formatting-only edit")
+		}
+		if m.acceptedInputFingerprint == initial || m.acceptedInputFingerprint == ([32]byte{}) {
+			t.Fatal("input fingerprint did not advance")
+		}
+	}
+}

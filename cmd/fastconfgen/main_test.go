@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"runtime/debug"
 	"strings"
 	"testing"
 )
@@ -265,5 +266,61 @@ func TestRepeatedUnsignedSampleFieldsRetainUint64(t *testing.T) {
 	}
 	if !strings.Contains(string(src), "ID uint64") {
 		t.Fatalf("unsigned ID type lost while merging adjacent samples:\n%s", src)
+	}
+}
+
+func TestDecodeSingleYAML_RejectsSecondDocument(t *testing.T) {
+	for _, sep := range []string{"\n", "\r", "\r\n"} {
+		for _, suffix := range []string{"---\nb: 2", "---\n---\nb: 2", "---\nb: ["} {
+			in := strings.ReplaceAll("a: 1\n"+suffix, "\n", sep)
+			if _, err := decodeSingleYAML([]byte(in)); err == nil {
+				t.Fatalf("accepted trailing YAML in %q", in)
+			}
+		}
+	}
+	for _, in := range []string{"", "# comment", "---\n---"} {
+		if root, err := decodeSingleYAML([]byte(in)); err != nil || len(root) != 0 {
+			t.Fatalf("empty input %q = %v, %v", in, root, err)
+		}
+	}
+	for _, in := range []string{"a: 1\n---\n# empty\n---", "{\"a\":1}"} {
+		if root, err := decodeSingleYAML([]byte(in)); err != nil || root["a"] != 1 {
+			t.Fatalf("decodeSingleYAML(%q) = %v, %v", in, root, err)
+		}
+	}
+}
+
+func TestNormalizeYAMLValue_RejectsCollidingKeys(t *testing.T) {
+	if _, err := normalizeYAMLValue(map[any]any{1: "left", "1": 42}); err == nil {
+		t.Fatal("accepted colliding sample keys")
+	}
+	// Different spellings avoid the decoder's own identical-key check.
+	in := "rows:\n  - options:\n      0x10: left\n      \"16\": 42\n"
+	if _, err := decodeSingleYAML([]byte(in)); err == nil || !strings.Contains(err.Error(), "after string conversion") {
+		t.Fatalf("nested key collision = %v", err)
+	}
+	root, err := decodeSingleYAML([]byte("options: {0x10: keep, field: true}"))
+	if err != nil || !reflect.DeepEqual(root["options"], map[string]any{"16": "keep", "field": true}) {
+		t.Fatalf("mixed keys = %v, %v", root, err)
+	}
+}
+
+func TestBuildVersion(t *testing.T) {
+	if buildVersion(nil) != "dev" {
+		t.Fatal("missing build information must report dev")
+	}
+	for _, tc := range []struct{ version, revision, modified, want string }{
+		{"v1.2.3", "123", "true", "v1.2.3"},
+		{"(devel)", "1234567890abcdef", "true", "dev-1234567890ab-dirty"},
+		{"", "123", "false", "dev-123"},
+		{"", "", "true", "dev"},
+	} {
+		info := &debug.BuildInfo{
+			Main:     debug.Module{Version: tc.version},
+			Settings: []debug.BuildSetting{{Key: "vcs.revision", Value: tc.revision}, {Key: "vcs.modified", Value: tc.modified}},
+		}
+		if got := buildVersion(info); got != tc.want {
+			t.Errorf("buildVersion(%+v) = %q, want %q", tc, got, tc.want)
+		}
 	}
 }

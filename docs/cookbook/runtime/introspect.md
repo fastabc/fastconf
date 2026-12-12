@@ -74,6 +74,31 @@ The default format is JSON (use `--format=yaml` for the deterministic YAML form)
 with negated match expressions. Use `fastconfctl diff -from dev -to prod` to
 compare two profiles. Starting in v1.7.0, passing `-profile` to `diff` returns an error.
 
+### CLI providers and samples
+
+`fastconfctl` and `fastconfd` accept repeated `-provider name=value` arguments.
+Quote a JSON object as one shell argument. A value starting with `{` after
+whitespace must be valid object JSON; malformed input is not a file path.
+
+```bash
+fastconfctl validate -dir conf.d -provider 'env={"prefix":"APP_"}'
+fastconfctl dump -dir conf.d -provider 'dotenv={"prefix":"APP_","paths":[".env",".env.local"]}'
+```
+
+`env=APP_` and `env={"value":"APP_"}` select the same prefix. If both keys
+are present, `prefix` wins. An omitted or empty prefix selects the entire
+environment. Use a non-empty prefix to keep unrelated variables out of the
+snapshot. For dotenv, use either one file (`dotenv=.env` or the `value`
+field) or an ordered `paths` array. Later files override earlier entries;
+process variables suppress matching dotenv fallbacks. Both providers reject
+unknown fields and non-string prefixes. `validate` reports success or failure
+without a plaintext output flag.
+
+The separate `fastconfgen` command infers Go structs from a single YAML or
+JSON sample, not from a merged snapshot. Empty trailing YAML documents are
+allowed. Extra non-empty documents and nested keys that collide when
+converted to strings fail before the output file is written.
+
 ### Sidecar `/dump` endpoint
 
 `fastconfd` exposes the same artefact over HTTP:

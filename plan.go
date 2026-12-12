@@ -109,7 +109,7 @@ func (m *Manager[T]) Plan(ctx context.Context, opts ...PlanOption) (*PlanResult[
 func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[T], error) {
 	ctx, root := m.startSpan(ctx, "fastconf.plan")
 	root.SetAttribute("trigger", string(TriggerPlan))
-	root.SetAttribute("generation", int64(m.gen.Load()))
+	root.SetAttribute("generation", int64(m.snapshotGeneration.Load()))
 	defer root.End()
 
 	var assembly assemblyResult
@@ -124,14 +124,14 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 		root.RecordError(err)
 		return nil, err
 	}
-	pipeline, hash, err := m.runPipeline(ctx, assembly, TriggerPlan, "plan", true)
+	pipeline, typedValueHash, err := m.runPipeline(ctx, assembly, TriggerPlan, "plan", true)
 	if err != nil {
 		root.RecordError(err)
 		return nil, err
 	}
 
 	now := time.Now()
-	proposed := m.newState(pipeline, hash, m.gen.Load(), ReloadCause{
+	proposed := m.newState(pipeline, typedValueHash, m.snapshotGeneration.Load(), ReloadCause{
 		Reason:    "plan",
 		Trigger:   TriggerPlan,
 		At:        now,

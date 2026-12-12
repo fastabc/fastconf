@@ -41,6 +41,12 @@ Periodic reconciliation adds up to 20% jitter. `Load` starts no workers and
 ignores notifier/resync options. Pre-create queues/subscriptions and permissions
 to cover the initialization window.
 
+Managed consumers identify their transport in `ProviderError.Provider` and
+`ReloadCause.Reason`: `notify:sns`, `notify:azservicebus` or `notify:pubsub`.
+These names group consumers of the same transport, not individual resources.
+Custom consumers without a `Name() string` method keep positional labels such as
+`notify[0]`.
+
 `Pause` skips periodic reconciliation. Notification refresh returns
 `fastconf.ErrPaused`, so the consumer retains or negatively acknowledges the
 message. `Resume` permits redelivery; it does not replay lost file/provider events.
@@ -54,8 +60,10 @@ successful redelivery.
 Applications may instead supervise `consumer.Run(ctx, func(work context.Context)
 error { return mgr.Reload(work) })` themselves. They then own restart backoff,
 periodic reconciliation and shutdown ordering. `Run` reports receive failures;
-`Config.OnError` reports parsing and refresh failures. Persistent authentication
-failures need application alerting.
+`Config.OnError` reports parsing and refresh failures. Keep it non-blocking.
+The three adapters recover callback panics and log a safe operation summary,
+not the panic value. An error callback cannot turn a failed refresh into an
+acknowledgment. Persistent authentication failures need application alerting.
 
 Each independent manager needs its own broadcast receiving domain: an SQS queue,
 Service Bus subscription or Pub/Sub subscription. Replicas sharing one domain

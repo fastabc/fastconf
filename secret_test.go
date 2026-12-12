@@ -629,3 +629,43 @@ func TestSecretMetadataCommitLifecycle(t *testing.T) {
 		t.Fatal("rollback failed to retain metadata identity")
 	}
 }
+
+func TestSecretRefCacheSeparatesResolversAndPreservesEveryPath(t *testing.T) {
+	// Both prefixes yield the same SecretRef. They still have independent
+	// resolution, while repeated references on one resolver share work.
+	var calls [2]int
+	resolver := func(i int, prefix string) SecretResolver {
+		r, err := PrefixSecretResolver("same", prefix, func(context.Context, string) (string, error) { calls[i]++; return "synthetic", nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r
+	}
+	ctx := context.Background()
+	m, err := New[map[string]string](ctx,
+		WithFS(fstest.MapFS{"conf.d/base/a.yaml": {Data: []byte("a: one:x\nb: one:x\nc: two:x\n")}}),
+		WithHistory(2), WithSecretResolver(resolver(0, "one:"), resolver(1, "two:")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	if calls != [2]int{1, 1} {
+		t.Fatalf("resolver calls=%v", calls)
+	}
+	before := m.Snapshot()
+	if err := m.Reload(ctx, WithOverride(map[string]any{"a": "synthetic", "b": "synthetic", "c": "synthetic"})); err != nil {
+		t.Fatal(err)
+	}
+	if m.Snapshot() == before || m.Snapshot().Hash() != before.Hash() {
+		t.Fatal("metadata-only change did not publish")
+	}
+	if err := m.History().Rollback(ctx, before); err != nil {
+		t.Fatal(err)
+	}
+	visible := m.Snapshot().Map()
+	for _, key := range []string{"a", "b", "c"} {
+		if visible[key] != "***REDACTED***" {
+			t.Fatalf("lost redaction at %q", key)
+		}
+	}
+}

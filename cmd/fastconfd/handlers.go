@@ -4,9 +4,12 @@ import (
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/fastabc/fastconf"
 )
@@ -162,6 +165,27 @@ func (s *server) handleReload(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
+	// Reload takes no input. Tolerate a small ignored body for clients
+	// that send one, but bound both known-length and chunked bodies.
+	if r.Body != nil && r.Body != http.NoBody {
+		const maxReloadBody = 4 << 10
+		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(5 * time.Second))
+		body := http.MaxBytesReader(w, r.Body, maxReloadBody)
+		defer func() { _ = body.Close() }()
+		if r.ContentLength > maxReloadBody {
+			http.Error(w, "reload body too large", http.StatusRequestEntityTooLarge)
+			return
+		}
+		if _, err := io.Copy(io.Discard, body); err != nil {
+			var tooLarge *http.MaxBytesError
+			if errors.As(err, &tooLarge) {
+				http.Error(w, "reload body too large", http.StatusRequestEntityTooLarge)
+			} else {
+				http.Error(w, "invalid reload body", http.StatusBadRequest)
+			}
+			return
+		}
+	}
 	if err := s.mgr.Reload(r.Context()); err != nil {
 		s.log.LogAttrs(r.Context(), slog.LevelWarn, "fastconfd reload failed", slog.Any("err", err))
 		http.Error(w, "reload failed", http.StatusInternalServerError)
@@ -175,34 +199,66 @@ func (s *server) handleEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
-	flusher, ok := w.(http.Flusher)
-	if !ok {
+	if _, ok := w.(http.Flusher); !ok {
 		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
 		return
 	}
+	c := s.bus.subscribe()
+	if c == nil {
+		w.Header().Set("Retry-After", "5")
+		http.Error(w, "too many event subscribers", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.bus.unsubscribe(c)
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
-	c := s.bus.subscribe()
-	defer s.bus.unsubscribe(c)
-	// Complete the handshake even when no configuration changes are pending.
-	flusher.Flush()
+	// Bound each write and flush, not the lifetime of a healthy idle stream.
+	rc := http.NewResponseController(w)
+	writeFrame := func(frame string) bool {
+		if err := rc.SetWriteDeadline(time.Now().Add(writeTimeout)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			return false
+		}
+		if frame != "" {
+			if _, err := io.WriteString(w, frame); err != nil {
+				return false
+			}
+		}
+		if err := rc.Flush(); err != nil {
+			return false
+		}
+		err := rc.SetWriteDeadline(time.Time{})
+		return err == nil || errors.Is(err, http.ErrNotSupported)
+	}
+	// Flush headers before the first event.
+	if !writeFrame("") {
+		return
+	}
+	keepalive := time.NewTicker(25 * time.Second)
+	defer keepalive.Stop()
 	for {
 		select {
 		case <-s.stopping:
 			return
 		case <-r.Context().Done():
 			return
+		case <-keepalive.C:
+			if !writeFrame(": keepalive\n\n") {
+				return
+			}
 		case cause, ok := <-c:
 			if !ok {
 				return
 			}
-			payload, _ := json.Marshal(cause)
-			if _, err := fmt.Fprintf(w, "event: reload\ndata: %s\n\n", payload); err != nil {
+			payload, err := json.Marshal(cause)
+			if err != nil {
+				s.log.WarnContext(r.Context(), "fastconfd: cannot marshal reload event")
+				continue
+			}
+			if !writeFrame(fmt.Sprintf("event: reload\ndata: %s\n\n", payload)) {
 				return
 			}
-			flusher.Flush()
 		}
 	}
 }

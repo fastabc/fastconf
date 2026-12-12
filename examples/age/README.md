@@ -3,8 +3,8 @@
 Run from the repository root with Go 1.26+ using the optional module's dependencies:
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C secrets/age run ../../examples/age/main.go
-GOPROXY=direct bash tools/modules.sh exec go -C secrets/age test -race ../../examples/age/main.go ../../examples/age/main_test.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C secrets/age run ../../examples/age/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C secrets/age test -race ../../examples/age/main.go ../../examples/age/main_test.go
 ```
 
 [main.go](main.go) generates an ephemeral X25519 identity, encrypts a demo value

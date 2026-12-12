@@ -33,6 +33,10 @@ defer mgr.Close()
 Provider watches start automatically; `WithWatch` here only enables file
 watching for the `conf.d` layers.
 
+Supply mount and secret paths as literal slash-separated keys, not pre-escaped
+URL strings. Loading, metadata polling and field resolution encode each segment
+once. In a resolver reference, `#` separates the key from the requested field.
+
 Use `WithAuth` to supply an authentication implementation, such as
 `AppRoleAuth`; it re-logs in before the issued TTL expires. Static tokens do not
 renew. `WithInterval(0)` disables metadata polling; auth renewal is controlled
@@ -65,7 +69,9 @@ JSON literal when resolved as fields, including integers beyond float64 precisio
 `WithAuth` options. Construct a resolver with
 `res, err := fastconf.PrefixSecretResolver("vault", vault.ResolverPrefix, resolver.Resolve)`
 and pass `res` to `fastconf.WithSecretResolver(res)`.
-`ref+vault://app/db#password` reads one KV v2 scalar. Dynamic authentication retries
-login once after a 403. Resolved values are automatically masked in diagnostics.
+`ref+vault://app/db#password` reads one KV v2 scalar. On a 403, dynamic
+readers retry once, reusing a token already rotated by a concurrent reader or
+the renewer. Static tokens are never refreshed. Resolved values are automatically
+masked in diagnostics.
 See [secret resolution](../processing/secrets.md) and the
 [complete resolver/rotation example](../../../examples/secrets/README.md).

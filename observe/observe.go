@@ -30,11 +30,32 @@ func (f Func) Observe(ctx context.Context, e fastconf.Event) {
 type multiObserver []fastconf.Observer
 
 func (m multiObserver) Observe(ctx context.Context, e fastconf.Event) {
+	var firstPanic any
+	var failed bool
 	for _, o := range m {
-		if o != nil {
-			o.Observe(ctx, e)
+		if o == nil {
+			continue
+		}
+		if value, panicked := observeChild(ctx, o, e); panicked && !failed {
+			firstPanic, failed = value, true
 		}
 	}
+	if failed {
+		panic(firstPanic)
+	}
+}
+
+// Track normal return separately: recover can return nil for panic(nil) with
+// legacy panicnil settings. Like any recover, this cannot stop runtime.Goexit.
+func observeChild(ctx context.Context, o fastconf.Observer, e fastconf.Event) (value any, panicked bool) {
+	defer func() {
+		if panicked {
+			value = recover()
+		}
+	}()
+	panicked = true
+	o.Observe(ctx, e)
+	return nil, false
 }
 
 func (m multiObserver) RequireFullPipeline() bool {
@@ -47,8 +68,9 @@ func (m multiObserver) RequireFullPipeline() bool {
 }
 
 // Multi delivers every event to each observer in order; nil entries are
-// skipped. If any child implements fastconf.StageDependentObserver, Multi
-// propagates RequireFullPipeline.
+// skipped. If children panic, Multi finishes delivery and re-panics with the
+// first value so Manager or Async can report it. If any child implements
+// fastconf.StageDependentObserver, Multi propagates RequireFullPipeline.
 func Multi(observers ...fastconf.Observer) fastconf.Observer {
 	return multiObserver(slices.Clone(observers))
 }

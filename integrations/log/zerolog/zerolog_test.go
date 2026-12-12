@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/fastabc/fastconf/integrations/log/internal/logtest"
+	"github.com/fastabc/fastconf/integrations/log/slogbridge"
 	zerologadapter "github.com/fastabc/fastconf/integrations/log/zerolog"
 	zlog "github.com/rs/zerolog"
 )
@@ -70,4 +71,21 @@ func TestHandler_LevelGate(t *testing.T) {
 
 func TestHandler_Contract(t *testing.T) {
 	logtest.HandlerCases(t, func(buf *bytes.Buffer) slog.Handler { h, _ := newLogger(buf); return h })
+}
+
+func TestHandler_CapturesLoggerByValue(t *testing.T) {
+	var buf bytes.Buffer
+	logger := zlog.New(&buf).Level(zlog.InfoLevel)
+	// Compile both argument and result directions of the exported alias.
+	toAdapter := func(shared slogbridge.Options) zerologadapter.Options { return shared }
+	opts := toAdapter(zerologadapter.Options{GroupSeparator: "/"})
+	log := slog.New(zerologadapter.NewHandler(logger, opts)).WithGroup("request")
+	logger = logger.Level(zlog.ErrorLevel)
+	if logger.GetLevel() != zlog.ErrorLevel {
+		t.Fatal("source logger level did not change")
+	}
+	log.Info("probe", "id", "one")
+	if got := parse(t, &buf)["request/id"]; got != "one" {
+		t.Fatalf("captured handler: request/id = %v", got)
+	}
 }

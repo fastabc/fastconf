@@ -459,3 +459,46 @@ func TestPlanHostnameKeepsLiveLayerCache(t *testing.T) {
 	}
 	expectCalls(4, "preview after live reload")
 }
+
+func TestPlanCachePrunedOnNextLiveScan(t *testing.T) {
+	ctx := context.Background()
+	for _, mode := range []string{"noop", "decode-error", "commit"} {
+		t.Run(mode, func(t *testing.T) {
+			host, err := os.Hostname()
+			if err != nil {
+				t.Fatal(err)
+			}
+			target := host + "-preview"
+			const live = "conf.d/base/one.yaml"
+			files := fstest.MapFS{
+				live:                                   {Data: []byte("value: live\n")},
+				"conf.d/hosts/" + target + "/one.yaml": {Data: []byte("value: preview\n")},
+			}
+			m, err := New[map[string]any](ctx, WithFS(files), WithAxes(Axis{Dir: "hosts", FromHostname: true}))
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = m.Close() }()
+			before := m.Snapshot()
+			if _, err = m.Plan(ctx, WithPlanHostname(target)); err != nil || len(m.layerCache.entries) != 2 {
+				t.Fatalf("preview entries=%d err=%v", len(m.layerCache.entries), err)
+			}
+			switch mode {
+			case "decode-error":
+				files[live] = &fstest.MapFile{Data: []byte("value: [")}
+			case "commit":
+				files[live] = &fstest.MapFile{Data: []byte("value: next\n")}
+			}
+			err = m.Reload(ctx)
+			if mode == "decode-error" && !errors.Is(err, ErrDecode) || mode != "decode-error" && err != nil {
+				t.Fatalf("reload: %v", err)
+			}
+			if len(m.layerCache.entries) != 1 || m.layerCache.entries[layerCacheKey{live, "yaml"}] == nil {
+				t.Fatalf("live cache: %v", m.layerCache.entries)
+			}
+			if (m.Snapshot() != before) != (mode == "commit") {
+				t.Fatal("unexpected publication")
+			}
+		})
+	}
+}

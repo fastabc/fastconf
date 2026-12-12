@@ -54,6 +54,28 @@ func Offer(ch chan<- contracts.Event, ev contracts.Event) bool {
 	}
 }
 
+// ColdPublisher creates the nonblocking sender for one polling subscription.
+// A poll can read the latest document but cannot replay the requested history.
+// Serialize the send with clearing the marker: lease renewal and metadata can
+// race to deliver the first event, and a full queue must not consume the gap.
+func ColdPublisher(ctx context.Context, out chan<- contracts.Event, from string) func(contracts.Event) bool {
+	var mu sync.Mutex
+	pendingGap := from != ""
+	return func(event contracts.Event) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if ctx.Err() != nil {
+			return false
+		}
+		event.Gap = event.Gap || pendingGap
+		if !Offer(out, event) {
+			return false
+		}
+		pendingGap = false
+		return true
+	}
+}
+
 // Backoff doubles Min up to Max; callers must set 0 < Min <= Max.
 // It is owned by one retry loop.
 type Backoff struct{ Min, Max, cur time.Duration }

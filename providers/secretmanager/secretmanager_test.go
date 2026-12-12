@@ -33,6 +33,24 @@ func payload(body, version string) *secretmanagerpb.AccessSecretVersionResponse 
 	return &secretmanagerpb.AccessSecretVersionResponse{Name: "projects/p/secrets/s/versions/" + version, Payload: &secretmanagerpb.SecretPayload{Data: []byte(body), DataCrc32C: &checksum}}
 }
 
+func TestProviderRegistrationMetadata(t *testing.T) {
+	client := &fakeAPI{}
+	p, err := New(Config{Name: "projects/p/secrets/s/versions/latest", Codec: "json", Priority: 37}, client)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var provider contracts.Provider = p
+	if got, want := provider.Name(), "secretmanager:projects/p/secrets/s/versions/latest"; got != want {
+		t.Fatalf("Name() = %q; want %q", got, want)
+	}
+	if got := contracts.Describe(provider).Priority; got != 37 {
+		t.Fatalf("priority = %d; want 37", got)
+	}
+	if len(client.names) != 0 {
+		t.Fatal("metadata lookup called the service")
+	}
+}
+
 func TestVersionAccessIntegrityAndNoStaleCache(t *testing.T) {
 	f := &fakeAPI{response: payload(`{"password":"secret"}`, "1")}
 	p, err := New(Config{Name: "projects/p/secrets/s/versions/latest", Codec: "json"}, f)
@@ -109,5 +127,26 @@ func TestRealRESTClient(t *testing.T) {
 	snap, err := p.Load(context.Background())
 	if err != nil || snap.Map["host"] != "local" {
 		t.Fatalf("SDK load: %+v %v", snap, err)
+	}
+}
+
+type cachedDocument map[string]any
+
+func (c cachedDocument) Decode([]byte) (map[string]any, error) { return c, nil }
+
+func TestSnapshotOwnsDecodedTree(t *testing.T) {
+	p, err := New(Config{Name: "projects/p/secrets/s/versions/1", Codec: "json"}, &fakeAPI{response: payload("{}", "1")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tree := cachedDocument{"nested": []any{"before"}}
+	p.decoder = tree
+	s, err := p.Load(context.Background())
+	if err != nil || !s.Owned {
+		t.Fatalf("load owned=%t, err=%v", s.Owned, err)
+	}
+	s.Map["nested"].([]any)[0] = "after"
+	if tree["nested"].([]any)[0] != "before" {
+		t.Fatal("snapshot writes modified decoder tree")
 	}
 }

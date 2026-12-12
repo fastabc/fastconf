@@ -45,7 +45,7 @@ jobs:
         run: |
           commit="$(git rev-parse HEAD)"
           test "$commit" = "$(git rev-parse "${GITHUB_SHA}^{commit}")"
-          bash tools/tag-release.sh "$VERSION" --dry-run > "$RUNNER_TEMP/release-tags"
+          python3 tools/fc.py release "$VERSION" --dry-run > "$RUNNER_TEMP/release-tags"
           while IFS= read -r tag; do
             test "$(git rev-parse "$tag^{commit}")" = "$commit"
           done < "$RUNNER_TEMP/release-tags"
@@ -53,7 +53,7 @@ jobs:
       - name: Repository checks
         run: make check
       - name: Extract release notes from changelog
-        run: python3 tools/release-notes.py "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+        run: python3 tools/fc.py release-notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
       - name: Check released API compatibility
         run: make api-check API_VERSION="$VERSION"
       - name: Test candidate modules
@@ -61,7 +61,7 @@ jobs:
       - name: Check candidate vulnerabilities
         env:
           CGO_ENABLED: "0"
-        run: bash tools/check-candidate.sh bash tools/check-vulnerabilities.sh
+        run: python3 tools/fc.py candidate -- vuln
       - name: Build release archives
         run: make dist
       - name: Verify release checksums

@@ -5,7 +5,7 @@ From the repository root, with the Go version in
 
 ```sh
 export GOPROXY=direct
-bash tools/modules.sh exec go -C integrations/notify/sns run ../../../examples/sns/main.go
+python3 tools/fc.py modules exec go -C integrations/notify/sns run ../../../examples/sns/main.go
 ```
 
 [main.go](main.go) uses a synthetic SNS envelope containing an S3 event, a local

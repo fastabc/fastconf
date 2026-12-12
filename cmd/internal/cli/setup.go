@@ -38,7 +38,7 @@ type Flags struct {
 }
 
 // ProviderFlags is a repeatable "-provider name=value" flag. Value may
-// be JSON (decoded into a map) or a plain string (wrapped as
+// be a JSON object (decoded into a map) or a plain string (wrapped as
 // {"value": s}). Apply converts the collected specs into
 // fastconf.Options on demand.
 type ProviderFlags []string
@@ -58,12 +58,9 @@ func RegisterFlags(fs *flag.FlagSet, f *Flags) {
 	RegisterProfileFlag(fs, f)
 }
 
-// RegisterDaemonFlags registers only the flags applicable to fastconfd (which
-// always watches and gates plaintext via HTTP tokens rather than CLI flags).
-func RegisterDaemonFlags(fs *flag.FlagSet, f *Flags) {
-	fs.StringVar(&f.Dir, "dir", fastconf.DefaultDir, "configuration root directory")
-	fs.BoolVar(&f.Strict, "strict", false, "strict overlay/merge: unknown file extensions and merge type conflicts fail (does not reject misspelled config keys)")
-	fs.Var(&f.Providers, "provider", "name=value provider spec (repeatable; value may be JSON)")
+// RegisterLoadFlags selects inputs for validate and fastconfd without an output flag.
+func RegisterLoadFlags(fs *flag.FlagSet, f *Flags) {
+	registerInputs(fs, f)
 	RegisterProfileFlag(fs, f)
 }
 
@@ -74,16 +71,17 @@ func RegisterProfileFlag(fs *flag.FlagSet, f *Flags) {
 
 // RegisterSourceFlags leaves profile selection to the command.
 func RegisterSourceFlags(fs *flag.FlagSet, f *Flags) {
+	registerInputs(fs, f)
+	fs.BoolVar(&f.Unredacted, "unredacted", false, "show plaintext secrets in fastconfctl output")
+}
+
+func registerInputs(fs *flag.FlagSet, f *Flags) {
 	fs.StringVar(&f.Dir, "dir", fastconf.DefaultDir, "configuration root directory")
 	fs.BoolVar(&f.Strict, "strict", false, "strict overlay/merge: unknown file extensions and merge type conflicts fail (does not reject misspelled config keys)")
-	fs.BoolVar(&f.Unredacted, "unredacted", false, "show plaintext secrets in fastconfctl output")
-	fs.Var(&f.Providers, "provider", "name=value provider spec (repeatable; value may be JSON)")
+	fs.Var(&f.Providers, "provider", "name=value provider spec (repeatable; value may be a JSON object)")
 }
 
 // NewManager starts a fastconf.Manager[T] from f plus extra options.
-// It is the canonical Manager constructor for CLI binaries;
-// -dir / -profile / -strict / -watch behaviour stays consistent
-// across fastconfd and fastconfctl.
 func NewManager[T any](ctx context.Context, f Flags, extra ...fastconf.Option) (*fastconf.Manager[T], error) {
 	opts, err := f.Options(extra...)
 	if err != nil {
@@ -127,17 +125,16 @@ type ProviderFactory func(cfg map[string]any) (contracts.Provider, error)
 // before calling NewManager.
 var Providers = map[string]ProviderFactory{
 	"env": func(cfg map[string]any) (contracts.Provider, error) {
-		prefix, _ := cfg["value"].(string)
+		if err := checkEnvFields(cfg, false); err != nil {
+			return nil, err
+		}
+		prefix, ok := cfg["prefix"].(string)
+		if !ok {
+			prefix, _ = cfg["value"].(string)
+		}
 		return env.New(prefix), nil
 	},
-	"dotenv": func(cfg map[string]any) (contracts.Provider, error) {
-		prefix, _ := cfg["prefix"].(string)
-		var paths []string
-		if p, ok := cfg["value"].(string); ok && p != "" {
-			paths = append(paths, p)
-		}
-		return dotenv.New(prefix, paths...), nil
-	},
+	"dotenv": newDotenvProvider,
 	"file": func(cfg map[string]any) (contracts.Provider, error) {
 		path, _ := cfg["value"].(string)
 		if path == "" {
@@ -147,10 +144,51 @@ var Providers = map[string]ProviderFactory{
 	},
 }
 
-// Apply converts the parsed provider specs into fastconf.Options appended
-// onto opts. Each spec is "name=value"; if value is valid JSON it becomes
-// the provider config map, otherwise it is wrapped as {"value": s}. The
-// name selects a factory from Providers.
+// A misspelled or non-string prefix must not broaden the provider's scope.
+func checkEnvFields(cfg map[string]any, allowPaths bool) error {
+	for k, v := range cfg {
+		if allowPaths && k == "paths" {
+			continue
+		}
+		if k != "prefix" && k != "value" {
+			return fmt.Errorf("unknown field %q", k)
+		}
+		if _, ok := v.(string); !ok {
+			return fmt.Errorf("%s must be a string", k)
+		}
+	}
+	return nil
+}
+
+func newDotenvProvider(cfg map[string]any) (contracts.Provider, error) {
+	if err := checkEnvFields(cfg, true); err != nil {
+		return nil, err
+	}
+	prefix, _ := cfg["prefix"].(string)
+	var paths []string
+	if raw, ok := cfg["paths"]; ok {
+		if _, both := cfg["value"]; both {
+			return nil, errors.New("set either paths or value, not both")
+		}
+		items, ok := raw.([]any)
+		if !ok {
+			return nil, errors.New("paths must be an array of strings")
+		}
+		for i, item := range items {
+			path, ok := item.(string)
+			if !ok || path == "" {
+				return nil, fmt.Errorf("paths[%d] must be a non-empty string", i)
+			}
+			paths = append(paths, path)
+		}
+	} else if path, _ := cfg["value"].(string); path != "" {
+		paths = append(paths, path)
+	}
+	return dotenv.New(prefix, paths...), nil
+}
+
+// Apply converts provider specs to options. A leading brace always denotes a
+// JSON object, so a typo cannot turn the configuration into a path or prefix.
 func (p ProviderFlags) Apply(opts *[]fastconf.Option) error {
 	for _, spec := range p {
 		name, cfg, err := parseProviderSpec(spec)
@@ -173,14 +211,17 @@ func (p ProviderFlags) Apply(opts *[]fastconf.Option) error {
 func parseProviderSpec(spec string) (string, map[string]any, error) {
 	name, val, hasVal := strings.Cut(spec, "=")
 	if name == "" {
-		return "", nil, fmt.Errorf("provider spec %q: name must not be empty", spec)
+		return "", nil, errors.New("provider spec: name must not be empty")
 	}
 	if !hasVal || val == "" {
 		return name, map[string]any{}, nil
 	}
+	if !strings.HasPrefix(strings.TrimSpace(val), "{") {
+		return name, map[string]any{"value": val}, nil
+	}
 	var cfg map[string]any
 	if err := json.Unmarshal([]byte(val), &cfg); err != nil {
-		cfg = map[string]any{"value": val}
+		return "", nil, fmt.Errorf("provider %q: invalid JSON config: %w", name, err)
 	}
 	return name, cfg, nil
 }

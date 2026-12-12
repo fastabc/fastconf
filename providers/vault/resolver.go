@@ -5,8 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net/http"
-	"net/url"
 	"strings"
 
 	"github.com/fastabc/fastconf/providers/support"
@@ -32,37 +30,21 @@ func NewResolver(addr, token string, opts ...Option) (*Resolver, error) {
 func (r *Resolver) Resolve(ctx context.Context, body string) (string, error) {
 	path, key, ok := strings.Cut(body, "#")
 	if !ok || path == "" || key == "" {
-		return "", errors.New("vault resolver: missing #key")
+		return "", errors.New("fastconf/vault: resolver: missing #key")
 	}
-	parts := strings.Split(strings.Trim(path, "/"), "/")
-	for i, part := range parts {
+	path = strings.Trim(path, "/")
+	for _, part := range strings.Split(path, "/") {
 		if part == "" || part == "." || part == ".." {
-			return "", errors.New("vault resolver: invalid path")
+			return "", errors.New("fastconf/vault: resolver: invalid path")
 		}
-		parts[i] = url.PathEscape(part)
 	}
-	path = strings.Join(parts, "/")
-	p := r.provider
-	if err := p.ensureToken(ctx); err != nil {
-		return "", support.SafeError("vault resolver: login failed", err)
-	}
-	data, _, err := p.readDataAt(ctx, path)
-	var status *dataStatusError
-	if p.auth != nil && errors.As(err, &status) && status.code == http.StatusForbidden {
-		p.mu.Lock()
-		p.token = ""
-		p.mu.Unlock()
-		if err := p.ensureToken(ctx); err != nil {
-			return "", support.SafeError("vault resolver: login failed", err)
-		}
-		data, _, err = p.readDataAt(ctx, path)
-	}
+	data, _, err := r.provider.readDataAt(ctx, path)
 	if err != nil {
-		return "", support.SafeError("vault resolver: read failed", err)
+		return "", support.SafeError("fastconf/vault: resolver: read failed", err)
 	}
 	value, ok := data[key]
 	if !ok {
-		return "", errors.New("vault resolver: key not found")
+		return "", errors.New("fastconf/vault: resolver: key not found")
 	}
 	switch v := value.(type) {
 	case string:
@@ -70,6 +52,6 @@ func (r *Resolver) Resolve(ctx context.Context, body string) (string, error) {
 	case bool, json.Number:
 		return fmt.Sprint(v), nil
 	default:
-		return "", errors.New("vault resolver: value is not a scalar")
+		return "", errors.New("fastconf/vault: resolver: value is not a scalar")
 	}
 }

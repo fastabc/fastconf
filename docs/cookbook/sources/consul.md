@@ -41,7 +41,9 @@ in the watch goroutine; a handler panic does not stop the watch.
 In the default `ModeKV`, `myapp/` selects only keys below that directory, such
 as `myapp/db/host`; it excludes siblings such as `myapp2/db/host` and
 `myapp-staging/db/host`. Leading and trailing slashes are normalized. An empty
-prefix selects the whole KV tree.
+prefix selects the whole KV tree. Supply a literal prefix, not a pre-escaped URL:
+both loads and watches encode each segment once, separately from query
+parameters such as the datacenter and watch index.
 
 `ModeBlob` requires `WithCodec` and decodes the first non-empty, non-folder
 document at the exact prefix key or below its directory. Its recursive query

@@ -5,10 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"reflect"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/fastabc/fastconf"
@@ -185,5 +188,54 @@ func TestAsync_ContinuesAfterPanicHandlerFails(t *testing.T) {
 	}
 	if reported.Load() != 1 || delivered.Load() != 1 {
 		t.Fatalf("reported=%d delivered=%d", reported.Load(), delivered.Load())
+	}
+}
+
+func TestMulti_IsolatesChildPanic(t *testing.T) {
+	var logs bytes.Buffer
+	var seen []string
+	child := func(name string, fails bool) fastconf.Observer {
+		return observe.Func(func(_ context.Context, e fastconf.Event) {
+			if _, ok := e.(fastconf.Committed); !ok {
+				return
+			}
+			seen = append(seen, name)
+			if fails {
+				panic(name)
+			}
+		})
+	}
+	_, err := fastconf.Load[map[string]any](t.Context(),
+		fastconf.WithFS(fstest.MapFS{"conf.d/base/app.yaml": {Data: []byte("key: value\n")}}),
+		fastconf.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
+		fastconf.WithObserver(observe.Multi(child("first", true), nil, child("second", true), child("third", false)), child("last", false)),
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(seen, ","); got != "first,second,third,last" {
+		t.Fatalf("delivery order = %s", got)
+	}
+	if strings.Count(logs.String(), "observer panic recovered") != 1 || !strings.Contains(logs.String(), "panic=first") {
+		t.Fatalf("expected Manager to report the first panic once: %s", logs.String())
+	}
+}
+
+func TestMulti_PreservesDirectPanic(t *testing.T) {
+	for _, value := range []any{errors.New("first"), nil} {
+		var delivered, returned bool
+		var got any
+		m := observe.Multi(
+			observe.Func(func(context.Context, fastconf.Event) { panic(value) }),
+			observe.Func(func(context.Context, fastconf.Event) { delivered = true }),
+		)
+		func() {
+			defer func() { got = recover() }()
+			m.Observe(t.Context(), fastconf.ReloadStarted{})
+			returned = true
+		}()
+		if returned || !delivered || (value != nil && got != value) {
+			t.Fatalf("panic(%v): recovered %v, delivered=%t, returned=%t", value, got, delivered, returned)
+		}
 	}
 }

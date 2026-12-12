@@ -5,6 +5,21 @@ These programs need no external services or credentials and follow the current
 checkout. `single-file` and `fs` use APIs added in v1.2.0. The linked READMEs
 provide source/fixture links, expected output and verification commands.
 
+## v1.9.0 upgrade checks
+
+Run these focused tests from the repository root before installing the new
+module tags. They exercise local fixtures, not cloud services.
+
+| Behavior to verify | Command |
+|---|---|
+| Over-budget interpolation preserves the live snapshot | `go test -count=1 ./tests/integration -run '^TestInterpolateBudgetBlocksReload$'` |
+| Invalid provider flags and explicit env prefixes | `go test -count=1 ./cmd/internal/cli -run '^Test(ProviderFlagsRejectInvalidSpecs\|EnvProvider_AcceptsPrefixJSON)$'` |
+| Second YAML document and key collision rejection | `go -C cmd/fastconfgen test -count=1 -run '^Test(DecodeSingleYAML_RejectsSecondDocument\|NormalizeYAMLValue_RejectsCollidingKeys)$'` |
+| Observer isolation and direct panic handling | `go test -count=1 ./observe -run '^TestMulti_(IsolatesChildPanic\|PreservesDirectPanic)$'` |
+
+See the [v1.9.0 checklist](../docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)
+for the corresponding application and CLI changes.
+
 ## v1.8.0 upgrade checks
 
 Run these offline examples and tests in this checkout. The optional S3 example
@@ -16,7 +31,7 @@ uses the local adapter and an in-process SDK endpoint, not a cloud account.
 | Deadline while a writer is busy | `go test . -run '^ExampleHistory_Rollback_timeout$' -v` |
 | Ordered resolver composition, masking, failed rotation | `go run ./examples/secrets` |
 | Single-file load from an `fs.FS` without an OS file | `go test ./tests/integration -run '^TestLoadFileRespectsWithFS$' -v` |
-| S3 constructor with an application-owned client | `bash tools/modules.sh exec go -C providers/s3 run ../../examples/s3/main.go` |
+| S3 constructor with an application-owned client | `python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go` |
 
 For v1.7.0's trigger and polling contracts, run `go test . -run '^TestReloadTrigger'`
 and `go test ./providers/http ./providers/vault -run 'ReportsPollFailureTransitions'`.
@@ -114,7 +129,7 @@ Run the commands from the repository root:
 | [azblob](azblob/README.md) | Load YAML and reuse cached data on HTTP 304 | `go -C providers/azblob run ../../examples/azblob/main.go` |
 | [appconfig](appconfig/README.md) | Data API session and poll-interval cache | `go -C providers/appconfig run ../../examples/appconfig/main.go` |
 | [azappconfig](azappconfig/README.md) | Prefix/label selection, JSON settings and typed loading | `go -C providers/azappconfig run ../../examples/azappconfig/main.go` |
-| [age](age/README.md) | Local age field decryption with an ephemeral identity | `bash tools/modules.sh exec go -C secrets/age run ../../examples/age/main.go` |
+| [age](age/README.md) | Local age field decryption with an ephemeral identity | `python3 tools/fc.py modules exec go -C secrets/age run ../../examples/age/main.go` |
 | [secretmanager](secretmanager/README.md) | Resolve a version and verify CRC32C without printing secrets | `go -C providers/secretmanager run ../../examples/secretmanager/main.go` |
 | [sns](sns/README.md) | SNS/S3 notification and Manager reload before SQS ACK | `go -C integrations/notify/sns run ../../../examples/sns/main.go` |
 | [azservicebus](azservicebus/README.md) | Event Grid filtering and refresh before Complete | `go -C integrations/notify/azservicebus run ../../../examples/azservicebus/main.go` |
@@ -133,11 +148,11 @@ runs these same optional programs:
 
 ```sh
 export GOPROXY=direct
-bash tools/modules.sh exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
-bash tools/modules.sh exec go -C providers/s3 run ../../examples/s3/main.go
-bash tools/modules.sh exec go -C providers/parameterstore run ../../examples/parameterstore/main.go
-bash tools/modules.sh exec go -C providers/gcs run ../../examples/gcs/main.go
-bash tools/modules.sh exec go -C providers/azblob run ../../examples/azblob/main.go
+python3 tools/fc.py modules exec go -C integrations/cli/pflag run ../../../examples/pflag/main.go
+python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go
+python3 tools/fc.py modules exec go -C providers/parameterstore run ../../examples/parameterstore/main.go
+python3 tools/fc.py modules exec go -C providers/gcs run ../../examples/gcs/main.go
+python3 tools/fc.py modules exec go -C providers/azblob run ../../examples/azblob/main.go
 ```
 
 Run the complete local validation suite with `GOPROXY=direct make example`.

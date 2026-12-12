@@ -4,7 +4,7 @@ From the repository root, with the Go version in
 [go.mod](../../integrations/notify/azservicebus/go.mod):
 
 ```sh
-GOPROXY=direct bash tools/modules.sh exec go -C integrations/notify/azservicebus run ../../../examples/azservicebus/main.go
+GOPROXY=direct python3 tools/fc.py modules exec go -C integrations/notify/azservicebus run ../../../examples/azservicebus/main.go
 ```
 
 [main.go](main.go) uses an SDK-compatible local receiver with an EventGridSchema

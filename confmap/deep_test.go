@@ -53,3 +53,28 @@ func TestDeep(t *testing.T) {
 		})
 	}
 }
+
+func TestDeep_StrictPaths(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		before, after any
+		want          string
+	}{
+		{"scalar", 8080, "http", "spec.listener"},
+		{"map", map[string]any{}, 8080, "spec.listener"},
+		{"slice", []any{}, 8080, "spec.listener"},
+		{"strategic list", []any{map[string]any{"name": "api", "port": 8080}},
+			[]any{map[string]any{"name": "api", "port": "http"}}, "spec.listener[].port"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			wrap := func(value any) map[string]any {
+				return map[string]any{"spec": map[string]any{"listener": value}}
+			}
+			opt := confmap.Options{Strict: true, MergeKeys: map[string]string{"spec.listener": "name"}}
+			err := confmap.Deep(wrap(tc.before), wrap(tc.after), opt)
+			if err == nil || !strings.Contains(err.Error(), `at "`+tc.want+`"`) {
+				t.Fatalf("got %v; want exact error path %q", err, tc.want)
+			}
+		})
+	}
+}

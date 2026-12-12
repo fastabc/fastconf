@@ -46,6 +46,11 @@ func checkType(t reflect.Type) error {
 	if err := typeinfo.ValidateFCTags(t); err != nil {
 		return fmt.Errorf("schema: %w", err)
 	}
+	// All generators select JSON fields. Reject defaults the corresponding
+	// runtime bridge cannot inject, including those on collection elements.
+	if _, err := typeinfo.TagDefaultsFor(t, false); err != nil {
+		return fmt.Errorf("schema: %w", err)
+	}
 	return nil
 }
 

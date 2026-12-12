@@ -59,7 +59,7 @@ func main() {
 	}
 	defer func() { _ = ln.Close() }()
 
-	bus := newEventBus()
+	bus := newEventBus(f.maxSSEClients)
 	mgr, err := cli.NewManager[map[string]any](ctx, flags,
 		fastconf.WithWatch(fastconf.Watch{}),
 		fastconf.WithLogger(log),
@@ -112,6 +112,7 @@ func authGate(reloadToken, readToken string) error {
 
 type daemonFlags struct {
 	cli                                           cli.Flags
+	maxSSEClients                                 int
 	addr, reloadToken, readToken, unredactedToken string
 	secretPaths                                   []string
 	showVersion                                   bool
@@ -121,14 +122,20 @@ func parseFlags(args []string, getenv func(string) string, stderr io.Writer) (da
 	var f daemonFlags
 	fs := flag.NewFlagSet("fastconfd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	cli.RegisterDaemonFlags(fs, &f.cli)
+	cli.RegisterLoadFlags(fs, &f.cli)
 	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
+	fs.IntVar(&f.maxSSEClients, "max-sse-clients", defaultMaxSubscribers, "maximum concurrent /events subscribers (positive)")
 	fs.StringVar(&f.addr, "addr", "127.0.0.1:8650", "HTTP listen address")
 	fs.StringVar(&f.reloadToken, "reload-token", "", "shared secret for POST /reload (default $FASTCONFD_RELOAD_TOKEN)")
 	fs.StringVar(&f.readToken, "read-token", "", "shared secret for config, dump and events (default $FASTCONFD_READ_TOKEN)")
 	fs.StringVar(&f.unredactedToken, "unredacted-token", "", "shared secret for plaintext (default $FASTCONFD_UNREDACTED_TOKEN; empty disables plaintext)")
 	fs.Func("secret-path", "dotted path pattern to redact (repeatable; * = one segment, ** = any)", func(v string) error { f.secretPaths = append(f.secretPaths, v); return nil })
 	if err := fs.Parse(args); err != nil {
+		return f, err
+	}
+	if f.maxSSEClients <= 0 {
+		err := errors.New("-max-sse-clients must be positive")
+		_, _ = fmt.Fprintln(stderr, "fastconfd:", err)
 		return f, err
 	}
 	if f.reloadToken == "" {

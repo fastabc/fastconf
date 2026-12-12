@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 
 	"github.com/fastabc/fastconf/codec"
+	"github.com/fastabc/fastconf/confmap"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/internal/fcerr"
 	"github.com/fastabc/fastconf/internal/scan"
@@ -30,12 +31,12 @@ type Manager[T any] struct {
 	// metaKeys caches the combined _meta.yaml + WithMergeKeys table per
 	// _meta.yaml content; owned by the single writer like layerCache.
 	metaKeys metaKeysCache
-	// publishedFingerprint is the input fingerprint of the published state, zero
-	// when unknown; owned by the single writer.
-	publishedFingerprint [32]byte
-	gen                  atomic.Uint64
-	closeOnce            sync.Once
-	closeDone            chan struct{}
+	// acceptedInputFingerprint can advance without a new snapshot when only source
+	// bytes change. Zero disables the shortcut. Owned by the single writer.
+	acceptedInputFingerprint [32]byte
+	snapshotGeneration       atomic.Uint64
+	closeOnce                sync.Once
+	closeDone                chan struct{}
 	// lifetime is canceled exactly once, by Shutdown (or by a failed New /
 	// finished Load); its Done channel is the only close signal.
 	lifetimeCancel context.CancelFunc
@@ -382,8 +383,8 @@ func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 			src:  SourceRef{Path: path, Kind: LayerMerge, Priority: scan.BandFileBase},
 			data: tree,
 		}},
-		strict:    eng.opts.strict,
-		mergeKeys: eng.opts.mergeKeys,
+		strictMerge: eng.opts.strict,
+		mergeKeys:   eng.opts.mergeKeys,
 	}
 	if err := eng.runStages(ctx, p); err != nil {
 		return nil, err
@@ -430,7 +431,7 @@ func readAndDecodeSingleFile(fsys fs.FS, path string) (map[string]any, error) {
 		return nil, fmt.Errorf("%w: %s: not a regular file", ErrProvider, path)
 	}
 	ext := filepath.Ext(path)
-	dec, ok := codec.ByContentType(ext)
+	dec, ok := codec.Lookup(codec.LookupExt(ext))
 	if !ok {
 		return nil, fmt.Errorf("%w: %s: %w: extension %q", ErrDecode, path, codec.ErrUnknownCodec, ext)
 	}
@@ -445,7 +446,7 @@ func readAndDecodeSingleFile(fsys fs.FS, path string) (map[string]any, error) {
 			return nil, fmt.Errorf("%w: %s: %w", ErrDecode, path, err)
 		}
 		if decoded != nil {
-			tree = decoded
+			tree = confmap.DeepClone(decoded)
 		}
 	}
 	return tree, nil

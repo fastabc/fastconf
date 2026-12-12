@@ -3,7 +3,7 @@ module github.com/fastabc/fastconf/policy/opa
 go 1.26.0
 
 require (
-	github.com/fastabc/fastconf v1.8.0
+	github.com/fastabc/fastconf v1.9.0
 	github.com/open-policy-agent/opa v1.22.4
 )
 
