@@ -5,6 +5,15 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [Unreleased]
 
+## [v1.9.0]
+
+### Added
+
+- Cloud notification consumers expose stable low-cardinality names for
+  reload and provider-event diagnostics.
+- `transform.InterpolateWithLimit` controls the cumulative positive byte
+  growth of substitutions without changing the shape of `InterpolateOptions`.
+
 ### Fixed
 
 - JSON defaults and typed hooks agree on folded field names, including Unicode
@@ -22,11 +31,26 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
   collection-element defaults and enum labels that cannot round-trip.
 - HTTP and Vault watchers that cannot resume a nonempty cursor mark the first
   delivered change as a gap. The normal initial subscription is unchanged.
+- Serialize the first render and reconcile updates during registration.
+  Cancel context-aware hooks when the worker stops, and avoid logging webhook
+  URLs or draining unbounded responses.
+- Bound fastconfd event stream admission and writes, send idle heartbeats, and
+  keep slow streams from interfering with short requests.
+- Preserve literal Consul/Vault key paths, avoid invalidating a newly rotated
+  Vault token on a stale response, and bound error-response cleanup.
+- Limit interpolation expansion and reduce allocations in interpolation and
+  deep merging. Failed transforms leave the last published snapshot intact.
+- Reject ambiguous fastconfgen YAML input and malformed provider CLI JSON,
+  honor environment prefixes, and remove the unused validate plaintext flag.
+- Isolate notification and observer callback failures without weakening the
+  established public Go API or existing provider option defaults.
 
 ### Tooling
 
 - API checks compare against v1.8.0 by default and reject missing or renamed
   published modules before comparing public Go symbols.
+- Repository checks and release packaging now use the unified Python tooling
+  entry point; public Make targets are unchanged.
 
 ## [v1.8.0]
 

@@ -5,6 +5,6 @@ module github.com/fastabc/fastconf/integrations/cli/pflag
 go 1.26.0
 
 require (
-	github.com/fastabc/fastconf v1.8.0
+	github.com/fastabc/fastconf v1.9.0
 	github.com/spf13/pflag v1.1.0
 )

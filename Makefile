@@ -8,7 +8,7 @@ ifneq ($(MAKECMDGOALS),example-optional)
 export GOWORK := off
 endif
 export GOFLAGS := $(GOFLAGS) -mod=readonly
-VERSION ?= v1.8.0
+VERSION ?= v1.9.0
 API_VERSION ?= $(VERSION)
 BASE ?= v1.8.0
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0

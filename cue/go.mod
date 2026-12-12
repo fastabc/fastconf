@@ -7,7 +7,7 @@ go 1.26.0
 
 require (
 	cuelang.org/go v0.18.0
-	github.com/fastabc/fastconf v1.8.0
+	github.com/fastabc/fastconf v1.9.0
 )
 
 require (
