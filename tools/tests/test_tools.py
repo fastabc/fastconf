@@ -422,6 +422,7 @@ class ReleaseTest(RepoFixture):
             self.cli("release", "v1.0.0", "--dry-run", code=None)
         self.write("CHANGELOG.md", changelog)
         self.assertEqual(self.cli("release", "v1.0.0", "--dry-run").splitlines(), ["v1.0.0", "sub/v1.0.0"])
+        self.cli("release", "v1.0.0", "--p", code=2)
         self.assertEqual(self.git("tag"), "")
         self.cli("release", "v1.0.0")
         self.cli("release", "v1.0.0")

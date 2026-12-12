@@ -622,7 +622,7 @@ def release_notes(changelog, version):
 
 
 def release(*args):
-    parser = argparse.ArgumentParser(prog="fc.py release")
+    parser = argparse.ArgumentParser(prog="fc.py release", allow_abbrev=False)
     parser.add_argument("version", type=version)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--push", action="store_true")
