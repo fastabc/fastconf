@@ -174,11 +174,28 @@ func awaitSignal[T any](t *testing.T, ctx context.Context, ch <-chan T, what str
 }
 
 func TestConsumerRecoversFromRedelivery(t *testing.T) {
+	testRedelivery(t, false)
+}
+
+func TestConsumer_OnErrorPanicRecovered(t *testing.T) {
+	testRedelivery(t, true)
+}
+
+func testRedelivery(t *testing.T, panicOnError bool) {
+	t.Helper()
 	q := &fakeQueue{messages: make(chan string, 1), ack: make(chan struct{}, 1)}
 	reported := make(chan error, 1)
-	c, err := New(Config{QueueURL: "q", Source: S3, Bucket: "b", Key: "app +.json", OnError: func(e error) { reported <- e }}, q)
+	c, err := New(Config{QueueURL: "q", Source: S3, Bucket: "b", Key: "app +.json", OnError: func(e error) {
+		reported <- e
+		if panicOnError {
+			panic("callback failed")
+		}
+	}}, q)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if c.Name() != "sns" {
+		t.Fatalf("Name = %q", c.Name())
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

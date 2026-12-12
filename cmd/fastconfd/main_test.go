@@ -15,6 +15,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"testing/synctest"
 	"time"
 
 	"github.com/fastabc/fastconf"
@@ -42,7 +43,7 @@ func newTestServer(t *testing.T) (*server, func()) {
 	mfs := fstest.MapFS{
 		"conf.d/base/00.yaml": &fstest.MapFile{Data: []byte("a: 1\nnested:\n  k: v\n")},
 	}
-	bus := newEventBus()
+	bus := newEventBus(defaultMaxSubscribers)
 	mgr, err := fastconf.New[map[string]any](context.Background(),
 		fastconf.WithFS(mfs),
 		fastconf.WithObserver(bus),
@@ -323,7 +324,7 @@ func TestServer_ConfigRedactsByDefault(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = mgr.Close() }()
-	s := newServer(serverConfig{mgr: mgr, bus: newEventBus()})
+	s := newServer(serverConfig{mgr: mgr, bus: newEventBus(defaultMaxSubscribers)})
 	s.unredactedToken = "plain-secret"
 	mux := s.routes()
 	get := func(target, token string) *httptest.ResponseRecorder {
@@ -369,7 +370,7 @@ func TestServer_ReloadErrorNotEchoed(t *testing.T) {
 	defer func() { _ = mgr.Close() }()
 	p.LoadErr = errors.New("dial tcp 10.0.0.9:8500")
 	var logs bytes.Buffer
-	s := newServer(serverConfig{mgr: mgr, bus: newEventBus(), reloadToken: "reload-secret", log: slog.New(slog.NewTextHandler(&logs, nil))})
+	s := newServer(serverConfig{mgr: mgr, bus: newEventBus(defaultMaxSubscribers), reloadToken: "reload-secret", log: slog.New(slog.NewTextHandler(&logs, nil))})
 	req := httptest.NewRequest(http.MethodPost, "/reload", nil)
 	req.Header.Set("X-Reload-Token", "reload-secret")
 	rr := httptest.NewRecorder()
@@ -404,7 +405,7 @@ func TestServer_DumpErrorNotEchoed(t *testing.T) {
 	for _, format := range []string{"json", "yaml"} {
 		t.Run(format, func(t *testing.T) {
 			var logs bytes.Buffer
-			s := newServer(serverConfig{mgr: mgr, bus: newEventBus(), log: slog.New(slog.NewTextHandler(&logs, nil))})
+			s := newServer(serverConfig{mgr: mgr, bus: newEventBus(defaultMaxSubscribers), log: slog.New(slog.NewTextHandler(&logs, nil))})
 			req := httptest.NewRequest(http.MethodGet, "/dump?format="+format, nil)
 			rr := httptest.NewRecorder()
 			s.routes().ServeHTTP(rr, req)
@@ -465,4 +466,146 @@ func TestServer_ShutdownEndsIdleEventStream(t *testing.T) {
 	if body, err := io.ReadAll(resp.Body); err != nil || len(body) != 0 {
 		t.Fatalf("stream ended with %q, %v", body, err)
 	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines []time.Time
+}
+
+func (w *deadlineRecorder) SetWriteDeadline(at time.Time) error {
+	w.deadlines = append(w.deadlines, at)
+	return nil
+}
+
+func TestServer_EventsKeepalive(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := newServer(serverConfig{bus: newEventBus(defaultMaxSubscribers)})
+		req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/events", nil)
+		rr := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+		start := time.Now()
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			s.routes().ServeHTTP(rr, req)
+		}()
+		synctest.Wait()
+		time.Sleep(25 * time.Second)
+		synctest.Wait()
+		s.stopStreams()
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("directly mounted stream did not stop")
+		}
+		if !rr.Flushed || rr.Body.String() != ": keepalive\n\n" {
+			t.Fatalf("heartbeat = %q", rr.Body)
+		}
+		want := []time.Time{start.Add(15 * time.Second), {}, start.Add(40 * time.Second), {}}
+		if len(rr.deadlines) != len(want) {
+			t.Fatalf("write deadlines: %v", rr.deadlines)
+		}
+		for i, deadline := range rr.deadlines {
+			if !deadline.Equal(want[i]) {
+				t.Fatalf("deadline[%d]=%v, want %v", i, deadline, want[i])
+			}
+		}
+	})
+}
+
+func TestServer_DeadlinesAndLifecycle(t *testing.T) {
+	s := newServer(serverConfig{bus: newEventBus(defaultMaxSubscribers)})
+	stop := s.stopping
+	if stop == nil {
+		t.Error("routes have no shutdown signal")
+	}
+	srv := s.httpServer("")
+	if srv.WriteTimeout != 15*time.Second {
+		t.Errorf("write timeout = %v", srv.WriteTimeout)
+	}
+	if s.stopping != stop {
+		t.Error("httpServer replaced the existing shutdown signal")
+	}
+	if err := srv.Shutdown(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestServer_ReloadBodyBudget(t *testing.T) {
+	s, closeManager := newTestServer(t)
+	defer closeManager()
+	s.reloadToken = "reload"
+	for _, tc := range []struct {
+		name    string
+		size    int
+		unknown bool
+		want    int
+	}{
+		{"limit", 4096, false, 200}, {"too large", 4097, false, 413}, {"unknown length", 4097, true, 413},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "/reload", strings.NewReader(strings.Repeat(" ", tc.size)))
+			if tc.unknown {
+				req.ContentLength = -1
+			}
+			req.Header.Set("X-Reload-Token", s.reloadToken)
+			rr := httptest.NewRecorder()
+			s.routes().ServeHTTP(rr, req)
+			if rr.Code != tc.want {
+				t.Fatalf("status=%d, want %d", rr.Code, tc.want)
+			}
+		})
+	}
+}
+
+func TestParseFlags_MaxSSEClients(t *testing.T) {
+	for _, value := range []string{"0", "-1", "1"} {
+		_, err := parseFlags([]string{"-max-sse-clients", value}, func(string) string { return "" }, io.Discard)
+		if (err == nil) != (value == "1") {
+			t.Errorf("limit %q: %v", value, err)
+		}
+	}
+}
+
+func TestServer_EventsSubscriberLimit(t *testing.T) {
+	bus := newEventBus(1)
+	s := newServer(serverConfig{bus: bus, readToken: "fixture"})
+	srv := httptest.NewUnstartedServer(nil)
+	srv.Config = s.httpServer("")
+	srv.Start()
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	open := func(token string, want int) *http.Response {
+		t.Helper()
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, srv.URL+"/events", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("X-Config-Token", token)
+		resp, err := srv.Client().Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if resp.StatusCode != want {
+			_ = resp.Body.Close()
+			t.Fatalf("status %d, want %d", resp.StatusCode, want)
+		}
+		return resp
+	}
+	first := open(s.readToken, http.StatusOK)
+	defer func() { _ = first.Body.Close() }()
+	_ = open("", http.StatusUnauthorized).Body.Close()
+	excess := open(s.readToken, http.StatusServiceUnavailable)
+	_ = excess.Body.Close()
+	if excess.Header.Get("Retry-After") != "5" || excess.Header.Get("Content-Type") == "text/event-stream" {
+		t.Fatalf("over-capacity response headers: %v", excess.Header)
+	}
+	_ = first.Body.Close()
+	testutil.WaitFor(t, func() bool {
+		bus.mu.Lock()
+		defer bus.mu.Unlock()
+		return len(bus.subs) == 0
+	}, time.Second, "SSE slot released")
+	_ = open(s.readToken, http.StatusOK).Body.Close()
 }

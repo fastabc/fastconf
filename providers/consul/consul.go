@@ -88,7 +88,7 @@ func WithDatacenter(dc string) Option { return func(pr *Provider) { pr.dc = dc }
 func WithWait(d time.Duration) Option { return func(pr *Provider) { pr.wait = d } }
 
 // WithMaxBodyBytes limits the successful KV response body. Zero restores the 4 MiB default; an
-// oversized response is rejected before JSON decoding.
+// oversized response is rejected before JSON decoding. New rejects negative limits.
 func WithMaxBodyBytes(n int64) Option { return func(pr *Provider) { pr.maxBodyBytes = n } }
 
 // WithClient injects an alternate HTTP client. The caller must enforce redirect and credential
@@ -103,10 +103,10 @@ func WithErrorHandler(fn func(error)) Option { return func(pr *Provider) { pr.on
 // slashes are normalised).
 func New(addr, prefix string, opts ...Option) (*Provider, error) {
 	if addr == "" {
-		return nil, errors.New("consul: addr is empty")
+		return nil, errors.New("fastconf/consul: addr is empty")
 	}
 	if _, err := url.Parse(addr); err != nil {
-		return nil, fmt.Errorf("consul: invalid addr: %w", err)
+		return nil, fmt.Errorf("fastconf/consul: invalid addr: %w", err)
 	}
 	prefix = strings.Trim(prefix, "/")
 	p := &Provider{
@@ -125,13 +125,16 @@ func New(addr, prefix string, opts ...Option) (*Provider, error) {
 		}
 	}
 	if p.client == nil {
-		return nil, errors.New("consul: client must not be nil")
+		return nil, errors.New("fastconf/consul: client must not be nil")
 	}
 	if p.wait < 0 {
-		return nil, errors.New("consul: wait must not be negative")
+		return nil, errors.New("fastconf/consul: wait must not be negative")
 	}
 	if p.maxBodyBytes < 0 {
-		return nil, errors.New("consul: maxBodyBytes must not be negative")
+		return nil, errors.New("fastconf/consul: maxBodyBytes must not be negative")
+	}
+	if p.maxBodyBytes == 0 {
+		p.maxBodyBytes = contracts.DefaultMaxBodyBytes
 	}
 	if p.name == "" {
 		host := strings.TrimPrefix(strings.TrimPrefix(p.addr, "https://"), "http://")
@@ -141,7 +144,7 @@ func New(addr, prefix string, opts ...Option) (*Provider, error) {
 		p.name = fmt.Sprintf("consul://%s/%s", host, prefix)
 	}
 	if p.mode == ModeBlob && p.codec == nil {
-		return nil, errors.New("consul: ModeBlob requires WithCodec")
+		return nil, errors.New("fastconf/consul: ModeBlob requires WithCodec")
 	}
 	return p, nil
 }
@@ -163,7 +166,7 @@ func (p *Provider) Load(ctx context.Context) (contracts.Snapshot, error) {
 	defer p.loadGate.Release()
 	m, idx, err := p.loadMap(ctx)
 	if err != nil {
-		return contracts.Snapshot{}, support.SafeError("consul: load failed", err)
+		return contracts.Snapshot{}, support.SafeError("fastconf/consul: load failed", err)
 	}
 	var rev string
 	if idx > 0 {
@@ -222,7 +225,7 @@ func (p *Provider) watchLoop(ctx context.Context, out chan<- contracts.Event, in
 			if ctx.Err() != nil {
 				return
 			}
-			reporter.Report(ctx, support.SafeError("consul: watch failed", err))
+			reporter.Report(ctx, support.SafeError("fastconf/consul: watch failed", err))
 			if !backoff.Wait(ctx, 0, 0) {
 				return
 			}
@@ -279,7 +282,7 @@ func (p *Provider) doKVRequest(ctx context.Context, index uint64, keysOnly bool)
 	}
 	// Blob queries retain the exact key as well as child documents. decode
 	// filters sibling prefixes in either mode, even if a server returns them.
-	u := fmt.Sprintf("%s/v1/kv/%s?recurse=true", p.addr, prefix)
+	u := fmt.Sprintf("%s/v1/kv/%s?recurse=true", p.addr, providerhttp.EscapePath(prefix))
 	if keysOnly {
 		u += "&keys=true"
 	}
@@ -312,15 +315,15 @@ func (p *Provider) fetch(ctx context.Context, index uint64) ([]kvPair, uint64, e
 		return nil, parseIndex(resp.Header.Get("X-Consul-Index")), nil
 	default:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return nil, 0, fmt.Errorf("consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return nil, 0, fmt.Errorf("fastconf/consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 	body, err := support.ReadAllMax(resp.Body, p.maxBodyBytes)
 	if err != nil {
-		return nil, 0, fmt.Errorf("consul: read body: %w", err)
+		return nil, 0, fmt.Errorf("fastconf/consul: read body: %w", err)
 	}
 	var pairs []kvPair
 	if err := json.Unmarshal(body, &pairs); err != nil {
-		return nil, 0, fmt.Errorf("consul: decode: %w", err)
+		return nil, 0, fmt.Errorf("fastconf/consul: decode: %w", err)
 	}
 	return pairs, parseIndex(resp.Header.Get("X-Consul-Index")), nil
 }
@@ -339,7 +342,7 @@ func (p *Provider) watchIndex(ctx context.Context, index uint64) (uint64, error)
 		return parseIndex(resp.Header.Get("X-Consul-Index")), nil
 	default:
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return 0, fmt.Errorf("consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+		return 0, fmt.Errorf("fastconf/consul: status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
 }
 
@@ -366,7 +369,7 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 			}
 			raw, err := base64.StdEncoding.DecodeString(kv.Value)
 			if err != nil {
-				return nil, fmt.Errorf("consul: base64 %s: %w", kv.Key, err)
+				return nil, fmt.Errorf("fastconf/consul: base64 %s: %w", kv.Key, err)
 			}
 			tree, err := p.codec.Decode(raw)
 			if err != nil {
@@ -388,7 +391,7 @@ func (p *Provider) decode(pairs []kvPair) (map[string]any, error) {
 		}
 		val, err := base64.StdEncoding.DecodeString(kv.Value)
 		if err != nil {
-			return nil, fmt.Errorf("consul: base64 %s: %w", kv.Key, err)
+			return nil, fmt.Errorf("fastconf/consul: base64 %s: %w", kv.Key, err)
 		}
 		confmap.Set(out, strings.Split(key, "/"), string(val))
 	}

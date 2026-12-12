@@ -361,6 +361,8 @@ dsn: "postgres://${DB_USER:app}@${DB_HOST:localhost}/app"
 value. Field references resolve recursively with cycle/depth checks. Env values
 are not expanded twice. Put defaults needed by references in a base layer;
 literal `default` tags are injected after interpolation and secret resolution.
+Each transform call allows 16 MiB of cumulative substitution growth by default.
+Use `transform.InterpolateWithLimit(opts, bytes)` to set a different budget.
 
 `WithSecretResolver` chains resolvers in registration order; the first
 recognizer handles a reference. `PrefixSecretResolver` wraps an application

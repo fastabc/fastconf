@@ -63,7 +63,7 @@ func WithClient(c Doer) Option { return func(pr *Provider) { pr.client = c } }
 func WithInterval(d time.Duration) Option { return func(pr *Provider) { pr.interval = d } }
 
 // WithMaxBodyBytes limits successful response bodies. Zero restores the 4 MiB default. The reader
-// consumes one extra byte to reject truncation.
+// consumes one extra byte to reject truncation. New rejects negative limits.
 func WithMaxBodyBytes(n int64) Option { return func(pr *Provider) { pr.maxBodyBytes = n } }
 
 // WithHeader adds a static request header (Bearer tokens, tenant IDs, ...). Multiple calls
@@ -277,6 +277,7 @@ func (p *Provider) fetch(ctx context.Context, generation uint64) (body []byte, e
 		}
 		return b, resp.Header.Get("ETag"), resp.Header.Get("Content-Type"), false, nil
 	default:
+		providerhttp.DrainError(resp)
 		return nil, "", "", false, fmt.Errorf("fastconf/http: unexpected status %d", resp.StatusCode)
 	}
 }

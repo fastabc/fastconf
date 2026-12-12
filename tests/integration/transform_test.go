@@ -199,3 +199,25 @@ func TestInterpolateTransform_EndToEnd(t *testing.T) {
 		t.Fatal(st.Value())
 	}
 }
+
+func TestInterpolateBudgetBlocksReload(t *testing.T) {
+	type config struct {
+		Label string `json:"label"`
+	}
+	opts := transform.InterpolateOptions{Lookup: func(string) (string, bool) { return "value", true }}
+	m, err := fastconf.New[config](t.Context(), fastconf.WithFS(transformFS("label: initial\n")),
+		fastconf.WithTransform(transform.InterpolateWithLimit(opts, 1)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	before := m.Snapshot()
+	err = m.Reload(t.Context(), fastconf.WithOverride(map[string]any{"label": "${A}${A}"}))
+	if !errors.Is(err, fastconf.ErrTransform) || m.Snapshot() != before || m.Get().Label != "initial" {
+		t.Fatalf("failed reload changed snapshot or returned wrong error: %v, %v", m.Get(), err)
+	}
+	err = m.Reload(t.Context(), fastconf.WithOverride(map[string]any{"label": "${A}"}))
+	if err != nil || m.Get().Label != "value" {
+		t.Fatalf("next reload did not receive a fresh budget: %v, %v", m.Get(), err)
+	}
+}

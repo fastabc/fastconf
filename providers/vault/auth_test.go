@@ -85,7 +85,7 @@ func TestWithRenewBeforeZeroDisablesSession(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := p.ensureToken(context.Background()); err != nil {
+	if _, err := p.ensureToken(context.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ch, err := p.Watch(context.Background(), "")

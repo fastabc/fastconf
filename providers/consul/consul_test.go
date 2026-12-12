@@ -382,3 +382,28 @@ func TestBlobSnapshotOwnsDecodedTree(t *testing.T) {
 		t.Fatal("snapshot writes modified decoder tree")
 	}
 }
+
+func TestConsulLiteralPathAndBlockingQuery(t *testing.T) {
+	const prefix = "team A/50% off/edition#2?"
+	do := consulDoerFunc(func(r *nethttp.Request) (*nethttp.Response, error) {
+		want := "/agent/v1/kv/team%20A/50%25%20off/edition%232%3F/"
+		q := r.URL.Query()
+		if r.URL.EscapedPath() != want || r.URL.Fragment != "" || q.Get("recurse") != "true" || q.Get("dc") != "east office" {
+			t.Errorf("path=%q query=%v", r.URL.EscapedPath(), q)
+		}
+		if q.Has("keys") && (q.Get("keys") != "true" || q.Get("index") != "7" || q.Get("wait") != "3s") {
+			t.Errorf("blocking query=%v", q)
+		}
+		return &nethttp.Response{StatusCode: 200, Header: nethttp.Header{"X-Consul-Index": []string{"7"}}, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	})
+	p, err := New("https://consul.invalid/agent", prefix, WithClient(do), WithWait(3*time.Second), WithDatacenter("east office"), WithMaxBodyBytes(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if rev, err := p.watchIndex(t.Context(), 7); err != nil || rev != 7 {
+		t.Fatalf("watch: %d %v", rev, err)
+	}
+}

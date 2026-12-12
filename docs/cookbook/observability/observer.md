@@ -38,7 +38,7 @@ Error level and skipped; the reload and later observers are unaffected.
 | Helper in `observe` | Purpose |
 |---|---|
 | `Func(fn)` | Adapt a function |
-| `Multi(obs...)` | Fan out in order |
+| `Multi(obs...)` | Fan out in order. After all children run, re-panic with the first recovered panic so Manager or `Async` can report it. |
 | `Async(obs, capacity, opts...)` | Bounded queue with one consumer goroutine, `WithPanicHandler` and `Shutdown(ctx)` |
 | `JSONLines(w)` | One audit JSON line per commit, not per failure; includes `reason` and the bounded `trigger` |
 | `Metrics(sink)` | Translate lifecycle events to metric calls |

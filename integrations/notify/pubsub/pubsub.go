@@ -32,7 +32,7 @@ type Config struct {
 
 	RefreshTimeout time.Duration // Default 30s; must fit within SDK lease extension.
 	// OnError reports parsing, refresh and callback cancellation errors.
-	// Nil uses slog. Calls may overlap; the handler must not block or panic.
+	// Nil uses slog. Calls may overlap; do not block. Panics are recovered.
 	// SDK Ack/Nack calls are asynchronous and do not report errors here.
 	OnError func(error)
 }
@@ -49,6 +49,9 @@ type Consumer struct {
 	cfg        Config
 	subscriber API
 }
+
+// Name identifies the notification transport without disclosing resource names.
+func (*Consumer) Name() string { return "pubsub" }
 
 // New validates source selection and borrows the configured subscriber.
 // The application owns its lifecycle; cloud resources must already exist.
@@ -122,12 +125,7 @@ func (c *Consumer) Run(ctx context.Context, refresh func(context.Context) error)
 			err = messageCtx.Err()
 		}
 		if err != nil {
-			safe := &operationError{"process", err}
-			if c.cfg.OnError != nil {
-				c.cfg.OnError(safe)
-			} else {
-				slog.Warn("fastconf notification error", "error", safe)
-			}
+			c.report("process", err)
 			msg.Nack()
 			return
 		}
@@ -176,6 +174,21 @@ func match(cfg Config, msg *sdk.Message) (bool, error) {
 	// Test messages, rotation requests and future event types do not prove that
 	// readable configuration changed. Periodic reload remains the fallback.
 	return false, nil
+}
+
+func (c *Consumer) report(operation string, err error) {
+	safe := &operationError{operation, err}
+	if c.cfg.OnError == nil {
+		slog.Warn("fastconf notification error", "error", safe)
+		return
+	}
+	defer func() {
+		if recover() != nil {
+			// Neither the callback's panic value nor the unwrapped cause is safe to log.
+			slog.Error("fastconf notification OnError panicked", "error", safe.Error())
+		}
+	}()
+	c.cfg.OnError(safe)
 }
 
 type operationError struct {

@@ -217,6 +217,12 @@ policies run before publication; see [field semantics](../cookbook/processing/fi
 UnknownWarn uses the configured logger, whose default discards output. Production
 struct examples select UnknownError; permissive callers must supply WithLogger.
 
+`transform.Env` and `transform.Interpolate` limit cumulative positive substitution
+growth to 16 MiB per invocation, including intermediate reference expansions.
+`transform.InterpolateWithLimit` accepts a byte budget (zero selects the default;
+negative limits fail). Exceeding the budget leaves the input tree unchanged and
+fails the transform stage. See [interpolation](../cookbook/processing/interpolation.md).
+
 Resolver-sensitive path changes publish a new immutable snapshot even when the
 typed hash is unchanged. Such commits refresh source/provenance metadata, advance
 generation/history and emit Committed with an empty value diff. Value subscribers

@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	nethttp "net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -494,6 +496,110 @@ func TestAppRoleDoesNotReplaySecretOnRedirect(t *testing.T) {
 			}
 			if requests.Load() != 0 {
 				t.Fatal("AppRole body replayed across origins")
+			}
+		})
+	}
+}
+
+type kvClientFunc func(*nethttp.Request) (*nethttp.Response, error)
+
+func (f kvClientFunc) Do(r *nethttp.Request) (*nethttp.Response, error) { return f(r) }
+
+func TestVaultLiteralPathsAcrossReaders(t *testing.T) {
+	paths := []string{
+		"/agent/v1/team%20A/KV%25/data/edition%232%3F/book%201",
+		"/agent/v1/team%20A/KV%25/metadata/edition%232%3F/book%201",
+		"/agent/v1/team%20A/KV%25/data/edition%25/book%201",
+	}
+	client := kvClientFunc(func(r *nethttp.Request) (*nethttp.Response, error) {
+		if len(paths) == 0 || r.URL.EscapedPath() != paths[0] || r.URL.Fragment != "" || r.URL.RawQuery != "" {
+			t.Errorf("path=%q", r.URL.EscapedPath())
+		}
+		if len(paths) > 0 {
+			paths = paths[1:]
+		}
+		return &nethttp.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(`{"data":{"data":{"title":"ok"},"current_version":2}}`))}, nil
+	})
+	p, err := New("https://vault.invalid/agent", "edition#2?/book 1", "fixture", WithClient(client), WithMount("/team A/KV%/"), WithMaxBodyBytes(0))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = p.Load(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := p.readMetadataVersion(t.Context()); err != nil || got != 2 {
+		t.Fatalf("metadata=%d err=%v", got, err)
+	}
+	resolver, err := NewResolver("https://vault.invalid/agent", "fixture", WithClient(client), WithMount("/team A/KV%/"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := resolver.Resolve(t.Context(), "edition%/book 1#title"); err != nil || got != "ok" || len(paths) > 0 {
+		t.Fatalf("resolver=%q err=%v remaining=%d", got, err, len(paths))
+	}
+}
+
+func TestVaultStale403DoesNotClearRotatedToken(t *testing.T) {
+	for _, first := range []string{"data", "metadata"} {
+		t.Run(first, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+			defer cancel()
+			inFlight, release := make(chan struct{}), make(chan struct{})
+			var calls, logins atomic.Int32
+			client := kvClientFunc(func(r *nethttp.Request) (*nethttp.Response, error) {
+				n := calls.Add(1)
+				if n == 1 {
+					close(inFlight)
+					select {
+					case <-release:
+					case <-ctx.Done():
+						return nil, ctx.Err()
+					}
+				}
+				code := 200
+				if n <= 2 {
+					code = 403
+				}
+				if (n <= 2 && r.Header.Get("X-Vault-Token") != "initial") || (n > 2 && r.Header.Get("X-Vault-Token") != "renewed") {
+					t.Errorf("unexpected token generation at request %d", n)
+				}
+				return &nethttp.Response{StatusCode: code, Body: io.NopCloser(strings.NewReader(`{"data":{"data":{"title":"ok"},"current_version":2}}`))}, nil
+			})
+			auth := AuthFunc(func(context.Context) (string, time.Duration, error) { logins.Add(1); return "renewed", time.Hour, nil })
+			p, err := New("https://vault.invalid", "book", "initial", WithAuth(auth), WithClient(client))
+			if err != nil {
+				t.Fatal(err)
+			}
+			read := func(data bool) error {
+				if data {
+					_, err := p.Load(ctx)
+					return err
+				}
+				_, err := p.readMetadataVersion(ctx)
+				return err
+			}
+			done := make(chan error, 1)
+			go func() { done <- read(first == "data") }()
+			select {
+			case <-inFlight:
+			case <-ctx.Done():
+				t.Fatal("first request did not start")
+			}
+			err = read(first != "data")
+			close(release)
+			if err != nil {
+				t.Fatal(err)
+			}
+			select {
+			case err = <-done:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case <-ctx.Done():
+				t.Fatal("retry did not finish")
+			}
+			if logins.Load() != 1 || calls.Load() != 4 {
+				t.Fatalf("logins=%d calls=%d", logins.Load(), calls.Load())
 			}
 		})
 	}

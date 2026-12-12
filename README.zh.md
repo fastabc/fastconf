@@ -331,6 +331,8 @@ dsn: "postgres://${DB_USER:app}@${DB_HOST:localhost}/app"
 `${VAR:default}` 提供环境变量兜底，`${VAR:?message}` 要求非空值；字段引用递归解析，
 带有环与深度检查。环境变量的值不二次展开。被引用的默认值应放在 base 层，
 字面量 `default` 标签在插值与 secret 解析之后注入。
+每次插值默认允许各次替换累计新增 16 MiB；可用
+`transform.InterpolateWithLimit(opts, bytes)` 调整预算。
 
 `WithSecretResolver` 按注册顺序串联 resolver，由第一个识别者处理引用；
 `PrefixSecretResolver` 可将应用函数包装为 `kms://` 等前缀 resolver。

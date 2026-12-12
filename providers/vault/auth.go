@@ -45,20 +45,20 @@ func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
 		url := fmt.Sprintf("%s/v1/auth/approle/login", addr)
 		req, err := nethttp.NewRequestWithContext(ctx, nethttp.MethodPost, url, bytes.NewReader(buf))
 		if err != nil {
-			return "", 0, support.SafeError("approle: request failed", err)
+			return "", 0, support.SafeError("fastconf/vault: approle: request failed", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
 		resp, err := client.Do(req)
 		if err != nil {
-			return "", 0, support.SafeError("approle: request failed", err)
+			return "", 0, support.SafeError("fastconf/vault: approle: request failed", err)
 		}
 		defer func() { _ = resp.Body.Close() }()
 		raw, err := support.ReadAllMax(resp.Body, 64<<10)
 		if err != nil {
-			return "", 0, support.SafeError("approle: read failed", err)
+			return "", 0, support.SafeError("fastconf/vault: approle: read failed", err)
 		}
 		if resp.StatusCode != nethttp.StatusOK {
-			return "", 0, support.SafeError(fmt.Sprintf("approle: status %d", resp.StatusCode), errors.New(string(raw)))
+			return "", 0, support.SafeError(fmt.Sprintf("fastconf/vault: approle: status %d", resp.StatusCode), errors.New(string(raw)))
 		}
 		var out struct {
 			Auth struct {
@@ -67,10 +67,10 @@ func AppRoleAuth(addr, roleID, secretID string, client Doer) Auth {
 			} `json:"auth"`
 		}
 		if err := json.Unmarshal(raw, &out); err != nil {
-			return "", 0, support.SafeError("approle: decode failed", err)
+			return "", 0, support.SafeError("fastconf/vault: approle: decode failed", err)
 		}
 		if out.Auth.ClientToken == "" {
-			return "", 0, errors.New("approle: empty client_token")
+			return "", 0, errors.New("fastconf/vault: approle: empty client_token")
 		}
 		return out.Auth.ClientToken, time.Duration(out.Auth.LeaseDuration) * time.Second, nil
 	})
@@ -145,28 +145,29 @@ func (p *Provider) renewLoop(ctx context.Context, publish func(contracts.Event) 
 	}
 }
 
-// ensureToken is invoked by Load/Watch lazily to perform the first Login when WithAuth was used.
-func (p *Provider) ensureToken(ctx context.Context) error {
-	if p.auth == nil {
-		return nil
-	}
-	if p.loadToken() != "" {
-		return nil
+// ensureToken returns the exact token to attach to a request. A concurrent
+// 403 cannot wipe a token between this check and a separate header read.
+func (p *Provider) ensureToken(ctx context.Context) (string, error) {
+	if tok := p.loadToken(); tok != "" || p.auth == nil {
+		return tok, nil
 	}
 	if err := p.loginGate.Acquire(ctx); err != nil {
-		return err
+		return "", err
 	}
 	defer p.loginGate.Release()
-	if p.loadToken() != "" {
-		return nil
+	if tok := p.loadToken(); tok != "" {
+		return tok, nil
 	}
 	tok, ttl, err := p.auth.Login(ctx)
 	if err != nil {
-		return support.SafeError("vault: auth login failed", err)
+		return "", support.SafeError("fastconf/vault: auth login failed", err)
+	}
+	if tok == "" {
+		return "", errors.New("fastconf/vault: auth login returned an empty token")
 	}
 	p.mu.Lock()
 	p.token = tok
 	p.mu.Unlock()
 	p.tokenTTL.Store(int64(ttl))
-	return nil
+	return tok, nil
 }

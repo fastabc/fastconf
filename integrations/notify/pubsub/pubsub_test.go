@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,7 +81,8 @@ func TestSourceFilters(t *testing.T) {
 // Message with a value whose unexported acknowledgement handler is nil.
 type broker struct {
 	pb.UnimplementedSubscriberServer
-	settled chan bool
+	settled  chan bool
+	receipts []string
 }
 
 func (b *broker) Acknowledge(context.Context, *pb.AcknowledgeRequest) (*emptypb.Empty, error) {
@@ -99,8 +101,14 @@ func (b *broker) StreamingPull(stream pb.Subscriber_StreamingPullServer) error {
 	if _, err := stream.Recv(); err != nil {
 		return err
 	}
-	if err := stream.Send(&pb.StreamingPullResponse{ReceivedMessages: []*pb.ReceivedMessage{{AckId: "receipt", Message: &pb.PubsubMessage{MessageId: "event", Data: []byte(`{}`), Attributes: map[string]string{"eventType": "OBJECT_FINALIZE", "bucketId": "b", "objectId": "app.json"}}}}}); err != nil {
-		return err
+	for _, id := range b.receipts {
+		msg := &pb.ReceivedMessage{AckId: id, Message: &pb.PubsubMessage{
+			MessageId: id, Data: []byte("{}"),
+			Attributes: map[string]string{"eventType": "OBJECT_FINALIZE", "bucketId": "b", "objectId": "app.json"},
+		}}
+		if err := stream.Send(&pb.StreamingPullResponse{ReceivedMessages: []*pb.ReceivedMessage{msg}}); err != nil {
+			return err
+		}
 	}
 	for {
 		req, err := stream.Recv()
@@ -118,26 +126,37 @@ func (b *broker) StreamingPull(stream pb.Subscriber_StreamingPullServer) error {
 	}
 }
 
+func testSubscriber(t *testing.T, ctx context.Context, receipts ...string) (*sdk.Subscriber, *broker) {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := grpc.NewServer()
+	peer := &broker{settled: make(chan bool, 8), receipts: receipts}
+	pb.RegisterSubscriberServer(server, peer)
+	go func() { _ = server.Serve(listener) }()
+	t.Cleanup(server.Stop)
+	client, err := sdk.NewClient(ctx, "p", option.WithEndpoint(listener.Addr().String()), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := client.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	sub := client.Subscriber("s")
+	sub.ReceiveSettings.NumGoroutines = 1
+	sub.ReceiveSettings.MaxOutstandingMessages = 1
+	return sub, peer
+}
+
 func TestRealSDKRefreshBeforeAckAndNackOnFailure(t *testing.T) {
 	for _, fail := range []bool{false, true} {
-		listener, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		server := grpc.NewServer()
-		peer := &broker{settled: make(chan bool, 8)}
-		pb.RegisterSubscriberServer(server, peer)
-		go func() { _ = server.Serve(listener) }()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		client, err := sdk.NewClient(ctx, "p", option.WithEndpoint(listener.Addr().String()), option.WithoutAuthentication(), option.WithGRPCDialOption(grpc.WithTransportCredentials(insecure.NewCredentials())))
-		if err != nil {
-			cancel()
-			server.Stop()
-			t.Fatal(err)
-		}
-		sub := client.Subscriber("s")
-		sub.ReceiveSettings.NumGoroutines = 1
-		sub.ReceiveSettings.MaxOutstandingMessages = 1
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		t.Cleanup(cancel)
+		sub, peer := testSubscriber(t, ctx, "receipt")
 		c, _ := New(Config{Source: GCS, Bucket: "b", Key: "app.json", OnError: func(error) {}}, sub)
 		started, finish, done := make(chan struct{}), make(chan struct{}), make(chan error, 1)
 		go func() {
@@ -175,9 +194,54 @@ func TestRealSDKRefreshBeforeAckAndNackOnFailure(t *testing.T) {
 		}
 		cancel()
 		<-done
-		if err := client.Close(); err != nil {
-			t.Error(err)
+	}
+}
+
+func TestConsumer_OnErrorPanicRecovered(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	sub, peer := testSubscriber(t, ctx, "first", "second")
+	failure := errors.New("temporary")
+	reported := make(chan error, 2)
+	c, err := New(Config{Source: GCS, Bucket: "b", Key: "app.json", OnError: func(err error) {
+		reported <- err
+		panic("callback failed")
+	}}, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Name() != "pubsub" {
+		t.Fatalf("Name = %q", c.Name())
+	}
+	var attempts atomic.Int32
+	done := make(chan error, 1)
+	go func() {
+		done <- c.Run(ctx, func(context.Context) error {
+			if attempts.Add(1) == 1 {
+				return failure
+			}
+			return nil
+		})
+	}()
+	// The SDK batches acknowledgments; do not assume their delivery order.
+	var acks int
+	for range 2 {
+		select {
+		case ack := <-peer.settled:
+			if ack {
+				acks++
+			}
+		case <-ctx.Done():
+			t.Fatal("missing Ack or Nack after OnError panic")
 		}
-		server.Stop()
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("subscriber did not stop")
+	}
+	if attempts.Load() != 2 || acks != 1 || len(reported) != 1 || !errors.Is(<-reported, failure) {
+		t.Fatal("expected a reported failure, Nack, then successful delivery and Ack")
 	}
 }

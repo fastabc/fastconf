@@ -52,12 +52,10 @@ func WithJSONValues() Option {
 // WithMaxBodyBytes bounds the aggregate selected key, label and value bytes.
 // SDK pages are buffered before this check. Non-positive values restore 4 MiB.
 func WithMaxBodyBytes(n int64) Option {
-	return func(p *Provider) {
-		if n <= 0 {
-			n = contracts.DefaultMaxBodyBytes
-		}
-		p.maxBytes = n
+	if n <= 0 {
+		n = contracts.DefaultMaxBodyBytes
 	}
+	return func(p *Provider) { p.maxBytes = n }
 }
 
 // New validates the selection and borrows the client without changing it.

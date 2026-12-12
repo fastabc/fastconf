@@ -183,16 +183,16 @@ func (p *Provider) loadBucket(path string, mode MetadataMode) (map[string]any, e
 		if os.IsNotExist(err) && !p.opts.MustExist {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)
+		return nil, fmt.Errorf("fastconf/k8s: downward: read %q: %w", path, err)
 	}
 	data, err := support.ReadAllMax(f, contracts.DefaultMaxBodyBytes)
 	_ = f.Close()
 	if err != nil {
-		return nil, fmt.Errorf("k8s downward: read %q: %w", path, err)
+		return nil, fmt.Errorf("fastconf/k8s: downward: read %q: %w", path, err)
 	}
 	pairs, err := parseDownward(data)
 	if err != nil {
-		return nil, fmt.Errorf("k8s downward: parse %q: %w", path, err)
+		return nil, fmt.Errorf("fastconf/k8s: downward: parse %q: %w", path, err)
 	}
 	if len(pairs) == 0 {
 		return map[string]any{}, nil

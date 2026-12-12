@@ -70,7 +70,10 @@ p, err := httpprov.New("remote", url, nil,
 ## Limits and verification
 
 The default client has a 10-second timeout and rejects redirects. Documents
-are limited to 4 MiB; `WithMaxBodyBytes` changes the limit. A custom `WithClient`
+are limited to 4 MiB; `WithMaxBodyBytes` changes the limit. Zero restores the
+default; `New` rejects negative limits. On HTTP errors the provider discards at
+most 4 KiB before closing the body to allow connection reuse for small errors.
+A custom `WithClient`
 must enforce its own timeout and credential/redirect policy. See
 [provider timeouts](../runtime/provider-timeouts.md).
 

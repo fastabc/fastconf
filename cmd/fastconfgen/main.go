@@ -4,6 +4,8 @@
 package main
 
 import (
+	"bytes"
+	"errors"
 	"flag"
 	"fmt"
 	"go/format"
@@ -27,10 +29,38 @@ func displayVersion() string {
 	if version != "" {
 		return version
 	}
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
-		return info.Main.Version
+	info, _ := debug.ReadBuildInfo()
+	return buildVersion(info)
+}
+
+// Keep the runtime's VCS fallback without importing it into this standalone module.
+func buildVersion(info *debug.BuildInfo) string {
+	if info == nil {
+		return "dev"
 	}
-	return "dev"
+	if v := info.Main.Version; v != "" && v != "(devel)" {
+		return v
+	}
+	var rev string
+	var dirty bool
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			rev = s.Value
+		case "vcs.modified":
+			dirty = s.Value == "true"
+		}
+	}
+	if rev == "" {
+		return "dev"
+	}
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	if dirty {
+		return "dev-" + rev + "-dirty"
+	}
+	return "dev-" + rev
 }
 
 func main() {
@@ -62,12 +92,9 @@ func main() {
 	if err != nil {
 		die(err)
 	}
-	var root map[string]any
-	if err := yaml.Unmarshal(src, &root); err != nil {
+	root, err := decodeSingleYAML(src)
+	if err != nil {
 		die(fmt.Errorf("parse: %w", err))
-	}
-	if norm, ok := normalizeYAMLValue(root).(map[string]any); ok {
-		root = norm
 	}
 	srcOut, err := renderSource(*pkg, *typ, root)
 	if err != nil {
@@ -99,29 +126,71 @@ func validateTypeIdent(typ string) error {
 	return nil
 }
 
-func normalizeYAMLValue(v any) any {
+func decodeSingleYAML(src []byte) (map[string]any, error) {
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	var root map[string]any
+	if err := dec.Decode(&root); err != nil {
+		if errors.Is(err, io.EOF) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	// Empty trailing documents are valid but must not hide another sample.
+	for {
+		var extra any
+		err := dec.Decode(&extra)
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return nil, fmt.Errorf("trailing YAML: %w", err)
+		}
+		if extra != nil {
+			return nil, errors.New("multiple YAML documents are not supported")
+		}
+	}
+	if err := normalizeYAMLMap(root); err != nil {
+		return nil, err
+	}
+	return root, nil
+}
+
+func normalizeYAMLMap(m map[string]any) error {
+	for k, v := range m {
+		norm, err := normalizeYAMLValue(v)
+		if err != nil {
+			return err
+		}
+		m[k] = norm
+	}
+	return nil
+}
+
+// The decoder owns this tree. Only maps with non-string keys need replacing.
+func normalizeYAMLValue(v any) (any, error) {
 	switch t := v.(type) {
 	case map[string]any:
-		out := make(map[string]any, len(t))
-		for k, val := range t {
-			out[k] = normalizeYAMLValue(val)
-		}
-		return out
+		return t, normalizeYAMLMap(t)
 	case map[any]any:
 		out := make(map[string]any, len(t))
 		for k, val := range t {
-			out[fmt.Sprint(k)] = normalizeYAMLValue(val)
+			key := fmt.Sprint(k)
+			if _, exists := out[key]; exists {
+				return nil, fmt.Errorf("duplicate YAML key %q after string conversion", key)
+			}
+			out[key] = val
 		}
-		return out
+		return out, normalizeYAMLMap(out)
 	case []any:
-		out := make([]any, len(t))
 		for i, val := range t {
-			out[i] = normalizeYAMLValue(val)
+			norm, err := normalizeYAMLValue(val)
+			if err != nil {
+				return nil, err
+			}
+			t[i] = norm
 		}
-		return out
-	default:
-		return v
 	}
+	return v, nil
 }
 
 func renderSource(pkg, typ string, root map[string]any) ([]byte, error) {

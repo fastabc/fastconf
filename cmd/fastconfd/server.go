@@ -10,6 +10,8 @@ import (
 	"github.com/fastabc/fastconf"
 )
 
+const writeTimeout = 15 * time.Second
+
 type serverConfig struct {
 	mgr             *fastconf.Manager[map[string]any]
 	bus             *eventBus
@@ -25,6 +27,7 @@ type server struct {
 	reloadToken     string
 	readToken       string
 	stopping        <-chan struct{}
+	stopStreams     context.CancelFunc
 	unredactedToken string
 	log             *slog.Logger
 }
@@ -34,7 +37,10 @@ func newServer(cfg serverConfig) *server {
 	if log == nil {
 		log = slog.Default()
 	}
+	streams, stopStreams := context.WithCancel(context.Background())
 	return &server{
+		stopping:        streams.Done(),
+		stopStreams:     stopStreams,
 		mgr:             cfg.mgr,
 		bus:             cfg.bus,
 		reloadToken:     cfg.reloadToken,
@@ -45,16 +51,15 @@ func newServer(cfg serverConfig) *server {
 }
 
 func (s *server) httpServer(addr string) *http.Server {
-	streams, stopStreams := context.WithCancel(context.Background())
-	s.stopping = streams.Done()
 	srv := &http.Server{
 		Addr:              addr,
 		Handler:           s.routes(),
 		ReadHeaderTimeout: 5 * time.Second,
+		WriteTimeout:      writeTimeout,
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
-	srv.RegisterOnShutdown(stopStreams)
+	srv.RegisterOnShutdown(s.stopStreams)
 	return srv
 }
 

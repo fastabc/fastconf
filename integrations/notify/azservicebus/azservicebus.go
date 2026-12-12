@@ -33,7 +33,7 @@ type Config struct {
 	Key       string // Required for Blob; exact object key.
 
 	RefreshTimeout time.Duration // Default 30s, further bounded by the message lock.
-	OnError        func(error)   // Nil uses slog; must not block or panic.
+	OnError        func(error)   // Nil uses slog. Must not block. Panics are recovered.
 }
 
 // API is implemented by a *azservicebus.Receiver opened in PeekLock mode.
@@ -48,6 +48,9 @@ type Consumer struct {
 	cfg      Config
 	receiver API
 }
+
+// Name identifies the notification transport without disclosing resource names.
+func (*Consumer) Name() string { return "azservicebus" }
 
 // New validates source selection and borrows the configured receiver.
 // The application owns its lifecycle; cloud resources must already exist.
@@ -140,11 +143,17 @@ func minTime(a, b time.Time) time.Time {
 
 func (c *Consumer) report(operation string, err error) {
 	safe := &operationError{operation, err}
-	if c.cfg.OnError != nil {
-		c.cfg.OnError(safe)
-	} else {
+	if c.cfg.OnError == nil {
 		slog.Warn("fastconf notification error", "error", safe)
+		return
 	}
+	defer func() {
+		if recover() != nil {
+			// Neither the callback's panic value nor the unwrapped cause is safe to log.
+			slog.Error("fastconf notification OnError panicked", "error", safe.Error())
+		}
+	}()
+	c.cfg.OnError(safe)
 }
 
 type operationError struct {

@@ -47,7 +47,7 @@ fastconfd ... -secret-path 'db.dsn' -secret-path '**.credentials'
 | GET    | `/config?unredacted=true`     | Plaintext; also needs `X-Unredacted-Token` (`-unredacted-token`) |
 | GET    | `/dump`                       | Deterministic YAML rendering, secrets masked, `X-Config-Token` required |
 | GET    | `/dump?format=json`           | Same content as JSON (`format=toml` also supported) |
-| POST   | `/reload`                     | `X-Reload-Token: <secret>` required |
+| POST   | `/reload`                     | `X-Reload-Token: <secret>` required; send no body (up to 4 KiB ignored, larger requests return 413) |
 | GET    | `/events`                     | Server-Sent Events, `X-Config-Token` required |
 
 ## Kubernetes sidecar
@@ -141,11 +141,19 @@ require TLS and rotate the token through the Secret.
 ## Client behavior
 
 SSE events carry a reload cause, not the configuration or a durable cursor.
-Fetch `/config` at startup and after notifications/reconnects; account for
-changes between fetching and subscribing. Each subscriber has a small buffer;
-a client that falls behind is disconnected rather than silently missing
-events, so treat the end of a stream like a reconnect and refetch `/config`. `/healthz` indicates an available
-snapshot; it does not mean the latest reload succeeded.
+Fetch `/config` at startup and after notifications or reconnects; account for
+changes between fetching and subscribing. A subscriber that falls behind
+is disconnected rather than silently missing events. Ignore the SSE comment
+`: keepalive` sent every 25 seconds; it is not a reload.
+
+`-max-sse-clients` sets the maximum number of concurrent streams (default 256,
+positive values only). At capacity, authenticated requests receive HTTP 503
+with `Retry-After: 5`. Wait at least that many seconds before reconnecting.
+Ordinary responses have a 15-second write deadline. On `/events` the deadline
+applies to each write and flush, not the time between events.
+
+`/healthz` indicates an available snapshot; it does not mean the latest
+reload succeeded.
 
 ## Examples
 

@@ -2,6 +2,7 @@ package cli_test
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"os"
 	"path/filepath"
@@ -139,5 +140,84 @@ func mustWrite(t *testing.T, p, body string) {
 	}
 	if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRegisterLoadFlags(t *testing.T) {
+	fs := flag.NewFlagSet("load", flag.ContinueOnError)
+	cli.RegisterLoadFlags(fs, new(cli.Flags))
+	for _, name := range []string{"dir", "strict", "provider", "profile"} {
+		if fs.Lookup(name) == nil {
+			t.Errorf("missing -%s", name)
+		}
+	}
+	if fs.Lookup("unredacted") != nil {
+		t.Fatal("load-only commands must not offer -unredacted")
+	}
+}
+
+func TestProviderFlagsRejectInvalidSpecs(t *testing.T) {
+	for _, tc := range []struct{ spec, want string }{
+		{"dotenv=  {prefix:APP_}", "invalid JSON"},
+		{`env={"prefix":"APP_"} {}`, "invalid JSON"},
+		{"file={", "invalid JSON"},
+		{`env={"prefx":"APP_"}`, "unknown field"},
+		{`env={"prefix":null}`, "prefix must be a string"},
+		{`env={"value":false}`, "value must be a string"},
+		{`dotenv={"paths":"app.env"}`, "paths must be an array"},
+		{`dotenv={"paths":["ok",false]}`, "paths[1]"},
+		{`dotenv={"value":"a","paths":["b"]}`, "either paths or value"},
+		{`dotenv={"path":"missing"}`, "unknown field"},
+	} {
+		var opts []fastconf.Option
+		err := cli.ProviderFlags{tc.spec}.Apply(&opts)
+		if err == nil || !strings.Contains(err.Error(), tc.want) || len(opts) != 0 {
+			t.Errorf("Apply(%q) = %v (%d options); want %q, no options", tc.spec, err, len(opts), tc.want)
+		}
+	}
+}
+
+func loadProvider(t *testing.T, spec string) map[string]any {
+	t.Helper()
+	dir := t.TempDir()
+	mustWrite(t, filepath.Join(dir, "base", "app.yaml"), "{}\n")
+	opts, err := (cli.Flags{Dir: dir, BaseOnly: true, Providers: cli.ProviderFlags{spec}}).Options()
+	if err != nil {
+		t.Fatal(err)
+	}
+	state, err := fastconf.Load[map[string]any](t.Context(), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return state.Map()
+}
+
+func TestEnvProvider_AcceptsPrefixJSON(t *testing.T) {
+	t.Setenv("FCSCOPE_ALLOWED", "ok")
+	t.Setenv("FCOTHER_UNRELATED", "ignored")
+	for _, spec := range []string{
+		"env=FCSCOPE_", `env={"prefix":"FCSCOPE_"}`, `env={"value":"FCSCOPE_"}`,
+		`env= {"prefix":"FCSCOPE_","value":"FCOTHER_"}`,
+	} {
+		if got := loadProvider(t, spec); len(got) != 1 || got["allowed"] != "ok" {
+			t.Errorf("spec %q did not select only FCSCOPE_ALLOWED", spec)
+		}
+	}
+}
+
+func TestDotenvProvider_AcceptsOrderedPaths(t *testing.T) {
+	dir := t.TempDir()
+	first, second := filepath.Join(dir, "a=1.env"), filepath.Join(dir, "second.env")
+	mustWrite(t, first, "FCDOTENV_FIRST=1\nFCDOTENV_KEY=old\n")
+	mustWrite(t, second, "FCDOTENV_KEY=new\nUNRELATED=ignored\n")
+	cfg, err := json.Marshal(map[string]any{"prefix": "FCDOTENV_", "paths": []string{first, second}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loadProvider(t, "dotenv="+string(cfg)); len(got) != 2 || got["first"] != "1" || got["key"] != "new" {
+		t.Fatalf("ordered paths did not preserve prefix and precedence: %v", got)
+	}
+	if got := loadProvider(t, "dotenv="+first); len(got) != 1 || got["fcdotenv"] == nil {
+		t.Fatal("plain path containing '=' should still load without a prefix")
 	}
 }

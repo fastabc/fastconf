@@ -152,3 +152,19 @@ func TestJSONContentTypeValues(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyLimitOptionCanBeSharedAcrossConstructors(t *testing.T) {
+	opt := WithMaxBodyBytes(-1)
+	for i := range 8 {
+		t.Run(string(rune('a'+i)), func(t *testing.T) {
+			t.Parallel()
+			p, err := New(Config{}, &fakeAPI{}, WithMaxBodyBytes(1), opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if p.maxBytes != contracts.DefaultMaxBodyBytes {
+				t.Fatalf("limit=%d", p.maxBytes)
+			}
+		})
+	}
+}

@@ -199,3 +199,104 @@ func TestEnvReadsCurrentLiteral(t *testing.T) {
 		}
 	}
 }
+
+func TestInterpolate_GrowthBudget(t *testing.T) {
+	opts := InterpolateOptions{Refs: true, Lookup: func(string) (string, bool) { return "温度", true }}
+	for _, tc := range []struct {
+		name        string
+		limit       int
+		input, want string
+	}{
+		{"UTF-8 byte boundary", 2, "${X}", "温度"},
+		{"one byte over", 1, "${X}", ""},
+		{"large static portion", 2, "before ${X} after", "before 温度 after"},
+		{"shorter escape cannot refund", 1, "$${A}${X}", ""},
+		{"count each reference insertion", 4, "${a.b}${a.b}", "1234567812345678"},
+		{"cached reference still charged", 3, "${a.b}${a.b}", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := map[string]any{"a": map[string]any{"b": "12345678"}, "v": tc.input}
+			err := InterpolateWithLimit(opts, tc.limit)(root)
+			if tc.want == "" {
+				if err == nil || !strings.Contains(err.Error(), "interpolate v:") || !strings.Contains(err.Error(), "growth limit") || root["v"] != tc.input {
+					t.Fatalf("expected atomic rejection, got %v, %v", root, err)
+				}
+			} else if err != nil || root["v"] != tc.want {
+				t.Fatalf("got %v, %v; want %q", root, err, tc.want)
+			}
+		})
+	}
+}
+
+func TestInterpolate_ReferenceWorkSharesBudget(t *testing.T) {
+	// Resolving a.b into the reference cache and expanding a.b in the
+	// tree each grow ${X} by one byte. Inserting the result costs nothing.
+	opts := InterpolateOptions{Refs: true, Lookup: func(string) (string, bool) { return "hello", true }}
+	for _, limit := range []int{1, 2} {
+		root := map[string]any{"a": map[string]any{"b": "${X}"}, "copy": "${a.b}"}
+		err := InterpolateWithLimit(opts, limit)(root)
+		field := root["a"].(map[string]any)["b"]
+		if limit == 1 {
+			if err == nil || field != "${X}" || root["copy"] != "${a.b}" {
+				t.Fatalf("expected atomic rejection: %v, %v", root, err)
+			}
+		} else if err != nil || field != "hello" || root["copy"] != "hello" {
+			t.Fatalf("unexpected result at budget boundary: %v, %v", root, err)
+		}
+	}
+}
+
+func TestInterpolate_BudgetFailureIsAtomic(t *testing.T) {
+	lookups := 0
+	opts := InterpolateOptions{Lookup: func(string) (string, bool) {
+		lookups++
+		return "value", true
+	}}
+	expand := InterpolateWithLimit(opts, 1)
+	child := map[string]any{"name": "${A}"}
+	list := []any{child, "${B}${C}"}
+	root := map[string]any{"items": list}
+	err := expand(root)
+	if err == nil || !strings.Contains(err.Error(), "interpolate items.1:") || strings.Contains(err.Error(), "value") {
+		t.Fatalf("want path, not lookup value: %v", err)
+	}
+	if lookups != 2 || child["name"] != "${A}" || root["items"].([]any)[0].(map[string]any)["name"] != "${A}" || list[1] != "${B}${C}" {
+		t.Fatalf("partial write or failure to stop: %v after %d lookups", root, lookups)
+	}
+	// A failed call does not consume the next root's budget.
+	root = map[string]any{"items": list[:1]}
+	if err := expand(root); err != nil || root["items"].([]any)[0].(map[string]any)["name"] != "value" || child["name"] != "${A}" {
+		t.Fatalf("changed branch was not independently copied: %v (%v)", root, err)
+	}
+}
+
+func TestInterpolate_LimitDefaults(t *testing.T) {
+	opts := InterpolateOptions{Lookup: func(string) (string, bool) { return "expanded", true }}
+	for _, expand := range []Func{Interpolate(opts), InterpolateWithLimit(opts, 0), InterpolateWithLimit(opts, 16<<20)} {
+		root := map[string]any{"name": "${X}"}
+		if err := expand(root); err != nil || root["name"] != "expanded" {
+			t.Fatalf("default limit: %v, %v", root, err)
+		}
+	}
+	opts.Lookup = func(string) (string, bool) { t.Fatal("invalid budget did not stop lookup"); return "", false }
+	if err := InterpolateWithLimit(opts, -1)(map[string]any{"name": "${X}"}); err == nil {
+		t.Fatal("accepted negative growth budget")
+	}
+}
+
+func TestInterpolate_NoopZeroAllocSubtree(t *testing.T) {
+	child := []any{"static", "$1", nil}
+	root := map[string]any{"nested": map[string]any{"items": child}}
+	expand := Interpolate(InterpolateOptions{Refs: true})
+	if allocs := testing.AllocsPerRun(50, func() {
+		if err := expand(root); err != nil {
+			t.Fatal(err)
+		}
+	}); allocs != 0 {
+		t.Fatalf("static transform allocated %v times", allocs)
+	}
+	got := root["nested"].(map[string]any)["items"].([]any)
+	if &got[0] != &child[0] {
+		t.Fatal("static subtree was cloned")
+	}
+}

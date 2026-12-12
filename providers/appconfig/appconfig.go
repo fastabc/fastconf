@@ -58,12 +58,10 @@ type Option func(*Provider)
 // WithMaxBodyBytes bounds decoded input (default 4 MiB). The SDK buffers the
 // response before this check. Non-positive values restore the default.
 func WithMaxBodyBytes(n int64) Option {
-	return func(p *Provider) {
-		if n <= 0 {
-			n = contracts.DefaultMaxBodyBytes
-		}
-		p.maxBytes = n
+	if n <= 0 {
+		n = contracts.DefaultMaxBodyBytes
 	}
+	return func(p *Provider) { p.maxBytes = n }
 }
 
 // New borrows an application-configured SDK client without changing it.

@@ -65,12 +65,10 @@ type Option func(*Provider)
 // WithMaxBodyBytes limits the object body accepted by Load. Non-positive values
 // restore the 4 MiB default. Oversized bodies return contracts.ErrTooLarge.
 func WithMaxBodyBytes(n int64) Option {
-	return func(p *Provider) {
-		p.maxBodyBytes = n
-		if n <= 0 {
-			p.maxBodyBytes = contracts.DefaultMaxBodyBytes
-		}
+	if n <= 0 {
+		n = contracts.DefaultMaxBodyBytes
 	}
+	return func(p *Provider) { p.maxBodyBytes = n }
 }
 
 // New borrows an application-configured S3 client without changing it.

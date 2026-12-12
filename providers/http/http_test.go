@@ -290,3 +290,29 @@ func TestHTTPProvider_DoesNotFollowRedirectWithHeaders(t *testing.T) {
 		t.Fatal("redirect target received a request")
 	}
 }
+
+type errorResponse struct {
+	*strings.Reader
+	closed bool
+}
+
+func (r *errorResponse) Close() error { r.closed = true; return nil }
+func (r *errorResponse) Do(*nethttp.Request) (*nethttp.Response, error) {
+	return &nethttp.Response{StatusCode: 503, Body: r}, nil
+}
+
+func TestProviderBoundedErrorDrain(t *testing.T) {
+	for _, size := range []int{7, 8192} {
+		body := &errorResponse{Reader: strings.NewReader(strings.Repeat("a", size))}
+		p, err := httpprov.New("fixture", "https://config.invalid", nil, httpprov.WithClient(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = p.Load(t.Context()); err == nil || !strings.Contains(err.Error(), "503") {
+			t.Fatalf("missing status: %v", err)
+		}
+		if !body.closed || body.Len() != max(0, size-4096) {
+			t.Fatalf("size=%d closed=%v unread=%d", size, body.closed, body.Len())
+		}
+	}
+}
