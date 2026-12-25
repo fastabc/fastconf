@@ -99,16 +99,16 @@ archives with `go mod download all`; tests, lint and scanners fetch external
 dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
-- `make api-check`: compare APIs against the published `BASE=v1.9.0`, targeting
-  `API_VERSION` (defaults to `VERSION`). `VERSION` identifies the
-  in-repository dependency pins served by the disposable candidate proxy.
-  Set `API_VERSION` to the intended release for other comparisons; a patch target
-  still rejects additions and a minor target still rejects incompatible changes.
-  Use `BASE=none` only when intentionally establishing a new stable API baseline:
-  v1.1.0 does so because public v1.0.0 proxy content conflicts with its immutable
-  checksum record, v1.4.0 because option fields reached through `Option` were
-  renamed, and v1.8.0 for its legacy shim removal and option API cleanup. Advance
-  the baseline after each stable release.
+- `make api-check`: compare committed SDK APIs against the published `BASE=v1.9.0`
+  via `fastrelease api-check`, targeting `API_VERSION` (defaults to `VERSION`).
+  Pass `API_PREFETCH=1` to warm external caches first, `API_SKIP_PIN_ONLY=1` for
+  fast local iteration over pin-only satellites, or `FASTRELEASE_TARGET=<dir>`
+  for a single SDK. A patch target rejects additions and a minor target rejects
+  incompatible changes. Use `BASE=none` only when intentionally establishing a
+  new stable API baseline: v1.1.0 does so because public v1.0.0 proxy content
+  conflicts with its immutable checksum record, v1.4.0 because option fields
+  reached through `Option` were renamed, and v1.8.0 for its legacy shim removal
+  and option API cleanup. Advance the baseline after each stable release.
 - `make vulnerabilities`: scan declared dependencies with pinned govulncheck.
 - `python3 tools/fc.py release-notes vX.Y.Z`: preview the exact changelog section
   used as the GitHub Release Note; missing, empty or duplicate versions fail.
@@ -135,16 +135,12 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI compares the Makefile candidate against `BASE=v1.9.0`.
-Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (e.g. `v1.10.1-api-check` for `v1.10.0`), or
-append `.api-check` to an existing prerelease. The disposable candidate's archives
-and internal dependency pins use this version; `API_VERSION` is converted
-independently by the same rule before invoking gorelease. This keeps the published
-baseline separate from the candidate, allows reruns after publication even with
-an explicit API target, and preserves major/minor compatibility rules.
-No release or tag is created.
-Use a locally available stable tag, not `latest`; the API subcommands require
-an explicit `BASE`. Baseline download failures fail the check; never use `BASE=none` as a fallback.
+CI runs `api-check` as an independent parallel job against `BASE=v1.9.0` using
+`make api-check API_PREFETCH=1` (`fastrelease api-check` in full lossless mode).
+Removing a published SDK module or changing its module path fails the check;
+unchanged modules are skipped losslessly and newly added SDKs are validated as
+first releases. No release or tag is created. Use a locally available stable
+tag for `BASE`; never use `BASE=none` as a fallback.
 
 The isolated [comparison project](../benchmarks/compare/README.md) pins competitor
 dependencies outside the runtime/release modules. Run its tests separately.
@@ -155,11 +151,11 @@ dependencies outside the runtime/release modules. Run its tests separately.
 roles, same-commit `root-last` ordering (`[20 satellite tags, vX.Y.Z]` with the
 `v*` root trigger pattern) and explicit `build_only_targets` for `fastrelease`
 (`--policy-path tools/release-policy.json`). GitHub Actions installs verified
-`fastrelease v0.1.4` via its pinned composite action (`get.sh` + archive SHA-256).
+`fastrelease v0.1.5` via its pinned composite action (`get.sh` + archive SHA-256).
 CI uses it for module discovery, a toolchain-free `check` / `plan` / `status`
-job, and isolated candidate checks at each distinct SDK Go floor declared in
-`go.mod`; `.github/workflows/release.yml` uses it for published tag and
-`go.sum` verification.
+job, standalone `api-check`, and isolated candidate checks at each distinct SDK
+Go floor declared in `go.mod`; `.github/workflows/release.yml` uses it for
+published tag, `go.sum`, and API compatibility verification.
 
 For independent consumers, set `FASTRELEASE_EVIDENCE` to a new file in a
 private directory. `make fastrelease-prefetch` authenticates additional public
@@ -169,7 +165,7 @@ dependencies for the selected version and Go floor. Pass its report's
 The candidate stays offline. See the [release commands](../RELEASING.md#tagging).
 
 `tools/fc.py` remains responsible for workspace tests, `golangci-lint`,
-`govulncheck`, `gorelease` API checks, `bench-guard`, `dist` binary archives,
+`govulncheck`, `bench-guard`, `dist` binary archives,
 and changelog `release-notes` extraction; `tools/doc_links.py` and
 `tools/check-imports.go` remain standalone repository checks.
 

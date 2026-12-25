@@ -12,10 +12,15 @@ GO ?= go
 VERSION ?= v1.10.0
 API_VERSION ?= $(VERSION)
 BASE ?= v1.9.0
+API_PREFETCH ?= 0
+API_SKIP_PIN_ONLY ?= 0
+API_JOBS ?= 0
 FASTRELEASE ?= fastrelease
 FASTRELEASE_POLICY_PATH ?= tools/release-policy.json
 FASTRELEASE_VERSION ?= auto
 FASTRELEASE_TARGET ?=
+FASTRELEASE_BASE ?=
+FASTRELEASE_APIDIFF ?=
 FASTRELEASE_EVIDENCE ?=
 FASTRELEASE_EVIDENCE_SHA256 ?=
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
@@ -59,7 +64,21 @@ vulnerabilities:
 	python3 tools/fc.py vuln
 
 api-check:
-	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) python3 tools/fc.py candidate --api
+	@if [ "$(BASE)" = "none" ]; then \
+		echo "api-check: skipped (BASE=none establishes a new baseline)"; \
+	else \
+		if [ "$(API_PREFETCH)" = "1" ]; then \
+			GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+				--base "$(BASE)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--target all) --network --go "$(GO)"; \
+		fi; \
+		GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" api-check --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+			--base "$(BASE)" --version "$(API_VERSION)" \
+			$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)") \
+			$(if $(filter-out 0,$(API_JOBS)),--jobs "$(API_JOBS)") \
+			$(if $(filter 1,$(API_SKIP_PIN_ONLY)),--skip-pin-only) \
+			$(if $(FASTRELEASE_APIDIFF),--apidiff "$(FASTRELEASE_APIDIFF)",--tool-network) \
+			--trust-source --go "$(GO)"; \
+	fi
 
 lint:
 	VERSION=$(VERSION) python3 tools/fc.py candidate -- modules lint $(MODULES) -- $(GOLANGCI_LINT)
@@ -145,6 +164,7 @@ fastrelease-status:
 fastrelease-prefetch:
 	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
 		$(if $(FASTRELEASE_EVIDENCE),--version "$(FASTRELEASE_VERSION)" --evidence-out "$(FASTRELEASE_EVIDENCE)") \
+		$(if $(FASTRELEASE_BASE),--base "$(FASTRELEASE_BASE)") \
 		$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) --network --go "$(GO)"
 
 fastrelease-candidate:

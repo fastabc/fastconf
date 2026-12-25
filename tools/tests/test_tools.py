@@ -238,6 +238,51 @@ class CommandsTest(RepoFixture):
                 self.assertEqual(args[args.index("--evidence") + 1], evidence)
                 self.assertEqual(args[args.index("--evidence-sha256") + 1], digest)
 
+    def test_api_check_fastrelease_flags(self):
+        tool = self.stub(self.bin / "fastrelease", "import json\nprint(json.dumps(sys.argv[1:]))")
+        self.env.update(FASTRELEASE=str(tool))
+        out = self.invoke("make", "-s", "api-check", BASE="v1.9.0", API_VERSION="v1.10.0")
+        args = json.loads(out)
+        self.assertEqual(args[0], "api-check")
+        self.assertEqual(args[args.index("--base") + 1], "v1.9.0")
+        self.assertEqual(args[args.index("--version") + 1], "v1.10.0")
+        self.assertIn("--trust-source", args)
+        self.assertIn("--tool-network", args)
+        self.assertNotIn("--skip-pin-only", args)
+
+        fast = json.loads(
+            self.invoke(
+                "make",
+                "-s",
+                "api-check",
+                BASE="v1.9.0",
+                API_VERSION="v1.10.0",
+                API_SKIP_PIN_ONLY="1",
+                API_JOBS="2",
+                FASTRELEASE_TARGET="sub",
+                FASTRELEASE_APIDIFF="/tmp/pinned-apidiff",
+            )
+        )
+        self.assertIn("--skip-pin-only", fast)
+        self.assertEqual(fast[fast.index("--jobs") + 1], "2")
+        self.assertEqual(fast[fast.index("--target") + 1], "sub")
+        self.assertEqual(fast[fast.index("--apidiff") + 1], "/tmp/pinned-apidiff")
+        self.assertNotIn("--tool-network", fast)
+
+        prefetched = [
+            json.loads(line)
+            for line in self.invoke(
+                "make", "-s", "api-check", BASE="v1.9.0", API_VERSION="v1.10.0", API_PREFETCH="1"
+            ).splitlines()
+        ]
+        self.assertEqual([cmd[0] for cmd in prefetched], ["prefetch", "api-check"])
+        self.assertEqual(prefetched[0][prefetched[0].index("--base") + 1], "v1.9.0")
+        self.assertEqual(prefetched[0][prefetched[0].index("--target") + 1], "all")
+        self.assertIn("--network", prefetched[0])
+
+        skipped = self.invoke("make", "-s", "api-check", BASE="none")
+        self.assertIn("BASE=none", skipped)
+
     def test_bench_guard(self):
         self.stub(
             self.bin / "go",
@@ -530,128 +575,6 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
             with self.subTest(name=name):
                 out = self.cli("candidate", "--", probe, **extra_env)
                 self.assertEqual(out.splitlines()[-1], want)
-
-    def test_published_api_compatibility_with_real_gorelease(self):
-        # Install the pinned real checker once; the fixture proxy has no external fallback.
-        tool = self.tmp / "gorelease"
-        subprocess.run(
-            ["go", "install", fc.GORELEASE], env=dict(os.environ, GOBIN=str(self.tmp), GOWORK="off"), check=True
-        )
-        self.env.update(
-            REAL_GO=shutil.which("go"),
-            GORELEASE=str(tool),
-            BASE="v1.1.0",
-            VERSION="v1.2.0",
-            GOPROXY=(self.tmp / "proxy").as_uri(),
-            GONOSUMDB=MODULE,
-            GOMODCACHE=str(self.tmp / "modcache"),
-        )
-        self.stub(
-            self.bin / "go",
-            """
-            if sys.argv[1]=="install":
-                shutil.copy2(os.environ["GORELEASE"],Path(os.environ["GOBIN"])/"gorelease")
-            else:
-                os.execv(os.environ["REAL_GO"], ["go",*sys.argv[1:]])
-        """,
-        )
-        makefile = (self.repo / "Makefile").read_text()
-        make_base = re.search(r"^BASE\s*\?=\s*(\S+)", makefile, re.M)[1]
-        kept = "package fixture\nconst Kept = 1\n"
-        for name in ("", "sub", "new"):
-            module = MODULE + ("/" + name if name else "")
-            manifest = f"module {module}\n\ngo 1.24.0\n"
-            source = kept
-            if name == "sub":
-                manifest += f"\nrequire {MODULE} v1.2.0\n"
-                source = f'package fixture\nimport _ "{MODULE}"\nconst Kept = 1\n'
-            self.write(Path(name) / "go.mod", manifest)
-            self.write(Path(name) / "api.go", source)
-            proxy = self.tmp / "proxy" / module / "@v"
-            proxy.mkdir(parents=True)
-            versions = ["v1.2.0", "v1.2.0-rc.1", make_base]
-            if name != "new":
-                versions.insert(0, "v1.1.0")
-            (proxy / "list").write_text("\n".join(versions) + "\n")
-            for candidate in versions:
-                published = manifest.replace("v1.2.0", candidate)
-                (proxy / (candidate + ".mod")).write_text(published)
-                (proxy / (candidate + ".info")).write_text(
-                    json.dumps({"Version": candidate, "Time": "2026-09-28T00:00:00Z"})
-                )
-                with zipfile.ZipFile(proxy / (candidate + ".zip"), "w") as z:
-                    prefix = f"{module}@{candidate}/"
-                    z.writestr(prefix + "go.mod", published)
-                    z.writestr(
-                        prefix + "api.go",
-                        source + ("const Added = 2\n" if not name and candidate != "v1.1.0" else ""),
-                    )
-        self.git("add", "go.mod", "api.go", "sub", "tools")
-        self.git("commit", "-qm", "baseline")
-        self.git("tag", "v1.1.0")
-        stable = kept + "const Added = 2\n"
-        self.write("api.go", stable)
-        self.commit("v1.2.0")
-
-        def check(error="", **env):
-            got = self.cli("candidate", "--api", code=None if error else 0, **env)
-            if error:
-                self.assertIn(error, got)
-            else:
-                base = env.get("BASE", self.env["BASE"])
-                self.assertIn("gorelease: sub (base=" + base + ",", got)
-                if base == "v1.1.0":
-                    self.assertIn("Added: added", got)
-                self.assertIn("gorelease: new (base=" + ("none" if base == "v1.1.0" else base) + ",", got)
-            self.assertEqual(self.git("diff"), "")
-            return got
-
-        check()
-        check(API_VERSION="v1.2.0")
-
-        def pin(target):
-            self.invoke("go", "-C", "sub", "mod", "edit", f"-require={MODULE}@{target}")
-            self.commit()
-
-        pin("v1.2.0-rc.1")
-        check(VERSION="v1.2.0-rc.1")
-        check(VERSION="v1.2.0-rc.1", API_VERSION="v1.2.0-rc.1")
-        pin("v1.2.0")
-        check(BASE="v1.2.0")
-        check(BASE="v1.2.0", API_VERSION="v1.2.0")
-        self.write("api.go", stable + "const Next = 3\n")
-        self.commit()
-        self.assertIn("version=v1.3.1-api-check)", check(BASE="v1.2.0", API_VERSION="v1.3.0"))
-        check("minor version is not incremented", BASE="v1.2.0", API_VERSION="v1.2.1")
-        check("minor version is not incremented", VERSION="v1.1.1")
-        check("must be lower than release version", VERSION="v1.0.9")
-        self.git("tag", "v1.0.1")
-        check("v1.0.1", BASE="v1.0.1")
-        for file in ("api.go", "sub/api.go", "new/api.go"):
-            self.write(file, "package fixture\n")
-        self.commit()
-        for expected, env in ((2, {}), (3, {"BASE": "v1.2.0"}), (2, {"API_VERSION": "v1.3.0"})):
-            self.assertEqual(check("Kept: removed", **env).count("Kept: removed"), expected)
-        self.git("restore", "--source=v1.2.0", "--", "api.go", "sub/api.go", "new/api.go")
-        pin(make_base)
-        self.git("tag", make_base)
-        for key in ("BASE", "VERSION"):
-            self.env.pop(key)
-        self.assertIn("specify the stable BASE tag", self.cli("candidate", "--api", code=None))
-        self.write("sub/api.go", "package fixture\n")
-        result = self.invoke("make", "api-check", code=None)
-        self.assertIn("Kept: removed", result)
-        target = fc.api_version(re.search(r"^VERSION\s*\?=\s*(\S+)", makefile, re.M)[1])
-        self.assertIn(f"gorelease: sub (base={make_base}, version={target})", result)
-        self.git("restore", "--", "sub/api.go")
-        sub = self.repo / "sub"
-        sub.rename(self.tmp / "removed")
-        self.assertIn("published module missing: sub", self.invoke("make", "api-check", code=None))
-        (self.tmp / "removed").rename(sub)
-        self.invoke("go", "-C", "sub", "mod", "edit", f"-module={MODULE}/other")
-        self.assertIn("module path mismatch: sub", self.invoke("make", "api-check", code=None))
-        self.git("restore", "--", "sub/go.mod")
-        self.assertEqual(self.git("diff"), "")
 
 
 if __name__ == "__main__":

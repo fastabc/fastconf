@@ -34,10 +34,10 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
+      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
         with:
-          version: v0.1.4
-          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
+          version: v0.1.5
+          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
       - name: Discover module Go floors
         id: inventory
         run: |
@@ -58,10 +58,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
+      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
         with:
-          version: v0.1.4
-          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
+          version: v0.1.5
+          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
       - name: Run fastrelease check, plan, and status preview
         run: |
           set -euo pipefail
@@ -174,10 +174,10 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
+      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
         with:
-          version: v0.1.4
-          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
+          version: v0.1.5
+          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
       - name: Prefetch external cache and run fastrelease candidate
         run: |
           set -euo pipefail
@@ -187,9 +187,10 @@ jobs:
           digest="$(jq -er '.evidence_sha256' <<<"$report")"
           make fastrelease-candidate FASTRELEASE_EVIDENCE_SHA256="$digest"
 
-  workspace:
+  api-check:
+    name: api-check
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
@@ -199,16 +200,27 @@ jobs:
         with:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
+      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
+        with:
+          version: v0.1.5
+          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
+      - name: Check released API compatibility
+        run: make api-check API_PREFETCH=1
+
+  workspace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
+          cache-dependency-path: "**/go.sum"
       - run: make test-workspace
       - name: Run core and optional examples
         run: make example
-      # Compare checkout APIs with the latest release baseline, including after the
-      # candidate version is published. Never silently fall back to BASE=none.
-      - name: Check released API compatibility
-        env:
-          # The isolated candidate proxy is prepended by fc.py.
-          GOPROXY: https://proxy.golang.org,direct
-        run: make api-check
 
   # Discover every module, including benchmarks, through the same local command.
   lint:

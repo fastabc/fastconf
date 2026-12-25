@@ -39,10 +39,10 @@ jobs:
         with:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
+      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
         with:
-          version: v0.1.4
-          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
+          version: v0.1.5
+          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
       - name: Validate coordinated module tags
         id: tags
         run: |
@@ -76,10 +76,7 @@ jobs:
       - name: Extract release notes from changelog
         run: python3 tools/fc.py release-notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
       - name: Check released API compatibility
-        env:
-          # The isolated candidate proxy is prepended by fc.py.
-          GOPROXY: https://proxy.golang.org,direct
-        run: make api-check API_VERSION="$VERSION"
+        run: make api-check API_PREFETCH=1 API_VERSION="$VERSION"
       - name: Test candidate modules
         run: make test-candidate
       - name: Check candidate vulnerabilities

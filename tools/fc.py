@@ -26,7 +26,6 @@ sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_GOPROXY = "https://proxy.golang.org,direct"
-GORELEASE = "golang.org/x/exp/cmd/gorelease@v0.0.0-20260908205506-85c1c2202aba"
 GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.8.0"
 VERSION_RE = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
 
@@ -74,14 +73,6 @@ def version(value=None):
     if not match or any(re.fullmatch(r"0[0-9]+", p) for p in (match[1] or "").split(".")):
         raise ValueError(f"invalid release version: {value!r} (expected vX.Y.Z[-prerelease])")
     return value
-
-
-def api_version(value):
-    """Keep the API target distinct from published versions without changing its minor."""
-    if "-" in version(value):
-        return value + ".api-check"
-    prefix, patch = value.rsplit(".", 1)
-    return f"{prefix}.{int(patch) + 1}-api-check"
 
 
 def discover(root, *, ref=None, benchmarks=False):
@@ -134,27 +125,6 @@ def module_records(root):
         if directory != "." and mod["path"] != mods["."]["path"] + "/" + directory:
             raise SystemExit(f"module path mismatch: {directory}: {mod['path']}")
     return mods
-
-
-def api_bases(root, base):
-    current = module_records(root)
-    previous = set()
-    if base != "none":
-        ref = f"refs/tags/{base}"
-        previous = set(discover(root, ref=ref))
-        missing = sorted(previous.difference(current))
-        if missing:
-            raise SystemExit(f"published module missing: {', '.join(missing)}")
-        with TemporaryDirectory() as tmp:
-            old = Path(tmp, "go.mod")
-            for directory in sorted(previous):
-                path = Path(directory, "go.mod")
-                old.write_bytes(subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=root))
-                expected = mod_manifest(old)["Module"]["Path"]
-                actual = current[directory]["path"]
-                if actual != expected:
-                    raise SystemExit(f"module path mismatch: {directory}: {actual} != {expected}")
-    return [(d, base if d in previous else "none") for d in current]
 
 
 def workspace_replacements(root):
@@ -374,28 +344,15 @@ def tidy_modules(source, mods, ver, mode, selected):
             path.unlink()
 
 
-def baseline():
-    base = os.environ.get("BASE")
-    if not base:
-        raise ValueError("Use make api-check or specify the stable BASE tag")
-    if base == "latest":
-        raise ValueError("pin a stable BASE tag, not latest")
-    return base if base == "none" else version(base)
-
-
 def candidate(*args, tidy=None, selected=()):
-    api = args[:1] == ("--api",)
-    if api:
-        args = args[1:]
     if args[:1] == ("--",):
         args = args[1:]
-    source = version()
-    target = api_version(source) if api else source
-    base = baseline() if api else os.environ.get("BASE")
+    target = version()
+    base = os.environ.get("BASE")
     with TemporaryDirectory() as location:
         temp = Path(location).resolve()
         checkout = temp / "checkout"
-        records = build_proxy(ROOT, temp, target, source)
+        records = build_proxy(ROOT, temp, target, target)
         run("git", "-C", checkout, "init", "-q")
         run("git", "-C", checkout, "add", "--all")
         if base and base not in ("none", "latest"):
@@ -410,8 +367,6 @@ def candidate(*args, tidy=None, selected=()):
             GOPRIVATE="",
             GONOPROXY="",
         )
-        if api:
-            env["API_VERSION"] = api_version(os.getenv("API_VERSION") or source)
         with environment(checkout, **env):
             print(f"check-candidate: {target} from checkout; isolated proxy/cache; GOWORK=off", flush=True)
             if tidy:
@@ -433,32 +388,10 @@ def candidate(*args, tidy=None, selected=()):
                 "candidate",
             )
             if not args:
-                return check_api() if api else modules("test")
+                return modules("test")
             if args[0] in ("modules", "vuln"):
                 return dispatch(*args)
             return run(*args)
-
-
-def check_api():
-    bases = api_bases(Path.cwd(), baseline())
-    target = version(os.getenv("API_VERSION") or None)
-    with TemporaryDirectory() as tmp:
-        run("go", "install", GORELEASE, env=dict(os.environ, GOBIN=tmp))
-        failed = []
-        for name, base in bases:
-            print(f"gorelease: {name} (base={base}, version={target})", flush=True)
-            result = subprocess.run(
-                [Path(tmp) / "gorelease", "-base=" + base, "-version=" + target],
-                cwd=name,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-            )
-            print(result.stdout, end="", flush=True)
-            if result.returncode:
-                failed.append(name)
-        if failed:
-            raise SystemExit("API check failed: " + ", ".join(failed))
 
 
 def vuln():
