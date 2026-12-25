@@ -1,2 +1,4 @@
+github.com/fastabc/fastconf v1.10.0 h1:t3NJjxFAm+4f3ei5ITVQJeZ5Yn1RBjLoNSf9cauEjUk=
+github.com/fastabc/fastconf v1.10.0/go.mod h1:tfwGhSdu324TgDIiZu5l6rv/4iUqGYrHhiQA9RHdl84=
 github.com/phuslu/log v1.0.138 h1:SKG4WmL+sUovdVU2AVBRF10EWwTOXwm7kTSWN8lTK8E=
 github.com/phuslu/log v1.0.138/go.mod h1:GYElPZLxBdIMMGZkGggLHDQ33zQJjqsHdJns+flCTyE=
