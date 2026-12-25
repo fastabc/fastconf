@@ -15,6 +15,8 @@ defaults:
 env:
   GOWORK: "off"
   GOFLAGS: "-mod=readonly"
+  # setup-go installs each job's exact toolchain; never download another.
+  GOTOOLCHAIN: local
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
@@ -27,20 +29,45 @@ jobs:
     timeout-minutes: 5
     outputs:
       floors: ${{ steps.inventory.outputs.floors }}
+      sdk-floors: ${{ steps.inventory.outputs.sdk-floors }}
     steps:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: fastabc/fastrelease@bcd6d035296ed60a36f1e5d71151cefa520728c5 # v0.1.3
+      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
         with:
-          version: v0.1.3
-          sha256: 93bcff7da96ea86989b27a24d23d0e8a5a9d37a4a9256e4e7d491bf5dc3f6e6b
+          version: v0.1.4
+          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
       - name: Discover module Go floors
         id: inventory
         run: |
           set -euo pipefail
-          floors="$("$FASTRELEASE" modules --repo . --policy-path tools/release-policy.json | jq -c '{include: [.modules[] | select(.dir != "." and (.role == "sdk" or .role == "cli")) | {module: .dir, go: .go}]}')"
+          modules="$("$FASTRELEASE" modules --repo . --policy-path tools/release-policy.json)"
+          floors="$(jq -c '{include: [.modules[] | select(.dir != "." and (.role == "sdk" or .role == "cli")) | {module: .dir, go: .go}]}' <<<"$modules")"
+          sdk_floors="$(jq -c '[.modules[] | select(.role == "sdk") | .go] | unique' <<<"$modules")"
           echo "floors=$floors" >> "$GITHUB_OUTPUT"
+          echo "sdk-floors=$sdk_floors" >> "$GITHUB_OUTPUT"
+
+  # check, plan and status read the frozen commit and need no Go toolchain.
+  release-gates:
+    name: fastrelease check / plan / status
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
+        with:
+          version: v0.1.4
+          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
+      - name: Run fastrelease check, plan, and status preview
+        run: |
+          set -euo pipefail
+          "$FASTRELEASE" check --repo . --policy-path tools/release-policy.json
+          "$FASTRELEASE" plan --repo . --policy-path tools/release-policy.json --version auto
+          "$FASTRELEASE" status --repo . --policy-path tools/release-policy.json --version auto
 
   test:
     name: test / ${{ matrix.os }} / go ${{ matrix.go }}
@@ -56,8 +83,6 @@ jobs:
             go: "1.27.5"
           - os: windows-latest
             go: "1.27.5"
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
         with:
@@ -83,8 +108,6 @@ jobs:
     name: test / GOEXPERIMENT=jsonv2
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
         with:
@@ -119,8 +142,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.modules.outputs.floors) }}
-    env:
-      GOTOOLCHAIN: local
     steps:
       - uses: actions/checkout@v7
         with:
@@ -134,16 +155,16 @@ jobs:
           MODULES: ${{ matrix.module }}
         run: make test-candidate
 
+  # Qualify isolated SDK candidates once per declared SDK Go floor.
   fastrelease:
-    name: FastRelease Read-Only Gate (v0.1.3, Go ${{ matrix.go }})
+    name: fastrelease candidate / go ${{ matrix.go }}
+    needs: modules
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.25.0", "1.26.0"]
-    env:
-      GOTOOLCHAIN: local
+        go: ${{ fromJSON(needs.modules.outputs.sdk-floors) }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -153,17 +174,10 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@bcd6d035296ed60a36f1e5d71151cefa520728c5 # v0.1.3
+      - uses: fastabc/fastrelease@ea2f451019367d024c9b0be9e0e450b92fd43263 # v0.1.4
         with:
-          version: v0.1.3
-          sha256: 93bcff7da96ea86989b27a24d23d0e8a5a9d37a4a9256e4e7d491bf5dc3f6e6b
-      - name: Run fastrelease check, plan, and status preview
-        if: matrix.go == '1.26.0'
-        run: |
-          set -euo pipefail
-          "$FASTRELEASE" check --repo . --policy-path tools/release-policy.json
-          "$FASTRELEASE" plan --repo . --policy-path tools/release-policy.json --version auto
-          "$FASTRELEASE" status --repo . --policy-path tools/release-policy.json --version auto
+          version: v0.1.4
+          sha256: 30c7a596ec55a6b0c58f33db6ab160c516bad6a8e17ae0b52f5090a20c5d88a1
       - name: Prefetch external cache and run fastrelease candidate
         run: |
           set -euo pipefail

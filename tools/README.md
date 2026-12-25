@@ -155,9 +155,11 @@ dependencies outside the runtime/release modules. Run its tests separately.
 roles, same-commit `root-last` ordering (`[20 satellite tags, vX.Y.Z]` with the
 `v*` root trigger pattern) and explicit `build_only_targets` for `fastrelease`
 (`--policy-path tools/release-policy.json`). GitHub Actions installs verified
-`fastrelease v0.1.3` via its pinned composite action (`get.sh` + archive SHA-256)
-to drive module discovery, read-only candidate checks (Go 1.25.0 and 1.26.0), and
-published tag / `go.sum` verification in `.github/workflows/release.yml`.
+`fastrelease v0.1.4` via its pinned composite action (`get.sh` + archive SHA-256).
+CI uses it for module discovery, a toolchain-free `check` / `plan` / `status`
+job, and isolated candidate checks at each distinct SDK Go floor declared in
+`go.mod`; `.github/workflows/release.yml` uses it for published tag and
+`go.sum` verification.
 
 `tools/fc.py` remains responsible for workspace tests, `golangci-lint`,
 `govulncheck`, `gorelease` API checks, `bench-guard`, `dist` binary archives,
