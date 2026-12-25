@@ -25,6 +25,7 @@ import zipfile
 sys.dont_write_bytecode = True
 
 ROOT = Path(__file__).resolve().parents[1]
+DEFAULT_GOPROXY = "https://proxy.golang.org,direct"
 GORELEASE = "golang.org/x/exp/cmd/gorelease@v0.0.0-20260908205506-85c1c2202aba"
 GOVULNCHECK = "golang.org/x/vuln/cmd/govulncheck@v1.8.0"
 VERSION_RE = re.compile(r"v(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?")
@@ -36,6 +37,18 @@ def run(*cmd, **kwargs):
 
 def output(*cmd):
     return run(*cmd, stdout=subprocess.PIPE).stdout.strip()
+
+
+def goproxy():
+    value = os.getenv("GOPROXY")
+    if value:
+        return value
+    env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local")
+    try:
+        value = subprocess.check_output(["go", "env", "GOPROXY"], env=env, text=True).strip()
+    except (OSError, subprocess.CalledProcessError):
+        value = ""
+    return value or DEFAULT_GOPROXY
 
 
 @contextmanager
@@ -392,7 +405,7 @@ def candidate(*args, tidy=None, selected=()):
             VERSION=target,
             GOWORK="off",
             GOMODCACHE=str(temp / "modcache"),
-            GOPROXY=(temp / "proxy").as_uri() + "," + (os.getenv("GOPROXY") or "direct"),
+            GOPROXY=(temp / "proxy").as_uri() + "," + goproxy(),
             GONOSUMDB=records["."]["path"],
             GOPRIVATE="",
             GONOPROXY="",

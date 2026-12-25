@@ -497,6 +497,40 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
         )
         self.assertIn("skip future (go 1.99.0", text)
 
+    def test_candidate_goproxy_fallback(self):
+        self.env.update(REAL_GO=shutil.which("go"), VERSION="v1.1.0", GOTOOLCHAIN="local")
+        self.env.pop("GOPROXY", None)
+        self.stub(
+            self.bin / "go",
+            """
+            if sys.argv[1:] == ["env", "GOPROXY"]:
+                print(os.environ.get("TEST_GO_ENV_GOPROXY", ""))
+            else:
+                os.execv(os.environ["REAL_GO"], ["go", *sys.argv[1:]])
+        """,
+        )
+        self.commit("v1.0.0")
+        probe = self.stub(
+            self.bin / "probe",
+            """
+            parts = os.environ["GOPROXY"].split(",", 1)
+            assert parts[0].startswith("file://"), parts
+            print(parts[1])
+        """,
+        )
+        for name, extra_env, want in (
+            ("explicit", {"GOPROXY": "direct"}, "direct"),
+            (
+                "go-env",
+                {"TEST_GO_ENV_GOPROXY": "https://proxy.example.test,direct"},
+                "https://proxy.example.test,direct",
+            ),
+            ("default", {"TEST_GO_ENV_GOPROXY": ""}, "https://proxy.golang.org,direct"),
+        ):
+            with self.subTest(name=name):
+                out = self.cli("candidate", "--", probe, **extra_env)
+                self.assertEqual(out.splitlines()[-1], want)
+
     def test_published_api_compatibility_with_real_gorelease(self):
         # Install the pinned real checker once; the fixture proxy has no external fallback.
         tool = self.tmp / "gorelease"

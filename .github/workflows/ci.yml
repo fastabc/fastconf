@@ -226,10 +226,31 @@ jobs:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
 
+      - name: Install golangci-lint
+        run: |
+          set -euo pipefail
+          version="2.14.0"
+          archive="golangci-lint-${version}-linux-amd64.tar.gz"
+          sha256="ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab"
+          dir="$RUNNER_TEMP/golangci-lint"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 --retry-delay 2 \
+            "https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive}" \
+            -o "$dir/$archive"
+          printf '%s  %s\n' "$sha256" "$dir/$archive" | sha256sum -c -
+          tar -xzf "$dir/$archive" -C "$dir" "golangci-lint-${version}-linux-amd64/golangci-lint"
+          install -m 0755 "$dir/golangci-lint-${version}-linux-amd64/golangci-lint" "$dir/golangci-lint"
+          echo "$dir" >> "$GITHUB_PATH"
+          "$dir/golangci-lint" --version
+
       - name: Lint all modules
+        env:
+          GOLANGCI_LINT: golangci-lint
         run: make lint
 
       - name: Repository and tooling regression checks
+        env:
+          GOLANGCI_LINT: golangci-lint
         run: make check
 
       - name: Install workflow checker
