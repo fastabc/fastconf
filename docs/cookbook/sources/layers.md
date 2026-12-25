@@ -112,10 +112,12 @@ keeps the live snapshot. Patches change the candidate tree, not source files.
 
 Directory layers do not read RFC 7396 merge patches. To apply one in code, for
 example to precompute a control-plane document, decode it into
-`map[string]any` and call `confmap.MergePatch(target, patch)`: `null` deletes a
-key, objects merge recursively, and arrays and scalars replace the target
-value. `MergePatchInPlace` skips the upfront copy when the caller owns the
-target.
+`map[string]any` and call `confmap.MergePatch(target, patch)`. A `null` member
+deletes a key, objects merge recursively, and arrays and scalars replace the
+target value. In Go, a nil `map[string]any` or `[]any` member also deletes a
+key. An empty array replaces the list with an empty list. A nil top-level
+patch means no edits. Use `MergePatchInPlace` only when you own the target
+tree and it shares no mutable containers with the patch.
 
 For class precedence, discovery limits and metadata rules, see the
 [runtime contract](../../design/spec.md#layer-order).

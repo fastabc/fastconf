@@ -10,7 +10,7 @@ through it as read-only. A `Map()` view, in contrast, is a detached copy.
 with a default budget of **5 ns/op and 0 allocs/op**. It checks every returned
 sample and fails on missing or invalid metrics; it does not gate reloads, B/op,
 or tail latency. The [CI job](../../.github/workflows/ci.yml) runs on Ubuntu
-with Go 1.26.x. The local release check below used a different toolchain.
+with Go 1.27.5.
 `BENCH_TIME`, `MAX_NS_PER_OP` and `MAX_ALLOCS` override the defaults.
 
 ## v1.9.0 candidate measurements (2026-12-12)

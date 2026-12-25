@@ -12,6 +12,7 @@ import (
 
 	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
+	"github.com/fastabc/fastconf/providers/support"
 )
 
 // Push implements contracts.Provider for documents pushed in memory by an
@@ -23,7 +24,7 @@ type Push struct {
 	priority     int
 	maxBodyBytes int64
 
-	applyMu   sync.Mutex // serializes Apply calls
+	applyGate support.LoadGate
 	mu        sync.RWMutex
 	committed pushDoc
 }
@@ -37,6 +38,11 @@ type pushDoc struct {
 // pushCandidateKey scopes a staged candidate to one Push and one reload.
 type pushCandidateKey struct{ p *Push }
 
+type pushCandidate struct {
+	doc    pushDoc
+	loaded atomic.Bool
+}
+
 // NewPush copies the initial document into a Push. contentType accepts the same
 // hints as NewBytes; empty data is an empty layer. The default priority is
 // contracts.PriorityKV, so env and CLI providers override pushed values.
@@ -45,6 +51,7 @@ func NewPush(name, contentType string, data []byte) *Push {
 		name:         name,
 		priority:     contracts.PriorityKV,
 		maxBodyBytes: contracts.DefaultMaxBodyBytes,
+		applyGate:    support.NewLoadGate(),
 		committed:    newPushDoc(contentType, data, ""),
 	}
 }
@@ -67,8 +74,11 @@ func (p *Push) Describe() contracts.ProviderInfo {
 // Load implements contracts.Provider. Inside Apply's reload it returns the
 // staged candidate; otherwise it returns the last committed document.
 func (p *Push) Load(ctx context.Context) (contracts.Snapshot, error) {
-	doc, ok := ctx.Value(pushCandidateKey{p}).(pushDoc)
-	if !ok {
+	cand, _ := ctx.Value(pushCandidateKey{p}).(*pushCandidate)
+	var doc pushDoc
+	if cand != nil {
+		doc = cand.doc
+	} else {
 		p.mu.RLock()
 		doc = p.committed
 		p.mu.RUnlock()
@@ -76,15 +86,20 @@ func (p *Push) Load(ctx context.Context) (contracts.Snapshot, error) {
 	if err := p.checkSize(doc.data); err != nil {
 		return contracts.Snapshot{}, err
 	}
-	return snapshotFrom(p.name, doc.data, doc.contentType, doc.rev, nil, codec.ByContentType)
+	// A decoder may modify its input. Keep the stored document immutable.
+	snap, err := snapshotFrom(p.name, bytes.Clone(doc.data), doc.contentType, doc.rev, nil, codec.ByContentType)
+	if err == nil && cand != nil {
+		cand.loaded.Store(true)
+	}
+	return snap, err
 }
 
 // Apply stages a copy of data and calls reload with a context that makes Load
 // return it. reload must run Manager.Reload with that context and pass onCommit
 // through fastconf.WithOnCommit, which commits the candidate on the manager's
 // writer goroutine only after the reload succeeds. Apply returns the reload
-// error unchanged, leaving the committed document as it was. An empty rev uses
-// a content hash.
+// error unchanged. If reload reports success without loading the candidate or
+// calling onCommit, Apply returns a wiring error. An empty rev uses a content hash.
 //
 // If ctx ends while the reload runs, the returned context error does not tell
 // whether the candidate was committed. Do not call Apply from Manager
@@ -97,19 +112,27 @@ func (p *Push) Apply(ctx context.Context, contentType string, data []byte, rev s
 	if err := p.checkSize(data); err != nil {
 		return err
 	}
-	p.applyMu.Lock()
-	defer p.applyMu.Unlock()
+	if err := p.applyGate.Acquire(ctx); err != nil {
+		return err
+	}
+	defer p.applyGate.Release()
 
-	cand := newPushDoc(contentType, data, rev)
+	cand := &pushCandidate{doc: newPushDoc(contentType, data, rev)}
 	var committed atomic.Bool
 	onCommit := func() {
+		if !cand.loaded.Load() {
+			return
+		}
 		p.mu.Lock()
-		p.committed = cand
+		p.committed = cand.doc
 		p.mu.Unlock()
 		committed.Store(true)
 	}
 	if err := reload(context.WithValue(ctx, pushCandidateKey{p}, cand), onCommit); err != nil {
 		return err
+	}
+	if !cand.loaded.Load() {
+		return fmt.Errorf("push source %q: reload did not load candidate; pass the Apply context to Reload", p.name)
 	}
 	if !committed.Load() {
 		return fmt.Errorf("push source %q: %w", p.name, errNotCommitted)

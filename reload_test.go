@@ -226,3 +226,20 @@ func TestErrorsKeepsFailuresAfterSkippedRequests(t *testing.T) {
 	}
 	assertNoReloadError(t, m)
 }
+
+func TestReloadOnCommitOptionsCompose(t *testing.T) {
+	m, err := New[map[string]any](t.Context(), WithFS(fstest.MapFS{}), WithProvider(&errProvider{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+	var order []int
+	err = m.Reload(t.Context(),
+		WithOnCommit(func() { order = append(order, 1); panic("callback") }),
+		WithOnCommit(nil),
+		WithOnCommit(func() { order = append(order, 2) }),
+	)
+	if !errors.Is(err, ErrPanic) || !slices.Equal(order, []int{1, 2}) {
+		t.Fatalf("callback order=%v err=%v; want [1 2] and ErrPanic", order, err)
+	}
+}

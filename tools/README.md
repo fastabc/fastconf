@@ -66,9 +66,9 @@ Checks compare all of `go.mod` and all `go.sum` entries except exact discovered
 internal module paths at `VERSION`, whose generated checksums are synthetic.
 `make tidy` writes the resulting real metadata back, retaining original candidate
 checksums still needed and never writing synthetic checksums. A failure in any
-selected module prevents all writeback. Before publication, candidate checksums
-may be absent; after publication, ordinary `GOWORK=off go mod tidy` in each module
-can record the published checksums.
+selected module prevents all writeback. For a coordinated release, follow the
+[checksum preparation steps](../RELEASING.md#tagging) before the strict check.
+After publication, verify those checksums against the published modules.
 
 Use Go 1.26+ for the full inventory. For a release, align the internal requirements
 and the Makefile `VERSION` default, or pass the release version

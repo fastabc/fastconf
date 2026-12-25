@@ -33,7 +33,7 @@ and the writer lifecycle. Reusable algorithms belong in domain packages or
 `internal/`; choose boundaries by responsibility, not file size. Preserve
 exported import paths. Add a module only when dependency isolation requires it.
 The [extensions guide](getting-started/extensions.md) lists optional adapters;
-`python3 tools/fc.py modules` discovers their manifests for checks and release tooling.
+`make module-matrix` lists the committed manifests, roles and Go minimums.
 
 ## Runtime responsibilities
 

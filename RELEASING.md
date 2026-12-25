@@ -49,8 +49,8 @@ Tidy uses the isolated candidate proxy for internal dependencies at `VERSION`,
 so these checks work before tags are published. It checks `go.mod` and external
 or older-version checksums, while excluding exact candidate-version checksums
 from comparison. The write command never copies synthetic checksums to the
-source checkout. After publication, ordinary `GOWORK=off go mod tidy` in each
-module can add the real published checksums.
+source checkout. Before tagging, prepare canonical checksums from the signed
+source commit as described [below](#tagging).
 
 `test-workspace` tests all modules against local source. `test-candidate` serves
 that source through a temporary file proxy with `GOWORK=off`, a fresh module
@@ -63,7 +63,7 @@ make test-candidate MODULES=providers/s3 VERSION=v1.10.0
 ```
 
 After publication, `make test-all` checks independent resolution of the published
-module requirements. Commit downloaded checksums as normal maintenance. Personal
+module requirements against the recorded checksums. Personal
 `go.work` files do not affect these independent tests.
 
 ## API compatibility
@@ -150,19 +150,34 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 
 ## Tagging
 
-After preparing the v1.10.0 release commit and changelog section, preview the
-exact `root-last` tag batches, status and release notes from a clean, signed
-checkout:
+From a clean, signed source commit, check that all proposed v1.10.0 tags are
+absent locally and remotely. For this same-commit release, use FastRelease
+v0.1.4 to preview the canonical checksums before running the strict check.
 
 ```sh
 python3 tools/fc.py release-notes v1.10.0
-make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.10.0
 make fastrelease-plan FASTRELEASE_VERSION=v1.10.0
 fastrelease status --repo . --policy-path tools/release-policy.json \
   --version v1.10.0 --remote-readback
+fastrelease prepare-checksums --repo . --policy-path tools/release-policy.json \
+  --version v1.10.0
 ```
 
-With explicit release authorization, create signed annotated tags (`git tag -s`)
+Review the proposed same-repository `go.sum` additions, apply them, and sign
+the resulting commit. Rerun `prepare-checksums` on that commit and require
+`ready: true`. Any further source change requires fresh checksum review.
+Repeat the repository checks, plan and status on the final commit. Run the
+last two commands once per SDK Go floor with its exact Go executable on
+`PATH` (see `make module-matrix`).
+
+```sh
+make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.10.0
+make fastrelease-prefetch GO="$(command -v go)"
+make fastrelease-candidate GO="$(command -v go)" FASTRELEASE_VERSION=v1.10.0
+```
+
+After CI passes on the final commit and with explicit release authorization,
+create signed annotated tags (`git tag -s`)
 for the approved commit SHA across every module in `fastrelease plan`, verify
 them with `git verify-tag`, then push the 20 satellite tags in one atomic batch
 followed by the root tag alone:

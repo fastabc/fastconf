@@ -3,12 +3,15 @@ package otel_test
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"testing/fstest"
 
 	"github.com/fastabc/fastconf"
 	fcotel "github.com/fastabc/fastconf/observability/otel"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/metric"
+	"go.opentelemetry.io/otel/metric/noop"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 )
@@ -173,5 +176,51 @@ func TestNewMetricsSinkRejectsNilMeter(t *testing.T) {
 	}
 	if _, err := fcotel.NewMetricsObserver(nil); err == nil {
 		t.Fatal("NewMetricsObserver(nil) succeeded")
+	}
+}
+
+func TestMetricsSinkGenerationRange(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	mp := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+	t.Cleanup(func() { _ = mp.Shutdown(context.Background()) })
+	sink, err := fcotel.NewMetricsSink(mp.Meter("generation-range"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		generation uint64
+		want       int64
+	}{
+		{0, 0},
+		{math.MaxInt64, math.MaxInt64},
+		{math.MaxInt64 + 1, math.MaxInt64},
+		{math.MaxUint64, math.MaxInt64},
+	} {
+		sink.StateGeneration(tc.generation)
+		m := collectMetrics(t, reader)["fastconf.state.generation"]
+		gauge, ok := m.Data.(metricdata.Gauge[int64])
+		if !ok || len(gauge.DataPoints) != 1 || gauge.DataPoints[0].Value != tc.want {
+			t.Fatalf("generation %d: got %#v, want %d", tc.generation, m.Data, tc.want)
+		}
+	}
+}
+
+type rejectingHistogramMeter struct {
+	metric.Meter
+	err error
+}
+
+func (m rejectingHistogramMeter) Float64Histogram(string, ...metric.Float64HistogramOption) (metric.Float64Histogram, error) {
+	return nil, m.err
+}
+
+func TestMetricsConstructorsPropagateInstrumentError(t *testing.T) {
+	want := errors.New("histogram creation rejected")
+	m := rejectingHistogramMeter{Meter: noop.NewMeterProvider().Meter("reject"), err: want}
+	if sink, err := fcotel.NewMetricsSink(m); sink != nil || !errors.Is(err, want) {
+		t.Fatalf("sink = %v, error = %v", sink, err)
+	}
+	if observer, err := fcotel.NewMetricsObserver(m); observer != nil || !errors.Is(err, want) {
+		t.Fatalf("observer = %v, error = %v", observer, err)
 	}
 }

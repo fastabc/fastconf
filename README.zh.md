@@ -4,7 +4,7 @@
 
 FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。既可为 CLI 一次加载，
 也可为常驻服务提供经过校验的热更新、原子快照，以及无锁、零分配的 `Get()`。
-重载失败时，应用继续使用上一次有效配置。
+校验失败时，应用继续使用上一次有效配置。
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/fastabc/fastconf.svg)](https://pkg.go.dev/github.com/fastabc/fastconf)
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
@@ -224,7 +224,7 @@ map 递归合并，标量和列表默认替换。`mergeKeys` 使用非空字符�
 |---|---|---|---|
 | `source.NewFile` | 共享文件监听 | — | 解码单文档；文件缺失贡献空层 |
 | `source.NewBytes` | — | — | 复制内存文档，显式指定 codec |
-| `source.NewPush` | 同步 `Apply` | — | 控制面推送的内存文档，reload 成功后才提交；见[控制面推送](docs/cookbook/sources/push.md) |
+| `source.NewPush` | 同步 `Apply` | — | 将候选上下文和 `WithOnCommit` 一起传给 `Reload`。取消和确认语义见[控制面推送](docs/cookbook/sources/push.md)。 |
 | `source.NewFS` | — | — | 从嵌入或虚拟 `fs.FS` 读取必需文档 |
 | `env.New` | — | — | 进程环境变量；下划线映射路径分隔符 |
 | `dotenv.New` | 共享文件监听 | — | Dotenv 兜底，进程环境变量优先 |

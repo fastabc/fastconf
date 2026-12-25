@@ -5,7 +5,7 @@
 FastConf brings files, environment variables and cloud configuration into one typed
 Go configuration. Load once for a CLI or keep a service current with validated hot
 reloads, atomic snapshots and a lock-free, zero-allocation `Get()`.
-Failed reloads keep the application on its last valid configuration.
+Validation failures keep the application on its last valid configuration.
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/fastabc/fastconf.svg)](https://pkg.go.dev/github.com/fastabc/fastconf)
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
@@ -240,7 +240,7 @@ expressions. See [files, profiles and patches](docs/cookbook/sources/layers.md).
 |---|---|---|---|
 | `source.NewFile` | Shared file watcher | — | Decoded document; missing file contributes an empty layer |
 | `source.NewBytes` | — | — | Copied in-memory document with an explicit codec |
-| `source.NewPush` | Synchronous `Apply` | — | Pushed in-memory document, committed only after a successful reload; [control-plane push](docs/cookbook/sources/push.md) |
+| `source.NewPush` | Synchronous `Apply` | — | Pass the candidate context and `WithOnCommit` to `Reload`. See [control-plane push](docs/cookbook/sources/push.md) for cancellation and acknowledgement. |
 | `source.NewFS` | — | — | Required document from embedded or virtual `fs.FS` |
 | `env.New` | — | — | Process environment; underscores become path separators |
 | `dotenv.New` | Shared file watcher | — | Dotenv fallback; process environment wins |

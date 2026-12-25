@@ -3,6 +3,7 @@ package otel
 import (
 	"context"
 	"errors"
+	"math"
 	"time"
 
 	"github.com/fastabc/fastconf"
@@ -101,9 +102,9 @@ func (s *MetricsSink) StageDuration(stage, trigger string, dur time.Duration, ok
 		attribute.String("stage", stage), attribute.String("trigger", trigger), result(ok)))
 }
 
-// StateGeneration implements observe.MetricsSink.
+// StateGeneration saturates at the largest value the signed gauge can record.
 func (s *MetricsSink) StateGeneration(gen uint64) {
-	s.generation.Record(context.Background(), int64(gen))
+	s.generation.Record(context.Background(), int64(min(gen, math.MaxInt64)))
 }
 
 // LayersTotal implements observe.MetricsSink.

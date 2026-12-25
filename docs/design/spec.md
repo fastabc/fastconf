@@ -2,7 +2,7 @@
 
 This document describes the runtime behavior of the current checkout. For a
 released version, read this file at the corresponding tag. See the
-[v1.9.0 release notes](../../CHANGELOG.md#v190) and the [migration guide](../cookbook/migration-v1.md)
+[v1.10.0 release notes](../../CHANGELOG.md#v1100) and the [migration guide](../cookbook/migration-v1.md)
 for changes by version, including the [v1.8.0 API break](../cookbook/migration-v1.md#upgrading-from-v170-to-v180).
 The root module requires Go 1.25; independent modules declare their own
 minimum versions. See [architecture.md](../architecture.md) for package
@@ -43,7 +43,9 @@ waits for completion.
 succeeds, including when the result equals the published state, and before
 the writer starts another request. A failed reload, or one that never started,
 does not call it. If `ctx` ends while the request runs, `Reload` can return the
-context error while the writer still completes and calls `fn`.
+context error while the writer still completes and calls `fn`. Non-nil
+callbacks run in option order. If a callback panics, the writer runs the
+remaining callbacks and reports `ErrPanic`. Publication stands.
 
 The writer queue holds 16 requests. Manual operations and coalesced file
 reloads wait for queue space or cancellation. Provider watchers drop a new
@@ -147,7 +149,10 @@ at registration; changing a provider's priority afterward does not reorder it.
 Ownership is constructor-specific. `source.NewBytes` copies its bytes.
 `source.NewPush` copies its initial bytes and every `Apply` payload. `Load`
 returns the candidate only for the context that `Apply` passes to its reload
-function, and the last committed document for every other context.
+function, and the last committed document for every other context. A decoder
+receives its own copy. Concurrent deliveries wait for admission until the
+previous call returns or their context ends. A successful reload must load
+the candidate and invoke its commit callback for `Apply` to acknowledge it.
 `cliflag.New` deep-clones its JSON-shaped configuration tree at construction
 and returns a new clone in each `Load` snapshot. Changing the original tree
 after construction, or changing one returned snapshot, does not affect later

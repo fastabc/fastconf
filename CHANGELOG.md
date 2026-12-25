@@ -13,8 +13,9 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
   `Apply` validates each delivery with a synchronous reload, commits it only on
   success and returns the reload error, so callers can acknowledge or reject
   the delivery. Other reloads never read an uncommitted candidate.
-- `fastconf.WithOnCommit` runs a callback on the writer goroutine after a
-  successful `Reload`, before any other queued reload.
+- `fastconf.WithOnCommit` runs callbacks in registration order on the writer
+  after a successful reload, including unchanged results. A panic reports
+  `ErrPanic` after the remaining callbacks run and leaves the new state in place.
 - `confmap.MergePatch` and `confmap.MergePatchInPlace` apply RFC 7396 JSON
   Merge Patch objects.
 - `observability/otel` records reload, stage, generation, layer, provider-error

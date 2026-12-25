@@ -93,3 +93,33 @@ func TestMergePatchInPlace(t *testing.T) {
 		}
 	})
 }
+
+func TestMergePatchGoNullContainers(t *testing.T) {
+	// A patch built directly in Go must agree with its JSON wire form.
+	patch := map[string]any{
+		"nested": map[string]any{
+			"nilMap": map[string]any(nil), "nilSlice": []any(nil),
+			"emptyMap": map[string]any{}, "emptySlice": []any{},
+			"array": []any{nil},
+		},
+	}
+	wire, err := json.Marshal(patch)
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := map[string]any{"nested": map[string]any{
+		"nilMap": map[string]any{"old": "v"}, "nilSlice": "v",
+		"emptyMap": map[string]any{"keep": true}, "emptySlice": []any{true},
+	}}
+	for _, op := range []struct {
+		name  string
+		apply func(map[string]any, map[string]any) map[string]any
+	}{{"copy", MergePatch}, {"in_place", MergePatchInPlace}} {
+		t.Run(op.name, func(t *testing.T) {
+			want := op.apply(DeepClone(start), decodeMergePatchFixture(t, string(wire)))
+			if got := op.apply(DeepClone(start), patch); !reflect.DeepEqual(got, want) {
+				t.Fatalf("Go patch = %#v; wire-equivalent patch = %#v", got, want)
+			}
+		})
+	}
+}

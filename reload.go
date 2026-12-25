@@ -60,10 +60,15 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 			if err := m.reload(pipeCtx, TriggerManual, reason, "", extra...); err != nil {
 				return err
 			}
-			if cfg.onCommit != nil {
-				cfg.onCommit()
+			var callbackErr error
+			for _, fn := range cfg.onCommit {
+				// A panic must not prevent later callbacks from committing their sources.
+				func() {
+					defer recoverPanic(pipeCtx, m.opts.logger, "WithOnCommit", &callbackErr)
+					fn()
+				}()
 			}
-			return nil
+			return callbackErr
 		},
 	})
 }
@@ -74,7 +79,7 @@ type ReloadOption func(*reloadConfig)
 type reloadConfig struct {
 	reason   string
 	override map[string]any
-	onCommit func()
+	onCommit []func()
 	err      error
 }
 
@@ -106,13 +111,14 @@ func WithReason(reason string) ReloadOption {
 // WithOnCommit calls fn on the manager's writer goroutine after this Reload
 // succeeds, before any other reload, file event or rollback runs. Success
 // includes a reload whose result equals the published state. fn is not called
-// when the reload fails or never starts. Keep fn short and non-blocking, and
-// do not call Manager methods from it; a panic in fn is returned as the reload
-// error even though the new state is already published.
+// when the reload fails or never starts. Non-nil callbacks run in option order,
+// even if one panics. Reload returns ErrPanic after running the remaining callbacks
+// and leaves the published state in place. Keep fn short and non-blocking, and
+// do not call Manager methods from it.
 func WithOnCommit(fn func()) ReloadOption {
 	return func(c *reloadConfig) {
 		if fn != nil {
-			c.onCommit = fn
+			c.onCommit = append(c.onCommit, fn)
 		}
 	}
 }

@@ -1,7 +1,7 @@
 # Documentation
 
 These pages describe the current checkout, including the
-[changes in v1.9.0](../CHANGELOG.md#v190). Read the
+[changes in v1.10.0](../CHANGELOG.md#v1100). Read the
 same path at your installed tag for release-specific behavior. Commands run from the repository
 root unless stated otherwise.
 
@@ -17,6 +17,7 @@ root unless stated otherwise.
 | Generate JSON Schema, YAML and env examples | [Schema and examples](cookbook/processing/schema.md); added in v1.6.0 |
 | Find a task-specific recipe | [Cookbook by function](cookbook/README.md) |
 | Upgrade from v0.20.0 | [Migration guide](cookbook/migration-v1.md#constructors-and-options) |
+| Upgrade from v1.9.0 | [v1.10.0 push, merge patch and metrics APIs](cookbook/migration-v1.md#upgrading-from-v190-to-v1100) |
 | Upgrade from v1.8.0 | [v1.9.0 input and CLI checks](cookbook/migration-v1.md#upgrading-from-v180-to-v190) |
 | Upgrade from v1.7.0 | [v1.8.0 breaking changes and migration checklist](cookbook/migration-v1.md#upgrading-from-v170-to-v180) |
 | Upgrade from v1.6.0 | [v1.7.0 upgrade notes](cookbook/migration-v1.md#upgrading-from-v160-to-v170) |

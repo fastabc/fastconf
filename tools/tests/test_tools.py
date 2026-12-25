@@ -502,6 +502,8 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
                 os.execv(os.environ["REAL_GO"], ["go",*sys.argv[1:]])
         """,
         )
+        makefile = (self.repo / "Makefile").read_text()
+        make_base = re.search(r"^BASE\s*\?=\s*(\S+)", makefile, re.M)[1]
         kept = "package fixture\nconst Kept = 1\n"
         for name in ("", "sub", "new"):
             module = MODULE + ("/" + name if name else "")
@@ -514,7 +516,7 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
             self.write(Path(name) / "api.go", source)
             proxy = self.tmp / "proxy" / module / "@v"
             proxy.mkdir(parents=True)
-            versions = ["v1.2.0", "v1.2.0-rc.1", "v1.8.0"]
+            versions = ["v1.2.0", "v1.2.0-rc.1", make_base]
             if name != "new":
                 versions.insert(0, "v1.1.0")
             (proxy / "list").write_text("\n".join(versions) + "\n")
@@ -578,17 +580,16 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
         for expected, env in ((2, {}), (3, {"BASE": "v1.2.0"}), (2, {"API_VERSION": "v1.3.0"})):
             self.assertEqual(check("Kept: removed", **env).count("Kept: removed"), expected)
         self.git("restore", "--source=v1.2.0", "--", "api.go", "sub/api.go", "new/api.go")
-        pin("v1.8.0")
-        self.git("tag", "v1.8.0")
+        pin(make_base)
+        self.git("tag", make_base)
         for key in ("BASE", "VERSION"):
             self.env.pop(key)
         self.assertIn("specify the stable BASE tag", self.cli("candidate", "--api", code=None))
         self.write("sub/api.go", "package fixture\n")
         result = self.invoke("make", "api-check", code=None)
         self.assertIn("Kept: removed", result)
-        makefile = (self.repo / "Makefile").read_text()
         target = fc.api_version(re.search(r"^VERSION\s*\?=\s*(\S+)", makefile, re.M)[1])
-        self.assertIn(f"gorelease: sub (base=v1.8.0, version={target})", result)
+        self.assertIn(f"gorelease: sub (base={make_base}, version={target})", result)
         self.git("restore", "--", "sub/api.go")
         sub = self.repo / "sub"
         sub.rename(self.tmp / "removed")

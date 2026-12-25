@@ -7,8 +7,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/fastabc/fastconf"
+	"github.com/fastabc/fastconf/codec"
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/providers/source"
 )
@@ -88,6 +90,16 @@ func TestPushApplyRecordsRevision(t *testing.T) {
 	}
 	if got := mgr.Snapshot().Cause().Revisions["mesh"]; got != "rev-7" {
 		t.Fatalf("revision = %q, want rev-7", got)
+	}
+	// Equal typed values keep the published snapshot, but the source must
+	// still acknowledge and retain the new revision.
+	before := mgr.Snapshot()
+	if err := p.Apply(t.Context(), "json", []byte(`{"port":8081}`), "rev-8", applyTo(mgr)); err != nil {
+		t.Fatal(err)
+	}
+	snap, err := p.Load(t.Context())
+	if err != nil || snap.Revision != "rev-8" || mgr.Snapshot() != before {
+		t.Fatalf("equal delivery: revision=%q snapshot changed=%v err=%v", snap.Revision, mgr.Snapshot() != before, err)
 	}
 }
 
@@ -216,5 +228,92 @@ func TestPushApplyConcurrentReloads(t *testing.T) {
 			t.Fatalf("published %d after %d: a reload restored an older document", port, prev)
 		}
 		prev = port
+	}
+}
+
+// A decoder may use its input as scratch space. Its writes must never affect
+// either a staged delivery or the last committed document.
+type scratchPushDecoder struct{}
+
+func (scratchPushDecoder) Decode(data []byte) (map[string]any, error) {
+	port := int(data[0])
+	data[0]++
+	return map[string]any{"port": port}, nil
+}
+
+func TestPushDecoderDoesNotMutateDocument(t *testing.T) {
+	const encoding = "fastconf-test-push-scratch"
+	codec.Register(encoding, scratchPushDecoder{})
+	codec.RegisterExt(encoding, encoding)
+	p := source.NewPush("mesh", encoding, []byte{1})
+	mgr := newPushManager(t, p)
+	if err := mgr.Reload(t.Context()); err != nil || mgr.Get().Port != 1 {
+		t.Fatalf("initial document mutated: port=%d err=%v", mgr.Get().Port, err)
+	}
+	if err := p.Apply(t.Context(), encoding, []byte{2}, "r2", applyTo(mgr)); err != nil {
+		t.Fatal(err)
+	}
+	if err := mgr.Reload(t.Context()); err != nil || mgr.Get().Port != 2 {
+		t.Fatalf("applied document mutated: port=%d err=%v", mgr.Get().Port, err)
+	}
+}
+
+func TestPushApplyRequiresCandidateRead(t *testing.T) {
+	p := source.NewPush("mesh", "json", []byte(`{"port": 80}`))
+	mgr := newPushManager(t, p)
+	err := p.Apply(t.Context(), "json", []byte(`{"port": -1}`), "bad", func(_ context.Context, onCommit func()) error {
+		// Accidentally discard the candidate context: this reload only validates the old value.
+		return mgr.Reload(t.Context(), fastconf.WithOnCommit(onCommit))
+	})
+	if err == nil {
+		t.Fatal("accepted a delivery the manager never read")
+	}
+	if err := mgr.Reload(t.Context()); err != nil || mgr.Get().Port != 80 {
+		t.Fatalf("last good document not preserved: port=%d err=%v", mgr.Get().Port, err)
+	}
+}
+
+func TestPushApplyCancelWaitingAdmission(t *testing.T) {
+	p := source.NewPush("mesh", "json", []byte(`{"port": 80}`))
+	mgr := newPushManager(t, p)
+	entered, release, firstDone := make(chan struct{}), make(chan struct{}), make(chan error, 1)
+	go func() {
+		firstDone <- p.Apply(t.Context(), "json", []byte(`{"port": 81}`), "", func(ctx context.Context, commit func()) error {
+			close(entered)
+			<-release
+			return applyTo(mgr)(ctx, commit)
+		})
+	}()
+	// Hold the first delivery until the canceled waiter returns.
+	defer func() {
+		close(release)
+		select {
+		case err := <-firstDone:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("first delivery did not finish")
+		}
+	}()
+	select {
+	case <-entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("first delivery did not enter reload")
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	secondDone := make(chan error, 1)
+	go func() {
+		secondDone <- p.Apply(ctx, "json", nil, "", func(context.Context, func()) error { return errors.New("unexpected reload") })
+	}()
+	cancel()
+	select {
+	case err := <-secondDone:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("waiting Apply: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("canceled Apply waited for an unrelated reload")
 	}
 }

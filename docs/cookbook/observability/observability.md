@@ -104,6 +104,10 @@ if err != nil {
     return err
 }
 mgr, err := fastconf.New[MyApp](ctx, fastconf.WithObserver(obs))
+if err != nil {
+    return err
+}
+defer mgr.Close()
 ```
 
 | Instrument | Type | Unit | Attributes |
@@ -117,6 +121,7 @@ mgr, err := fastconf.New[MyApp](ctx, fastconf.WithObserver(obs))
 | `fastconf.events.dropped` | Int64Counter | `{event}` | `provider` |
 
 `result` is `ok` or `error`. Histogram buckets match the Prometheus sink.
+The generation gauge caps values above `math.MaxInt64` at that limit.
 Combine the observer with others through `observe.Multi`; `NewMetricsSink`
 returns the underlying `observe.MetricsSink`. As with a shared Prometheus sink,
 gauges from several managers on one meter report the most recent emitter.
