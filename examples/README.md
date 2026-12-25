@@ -5,39 +5,6 @@ These programs need no external services or credentials and follow the current
 checkout. `single-file` and `fs` use APIs added in v1.2.0. The linked READMEs
 provide source/fixture links, expected output and verification commands.
 
-## v1.9.0 upgrade checks
-
-Run these focused tests from the repository root before installing the new
-module tags. They exercise local fixtures, not cloud services.
-
-| Behavior to verify | Command |
-|---|---|
-| Over-budget interpolation preserves the live snapshot | `go test -count=1 ./tests/integration -run '^TestInterpolateBudgetBlocksReload$'` |
-| Invalid provider flags and explicit env prefixes | `go test -count=1 ./cmd/internal/cli -run '^Test(ProviderFlagsRejectInvalidSpecs\|EnvProvider_AcceptsPrefixJSON)$'` |
-| Second YAML document and key collision rejection | `go -C cmd/fastconfgen test -count=1 -run '^Test(DecodeSingleYAML_RejectsSecondDocument\|NormalizeYAMLValue_RejectsCollidingKeys)$'` |
-| Observer isolation and direct panic handling | `go test -count=1 ./observe -run '^TestMulti_(IsolatesChildPanic\|PreservesDirectPanic)$'` |
-
-See the [v1.9.0 checklist](../docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)
-for the corresponding application and CLI changes.
-
-## v1.8.0 upgrade checks
-
-Run these offline examples and tests in this checkout. The optional S3 example
-uses the local adapter and an in-process SDK endpoint, not a cloud account.
-
-| Behavior to verify | Command from the repository root |
-|---|---|
-| Policy constructor, rejection, `Plan`, and context-aware history rollback | `go run ./examples/reload` |
-| Deadline while a writer is busy | `go test . -run '^ExampleHistory_Rollback_timeout$' -v` |
-| Ordered resolver composition, masking, failed rotation | `go run ./examples/secrets` |
-| Single-file load from an `fs.FS` without an OS file | `go test ./tests/integration -run '^TestLoadFileRespectsWithFS$' -v` |
-| S3 constructor with an application-owned client | `python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go` |
-
-For v1.7.0's trigger and polling contracts, run `go test . -run '^TestReloadTrigger'`
-and `go test ./providers/http ./providers/vault -run 'ReportsPollFailureTransitions'`.
-See the [v1.8.0 checklist](../docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
-for changes to custom hooks, sinks, and provider implementations.
-
 ## Features introduced in v1.6.0
 
 These examples exercise features introduced in v1.6.0 against the current checkout. Optional modules are

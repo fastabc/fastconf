@@ -5,6 +5,8 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [Unreleased]
 
+## [v1.10.0]
+
 ### Added
 
 - `source.NewPush` holds a document pushed by an external control plane.

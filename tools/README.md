@@ -99,7 +99,7 @@ archives with `go mod download all`; tests, lint and scanners fetch external
 dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
-- `make api-check`: compare APIs against the published `BASE=v1.8.0`, targeting
+- `make api-check`: compare APIs against the published `BASE=v1.9.0`, targeting
   `API_VERSION` (defaults to `VERSION`). `VERSION` identifies the
   in-repository dependency pins served by the disposable candidate proxy.
   Set `API_VERSION` to the intended release for other comparisons; a patch target
@@ -135,8 +135,8 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI compares the Makefile candidate against `BASE=v1.8.0`.
-Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (e.g. `v1.9.1-api-check` for `v1.9.0`), or
+CI compares the Makefile candidate against `BASE=v1.9.0`.
+Removing a published module or changing its module path fails the check. API checks use a reserved prerelease of the next patch (e.g. `v1.10.1-api-check` for `v1.10.0`), or
 append `.api-check` to an existing prerelease. The disposable candidate's archives
 and internal dependency pins use this version; `API_VERSION` is converted
 independently by the same rule before invoking gorelease. This keeps the published

@@ -2,18 +2,26 @@
 
 Start at your installed release and apply each later checklist in order. The
 older sections document historical APIs. Run these commands in your application
-module only after the v1.9.0 root and adapter tags are published:
+module only after the v1.10.0 root and adapter tags are published:
 
 ```sh
-go get github.com/fastabc/fastconf@v1.9.0
+go get github.com/fastabc/fastconf@v1.10.0
 # Example optional module; update the adapters your application imports.
-go get github.com/fastabc/fastconf/providers/s3@v1.9.0
+go get github.com/fastabc/fastconf/providers/s3@v1.10.0
 go mod tidy
 ```
 
 The root now requires Go 1.25 (Go 1.24 through v1.4.0; Go 1.22 in v0.20.0).
 Optional modules can require a newer toolchain; check their `go.mod` files.
 Import paths remain under `github.com/fastabc/fastconf`.
+
+## Upgrading from v1.9.0 to v1.10.0
+
+v1.10.0 only adds APIs; the Go API baseline is v1.9.0 and no call sites need
+to change. Update the root module and the adapters you use to the same
+version. New entry points: [`source.NewPush`](sources/push.md) with
+`fastconf.WithOnCommit`, `confmap.MergePatch`, and the OpenTelemetry
+`NewMetricsObserver` in `observability/otel`.
 
 ## Upgrading from v1.8.0 to v1.9.0
 
@@ -27,8 +35,17 @@ even if your application compiles without changes:
 | CLI scripts | Remove `-unredacted` from `fastconfctl validate`. Check `-provider` JSON and use an explicit environment prefix, e.g. `-provider 'env={"prefix":"APP_"}'`. See [CLI examples](runtime/introspect.md#cli-providers-and-samples). |
 | Notification dashboards | Match the built-in cause labels `notify:sns`, `notify:azservicebus` and `notify:pubsub` instead of assuming positional labels. See [cloud notifications](sources/cloud-notifications.md#managed-lifecycle-and-recovery). |
 
-Before publication, run the [focused checks](../../examples/README.md#v190-upgrade-checks)
-against the checkout. See the [release notes](../../CHANGELOG.md#v190) for the full list.
+Before installing the new tags, run these focused tests from the repository
+root. They exercise local fixtures, not cloud services.
+
+| Behavior to verify | Command |
+|---|---|
+| Over-budget interpolation preserves the live snapshot | `go test -count=1 ./tests/integration -run '^TestInterpolateBudgetBlocksReload$'` |
+| Invalid provider flags and explicit env prefixes | `go test -count=1 ./cmd/internal/cli -run '^Test(ProviderFlagsRejectInvalidSpecs\|EnvProvider_AcceptsPrefixJSON)$'` |
+| Second YAML document and key collision rejection | `go -C cmd/fastconfgen test -count=1 -run '^Test(DecodeSingleYAML_RejectsSecondDocument\|NormalizeYAMLValue_RejectsCollidingKeys)$'` |
+| Observer isolation and direct panic handling | `go test -count=1 ./observe -run '^TestMulti_(IsolatesChildPanic\|PreservesDirectPanic)$'` |
+
+See the [release notes](../../CHANGELOG.md#v190) for the full list.
 
 ## Upgrading from v1.7.0 to v1.8.0
 
@@ -66,8 +83,18 @@ rather than `TokenAuth`. Update one-shot CLI scripts to remove the unused
 field hooks, run a representative load and test overlap with built-ins; if
 using multiple secret resolvers, test both selection order and masked output.
 
-Try the [v1.8.0 examples and focused tests](../../examples/README.md#v180-upgrade-checks)
-before rolling out. Use pre-upgrade fixtures for acceptance: an invalid reload
+Before rolling out, run these offline examples and tests from the repository
+root. The S3 example uses the local adapter and an in-process SDK endpoint.
+
+| Behavior to verify | Command |
+|---|---|
+| Policy constructor, rejection, `Plan`, and context-aware history rollback | `go run ./examples/reload` |
+| Deadline while a writer is busy | `go test . -run '^ExampleHistory_Rollback_timeout$' -v` |
+| Ordered resolver composition, masking, failed rotation | `go run ./examples/secrets` |
+| Single-file load from an `fs.FS` without an OS file | `go test ./tests/integration -run '^TestLoadFileRespectsWithFS$' -v` |
+| S3 constructor with an application-owned client | `python3 tools/fc.py modules exec go -C providers/s3 run ../../examples/s3/main.go` |
+
+Use pre-upgrade fixtures for acceptance: an invalid reload
 must leave the old snapshot active, and a successful in-memory rollback must
 not rewrite its source file.
 

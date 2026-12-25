@@ -1,6 +1,6 @@
 # Cookbook
 
-Recipes describe the current checkout, including the [v1.9.0 changes](migration-v1.md#upgrading-from-v180-to-v190).
+Recipes describe the current checkout. The [migration guide](migration-v1.md) covers upgrades between v1 releases.
 For a released dependency, read the recipe at its installed tag. Start with the
 [loading guides](../README.md#start-here) or [complete examples](../../examples/README.md).
 

@@ -88,8 +88,8 @@ use `fastconf.reload.reason` and `fastconf.reload.trigger`. Audit lines carry th
 same reason plus a bounded `trigger` (`ReloadCause.Trigger`). Reasons can embed
 file paths or provider text, so label custom metrics with the trigger, not the
 reason; `ReloadError.Trigger` classifies `Errors()` entries the same way, and
-`ReloadStarted`, `ReloadFinished` and `StageFinished` carry it as `Trigger`. Prometheus reload counters have only
-a `result` label; they do not expose reason, trigger, tenant or trace IDs.
+`ReloadStarted`, `ReloadFinished` and `StageFinished` carry it as `Trigger`. Prometheus reload counters carry
+`trigger` and `result` labels; they do not expose reason, tenant or trace IDs.
 Correlate an incident by its time window and audit/trace context.
 
 ### OpenTelemetry metrics

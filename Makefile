@@ -9,9 +9,9 @@ export GOWORK := off
 endif
 export GOFLAGS := $(GOFLAGS) -mod=readonly
 GO ?= go
-VERSION ?= v1.9.0
+VERSION ?= v1.10.0
 API_VERSION ?= $(VERSION)
-BASE ?= v1.8.0
+BASE ?= v1.9.0
 FASTRELEASE ?= fastrelease
 FASTRELEASE_POLICY_PATH ?= tools/release-policy.json
 FASTRELEASE_VERSION ?= auto

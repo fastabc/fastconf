@@ -10,10 +10,8 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-**[v1.9.0](CHANGELOG.md#v190)** 增加插值扩展预算，并为云通知消费者提供固定名称。
-从 v1.8.0 升级时，请先[检查输入与命令行参数](docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)。
-
-**从 v1.7.0 升级？** v1.8.0 与 v1.7.0 不完全源码兼容。先按[迁移清单](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)修改调用，再一起升级根模块与使用的适配器。[发行说明](CHANGELOG.md#v180)列出移除的 API 和默认行为变化。
+**[v1.10.0](CHANGELOG.md#v1100)** 新增 `source.NewPush`，支持控制面推送并同步返回确认结果；
+`confmap` 支持 RFC 7396 Merge Patch；新增 OpenTelemetry 指标。历史版本见[变更日志](CHANGELOG.md)。
 
 ## 为什么选择 FastConf
 
@@ -35,11 +33,11 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 ## 安装
 
 根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。
-**相应模块标签发布后**，在应用的 Go 模块中执行带 `@v1.9.0` 的命令。
+**相应模块标签发布后**，在应用的 Go 模块中执行带 `@v1.10.0` 的命令。
 发布前可在仓库根目录运行 `go run ./examples/basic` 体验当前源码。
 
 ```sh
-go get github.com/fastabc/fastconf@v1.9.0
+go get github.com/fastabc/fastconf@v1.10.0
 ```
 
 ## 快速上手
@@ -414,9 +412,9 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 中的二进制：
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.9.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.9.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.10.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod

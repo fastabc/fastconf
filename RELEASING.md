@@ -16,8 +16,8 @@ root). The benchmark module is not published; the matrix reports module minimums
 
 ## Prepare and verify
 
-The dependency candidate defaults to `VERSION=v1.9.0`, matching current internal
-pins. The published baseline is `BASE=v1.8.0`; `API_VERSION` defaults to `VERSION`.
+The dependency candidate defaults to `VERSION=v1.10.0`, matching current internal
+pins. The published baseline is `BASE=v1.9.0`; `API_VERSION` defaults to `VERSION`.
 Prepare and verify a release as follows:
 
 1. Update the changelog and any relevant migration notes. Add a non-empty
@@ -30,19 +30,19 @@ Prepare and verify a release as follows:
    The standalone benchmark module is excluded from release inventory.
 3. Run the checks against the final source, then merge the reviewed release
    commit before tagging. The commands below assume step 2 has aligned pins
-   for the v1.9.0 candidate checkout; substitute the actual candidate version.
+   for the v1.10.0 candidate checkout; substitute the actual candidate version.
 
 ```sh
 export GOPROXY=direct
-go version  # use Go 1.26.11 or a newer patched toolchain from PATH
+go version  # use Go 1.27.5 (the CI toolchain) or a newer patched release from PATH
 export GOTOOLCHAIN=local
-make tidy VERSION=v1.9.0
-make check VERSION=v1.9.0
-make lint VERSION=v1.9.0
+make tidy VERSION=v1.10.0
+make check VERSION=v1.10.0
+make lint VERSION=v1.10.0
 make test-workspace
-make test-candidate VERSION=v1.9.0
-make api-check VERSION=v1.9.0
-VERSION=v1.9.0 python3 tools/fc.py candidate -- vuln
+make test-candidate VERSION=v1.10.0
+make api-check VERSION=v1.10.0
+VERSION=v1.10.0 python3 tools/fc.py candidate -- vuln
 ```
 
 Tidy uses the isolated candidate proxy for internal dependencies at `VERSION`,
@@ -59,7 +59,7 @@ commits remain in its disposable checkout. This verifies a source combination
 without publishing it. To test one candidate module:
 
 ```sh
-make test-candidate MODULES=providers/s3 VERSION=v1.9.0
+make test-candidate MODULES=providers/s3 VERSION=v1.10.0
 ```
 
 After publication, `make test-all` checks independent resolution of the published
@@ -83,18 +83,18 @@ compatibility.** See the [v1.8.0 migration checklist](docs/cookbook/migration-v1
 before changing dependency pins. Public users following normal Go semantic
 versioning should not treat v1.8.0 as a drop-in minor upgrade.
 Advance `BASE` to the latest stable tag when preparing the next release so that
-newer modules and exports are also checked. For v1.9.0 run:
+newer modules and exports are also checked. For v1.10.0 run:
 
 ```sh
-make api-check BASE=v1.8.0 VERSION=v1.9.0 API_VERSION=v1.9.0
+make api-check BASE=v1.9.0 VERSION=v1.10.0 API_VERSION=v1.10.0
 ```
 
 `VERSION` controls candidate dependency pins; `API_VERSION` controls gorelease's
 release-version validation. CI uses the Makefile defaults for both. A baseline
 download failure must fail the check; use `BASE=none` only to establish a
 deliberate new baseline, never as a fallback. API checks do not replace behavior regression tests.
-API checks use a reserved prerelease of the next patch (`v1.9.1-api-check` for
-`VERSION=v1.9.0`), or append `.api-check` to an existing prerelease. The temporary
+API checks use a reserved prerelease of the next patch (`v1.10.1-api-check` for
+`VERSION=v1.10.0`), or append `.api-check` to an existing prerelease. The temporary
 archives and matching internal dependency pins use that version, so the baseline
 resolves to published code even when `BASE` equals `VERSION`. Existing release
 tags do not make reruns fail. The same conversion is applied independently to
@@ -116,8 +116,9 @@ The root module requires Go 1.25. Satellite modules declare their own minimums;
 CI discovers them via `fastrelease modules` and tests each at that floor. Use
 `make module-matrix` rather than maintaining a separate version table.
 
-Build and scan v1.9.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
-is affected by GO-2026-6859 in net/http. Use the patched Go executable on `PATH` with `GOTOOLCHAIN=local` for candidate
+Build and scan v1.10.0 with Go 1.27.5, the toolchain used by CI and the release
+workflow, or a newer patched release. Go 1.26.10 and earlier are affected by
+GO-2026-6859 in net/http. Use the patched Go executable on `PATH` with `GOTOOLCHAIN=local` for candidate
 checks. When using asdf, put the directory from `asdf which go` on `PATH` before
 the shims so temporary candidate checkouts use the same binary. The library
 module Go minimums stay unchanged.
@@ -149,16 +150,16 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 
 ## Tagging
 
-After preparing the v1.9.0 release commit and changelog section, preview the
+After preparing the v1.10.0 release commit and changelog section, preview the
 exact `root-last` tag batches, status and release notes from a clean, signed
 checkout:
 
 ```sh
-python3 tools/fc.py release-notes v1.9.0
-make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.9.0
-make fastrelease-plan FASTRELEASE_VERSION=v1.9.0
+python3 tools/fc.py release-notes v1.10.0
+make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.10.0
+make fastrelease-plan FASTRELEASE_VERSION=v1.10.0
 fastrelease status --repo . --policy-path tools/release-policy.json \
-  --version v1.9.0 --remote-readback
+  --version v1.10.0 --remote-readback
 ```
 
 With explicit release authorization, create signed annotated tags (`git tag -s`)
@@ -170,7 +171,7 @@ followed by the root tag alone:
 # 1. Push satellite tags atomically (do not trigger the root release workflow)
 git push --atomic --no-follow-tags origin <satellite-tag-refspecs...>
 # 2. Push the root tag alone to trigger .github/workflows/release.yml
-git push --no-follow-tags origin refs/tags/v1.9.0:refs/tags/v1.9.0
+git push --no-follow-tags origin refs/tags/v1.10.0:refs/tags/v1.10.0
 ```
 
 This ensures the release workflow starts only after satellite tags exist;
@@ -193,7 +194,7 @@ the binary, LICENSE and README.md. Builds disable CGO, use `-trimpath`, and embe
 the tag through `-X main.version=<tag>`.
 
 ```sh
-make dist VERSION=v1.9.0
+make dist VERSION=v1.10.0
 make dist-verify
 ```
 

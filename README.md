@@ -11,14 +11,10 @@ Failed reloads keep the application on its last valid configuration.
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-**[v1.9.0](CHANGELOG.md#v190)** adds an interpolation budget and named cloud
-consumers. Upgrading from v1.8.0? [Check your inputs and CLI flags](docs/cookbook/migration-v1.md#upgrading-from-v180-to-v190)
-before rolling out the new binaries.
-
-**Upgrading from v1.7.0?** v1.8.0 is not source-compatible with v1.7.0.
-Read the [migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
-before upgrading the root and adapters together. The [release notes](CHANGELOG.md#v180)
-list the removed APIs and changed defaults.
+**[v1.10.0](CHANGELOG.md#v1100)** adds `source.NewPush` for control-plane
+deliveries with synchronous acknowledgement, RFC 7396 merge patches in
+`confmap`, and OpenTelemetry metrics. See the [changelog](CHANGELOG.md) for
+earlier releases.
 
 ## Why FastConf
 
@@ -40,12 +36,12 @@ list the removed APIs and changed defaults.
 ## Installation
 
 The root module requires Go 1.25+. Optional modules declare their own minimum
-Go version; install only the adapters you use. Run the `@v1.9.0` commands in
+Go version; install only the adapters you use. Run the `@v1.10.0` commands in
 your application module **after the corresponding tags are published**.
 Before publication, run `go run ./examples/basic` from the repository root.
 
 ```sh
-go get github.com/fastabc/fastconf@v1.9.0
+go get github.com/fastabc/fastconf@v1.10.0
 ```
 
 ## Quick start
@@ -455,9 +451,9 @@ After publication, install matching versions or use binaries from
 [GitHub Releases](https://github.com/fastabc/fastconf/releases):
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.9.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.9.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.9.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.10.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod
