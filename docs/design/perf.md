@@ -71,9 +71,8 @@ go test -mod=readonly -run '^$' \
 ```
 
 `make bench` runs the broader root-module suite, not nested modules. For
-CPU and memory profiles use `python3 tools/fc.py profile /tmp/fastconf-profiles`.
-That command records the environment and local Go diff: review the output
-before sharing it.
+CPU and memory profiles, use `go test -mod=readonly -run '^$' -bench '^BenchmarkReload' -benchtime=3s -cpuprofile cpu.pprof -memprofile heap.pprof .`
+and inspect them with `go tool pprof`.
 
 ## Paired merge and interpolation measurements
 

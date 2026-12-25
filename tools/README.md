@@ -1,10 +1,12 @@
 # Repository tooling
 
 Run Make targets from the repository root. `python3 tools/fc.py --help` lists
-the underlying commands. They use Python 3.9+ (standard library only), Git
-and Go. Checks ignore personal workspaces; `modules exec` and workspace
-tests create and clean up a temporary one. Only `fc.py release VERSION --push`
-publishes tags. Pushing a root version tag starts the release workflow.
+the underlying repository execution commands (Python 3.9+ standard library, Git
+and Go). Checks ignore personal workspaces; `modules exec` and workspace tests
+create and clean up a temporary one. Read-only module discovery, release
+topology planning, tag status and SDK candidate checks run via `fastrelease`
+([release-policy.json](release-policy.json)). Pushing a root version tag starts
+the release workflow.
 
 For local Go commands, Make targets and scripts that invoke Go, use direct
 dependency downloads:
@@ -34,11 +36,14 @@ Keep checksum verification enabled. Candidate checks prepend their temporary
 | `make soak` | 10-second resource soak test; `FASTCONF_SOAK_DURATION=5m` for an extended run |
 | `make tidy` | Update dependency metadata in the root and all submodules, including benchmarks |
 | `make tidy-check` | Tidy the same modules in isolation; report metadata drift without editing source files |
-| `make module-matrix` | CI JSON from discovered submodule Go floors |
+| `make module-matrix` | Print module inventory and Go floors via `fastrelease modules` |
+| `make fastrelease-check` | Read-only manifest check via `fastrelease` (`RELEASE_CHECK=1` / `PUBLISHED=1`) |
+| `make fastrelease-plan` / `make fastrelease-status` | Preview `root-last` tag batches and tag/commit status via `fastrelease` |
+| `make fastrelease-prefetch` / `make fastrelease-candidate` | Warm caches and run offline `fastrelease` candidate checks (`--match-go`) |
+| `make fastrelease-verify` | Verify published tags via public Go proxy, SumDB and direct provenance |
 
 `make check` includes `make test-tools`. To run a single suite, use
 `python3 -B tools/tests/test_tools.py CommandsTest`.
-The published-baseline negative test has a separate command under [Release validation](#release-validation).
 
 Use `MODULES=". cue"` with `test-all`, `test-workspace`, `test-candidate`, `lint`, `tidy` or `tidy-check` to
 select modules. `python3 tools/fc.py modules exec COMMAND ...` runs a command from the
@@ -70,14 +75,13 @@ and the Makefile `VERSION` default, or pass the release version
 explicitly to `make tidy`, `make check` and `make api-check`. Checks may download dependencies but do not
 rewrite source `go.mod` or `go.sum` files.
 
-`make docs-check` validates local file links in tracked and
-unignored Markdown, skipping fenced/inline code and external URLs. It checks file
-existence and approximates local heading anchors. Renderer differences and
-translation equivalence still need review.
-Pass explicit Markdown paths to `python3 tools/fc.py repo docs PATH ...`
+`make docs-check` (`python3 -B tools/doc_links.py`) validates local file links
+in tracked and unignored Markdown, skipping fenced/inline code and external URLs.
+It checks file existence and approximates local heading anchors. Renderer
+differences and translation equivalence still need review.
+Pass explicit Markdown paths to `python3 -B tools/doc_links.py PATH ...`
 to include local ignored plans.
 
-`python3 tools/fc.py profile OUTPUT_DIRECTORY` records benchmarks and profiles.
 `MAX_NS_PER_OP`, `MAX_ALLOCS` and `BENCH_TIME` configure the benchmark guard.
 
 ## Release validation
@@ -109,11 +113,9 @@ dependencies as needed and verify their checksums normally.
 - `python3 tools/fc.py release-notes vX.Y.Z`: preview the exact changelog section
   used as the GitHub Release Note; missing, empty or duplicate versions fail.
 - `python3 tools/fc.py candidate -- vuln`: scan candidate dependencies.
-- `python3 tools/fc.py release vX.Y.Z --dry-run`: validate and list coordinated tags.
-- `python3 tools/fc.py release vX.Y.Z [--push]`: create immutable annotated tags;
-  `--push` sends satellite tags atomically to origin, then sends the root tag
-  alone to trigger the release workflow. A failed second push can be retried.
-  Requires a clean checkout; see [release ordering](../RELEASING.md#tagging).
+- `make fastrelease-plan` / `make fastrelease-status`: preview coordinated
+  `root-last` tag batches and remote tag state without modifying Git refs; see
+  [release ordering](../RELEASING.md#tagging).
 
 ## Distribution
 
@@ -144,13 +146,23 @@ No release or tag is created.
 Use a locally available stable tag, not `latest`; the API subcommands require
 an explicit `BASE`. Baseline download failures fail the check; never use `BASE=none` as a fallback.
 
-`make api-check-negative` runs the same gate in an isolated candidate checkout
-with one root export and one pflag export removed. It requires both specific
-removal diagnostics from the published baseline, not just a command failure.
-This optional negative control does not replace a successful `make api-check`.
-
 The isolated [comparison project](../benchmarks/compare/README.md) pins competitor
 dependencies outside the runtime/release modules. Run its tests separately.
+
+## Read-only release gates via `fastrelease`
+
+[release-policy.json](release-policy.json) declares the committed Go SDK/CLI/benchmark
+roles, same-commit `root-last` ordering (`[20 satellite tags, vX.Y.Z]` with the
+`v*` root trigger pattern) and explicit `build_only_targets` for `fastrelease`
+(`--policy-path tools/release-policy.json`). GitHub Actions installs verified
+`fastrelease v0.1.3` via its pinned composite action (`get.sh` + archive SHA-256)
+to drive module discovery, read-only candidate checks (Go 1.25.0 and 1.26.0), and
+published tag / `go.sum` verification in `.github/workflows/release.yml`.
+
+`tools/fc.py` remains responsible for workspace tests, `golangci-lint`,
+`govulncheck`, `gorelease` API checks, `bench-guard`, `dist` binary archives,
+and changelog `release-notes` extraction; `tools/doc_links.py` and
+`tools/check-imports.go` remain standalone repository checks.
 
 ## Lint configuration
 

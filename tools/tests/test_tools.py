@@ -153,7 +153,6 @@ class RepoFixture(unittest.TestCase):
         for name in (
             "Makefile",
             "tools/fc.py",
-            "tools/inventory.py",
             "tools/doc_links.py",
             "tools/check-imports.go",
         ):
@@ -276,7 +275,7 @@ class CommandsTest(RepoFixture):
 
     def test_workspace_and_lint(self):
         (self.repo / ".git").rename(self.tmp / "git")
-        self.cli("modules", "matrix", code=None)
+        self.cli("modules", "test", code=None)
         (self.tmp / "git").rename(self.repo / ".git")
         self.write(".golangci.yml", "")
         self.write("benchmarks/compare/go.mod", "module example.com/compare\n\ngo 1.24.0\n")
@@ -301,9 +300,6 @@ class CommandsTest(RepoFixture):
         self.assertIn("unknown module: missing", self.cli("modules", "lint", "missing", *args, code=2))
         self.write("go.mod", f"module {MODULE}\n\ngo 1.24.0\nrequire {MODULE}/sub v1.1.0\n")
         self.write("sub/go.mod", f"module {MODULE}/sub\n\ngo 1.24.0\nrequire {MODULE} v1.2.0\n")
-        self.assertEqual(
-            json.loads(self.cli("modules", "matrix")), {"include": [{"module": "sub", "go": "1.24.0"}]}
-        )
         stub = self.stub(
             self.bin / "workspace stub",
             """
@@ -344,9 +340,9 @@ class CommandsTest(RepoFixture):
         for code in (0, 1):
             self.cli("repo", "fmt", formatter, STATUS=str(code), code=code)
         self.write("README.md", "[source](new%20package/new.go)\n")
-        self.cli("repo", "docs")
+        self.invoke(sys.executable, "-B", "tools/doc_links.py")
         self.write("README.md", "[broken](missing.md)\n")
-        self.assertIn("README.md: missing missing.md", self.cli("repo", "docs", code=None))
+        self.assertIn("README.md: missing missing.md", self.invoke(sys.executable, "-B", "tools/doc_links.py", code=None))
 
     def test_go_ast_tracks_nested_boundaries(self):
         self.write("internal/coalesce/coalesce.go", "package coalesce\n")
@@ -404,76 +400,6 @@ class CommandsTest(RepoFixture):
         self.cli("dist", "verify", code=None)
 
 
-class ReleaseTest(RepoFixture):
-    def test_immutable_tags_and_atomic_satellites_first(self):
-        changelog = "".join(f"## [v1.{i}.0]\n\nNotes.\n" for i in range(3))
-        self.write("CHANGELOG.md", changelog)
-
-        def pin(tag):
-            self.write("sub/go.mod", f"module {MODULE}/sub\n\ngo 1.24.0\nrequire {MODULE} {tag}\n")
-            self.commit()
-
-        pin("v1.0.0")
-        initial = self.git("rev-parse", "HEAD")
-        for tag in ("bad", "v01.0.0", "v1.0.0-01", "v1.0.0+meta", "v1.1.0"):
-            self.cli("release", tag, "--dry-run", code=None)
-        for invalid in ("## [Unreleased]\nPending", "## [v1.0.0]\n", "## [v1.0.0]\nOne\n## [v1.0.0]\nTwo"):
-            self.write("CHANGELOG.md", invalid)
-            self.cli("release", "v1.0.0", "--dry-run", code=None)
-        self.write("CHANGELOG.md", changelog)
-        self.assertEqual(self.cli("release", "v1.0.0", "--dry-run").splitlines(), ["v1.0.0", "sub/v1.0.0"])
-        self.cli("release", "v1.0.0", "--p", code=2)
-        self.assertEqual(self.git("tag"), "")
-        self.cli("release", "v1.0.0")
-        self.cli("release", "v1.0.0")
-        self.cli("release", "v1.0.0", "--force", code=None)
-        self.write("pending", "untracked")
-        self.cli("release", "v1.0.0", code=None)
-        (self.repo / "pending").unlink()
-        self.write("new/go.mod", f"module {MODULE}/new\n\ngo 1.24.0\n")
-        self.commit()
-        self.cli("release", "v1.0.0", code=None)
-        self.assertEqual(self.git("tag").splitlines(), ["sub/v1.0.0", "v1.0.0"])
-        for tag in self.git("tag").splitlines():
-            self.assertEqual(self.git("rev-list", "-n1", tag), initial)
-            self.assertEqual(self.git("cat-file", "-t", "refs/tags/" + tag), "tag")
-        pin("v1.1.0")
-        self.cli("release", "v1.1.0")
-        for tag in ("new/v1.1.0", "sub/v1.1.0", "v1.1.0"):
-            self.assertEqual(self.git("rev-list", "-n1", tag), self.git("rev-parse", "HEAD"))
-        self.write("extra/go.mod", f"module {MODULE}/extra\n\ngo 1.24.0\n")
-        pin("v1.2.0")
-        remote = self.tmp / "remote.git"
-        self.git("init", "--bare", "-q", remote)
-        self.git("remote", "add", "origin", remote)
-        self.git("config", "push.followTags", "true")
-        self.stub(
-            remote / "hooks/pre-receive",
-            """
-            lines=sys.stdin.read().splitlines()
-            if Path("reject-satellites").exists(): sys.exit(1)
-            if any(line.endswith(" refs/tags/v1.2.0") for line in lines):
-                assert not Path("reject-root").exists() and len(lines)==1
-                for module in ("extra","new","sub"):
-                    subprocess.run(["git","show-ref","--verify","--quiet",f"refs/tags/{module}/v1.2.0"],check=True)
-        """,
-        )
-        for block, count in (("reject-satellites", 0), ("reject-root", 3)):
-            marker = remote / block
-            marker.touch()
-            self.cli("release", "v1.2.0", "--push", code=None)
-            marker.unlink()
-            self.assertEqual(len(self.git("--git-dir=" + str(remote), "tag").splitlines()), count)
-        self.cli("release", "v1.2.0", "--push")
-        self.cli("release", "v1.2.0", "--push")
-        names = self.git("--git-dir=" + str(remote), "tag").splitlines()
-        self.assertEqual(names, ["extra/v1.2.0", "new/v1.2.0", "sub/v1.2.0", "v1.2.0"])
-        for tag in names:
-            self.assertEqual(
-                self.git("--git-dir=" + str(remote), "rev-list", "-n1", tag), self.git("rev-parse", "HEAD")
-            )
-
-
 class CandidateTest(RepoFixture):
     def test_offline_candidate_including_baseline_and_future_floor(self):
         self.env.update(GOPROXY="off", VERSION="v1.1.0", GOTOOLCHAIN="local")
@@ -502,7 +428,7 @@ func TestCandidate(t *testing.T) {{ if fastconf.Value!="candidate" {{ t.Fatal("n
             self.write(name, original)
         self.commit("v1.0.0")
         self.write("benchmarks/compare/go.mod", "module example.com/compare\n\ngo 1.24.0\n")
-        self.assertEqual(self.cli("modules", "list").splitlines(), [".", "sub"])
+        self.assertEqual(fc.discover(self.repo), [".", "sub"])
         probe = self.stub(
             self.bin / "probe",
             """
@@ -656,8 +582,7 @@ assert subprocess.call(['git','cat-file','-e','v1.0.0:added/go.mod'])!=0
         self.git("tag", "v1.8.0")
         for key in ("BASE", "VERSION"):
             self.env.pop(key)
-        for args in (("api",), ("candidate", "--api")):
-            self.assertIn("specify the stable BASE tag", self.cli(*args, code=None))
+        self.assertIn("specify the stable BASE tag", self.cli("candidate", "--api", code=None))
         self.write("sub/api.go", "package fixture\n")
         result = self.invoke("make", "api-check", code=None)
         self.assertIn("Kept: removed", result)

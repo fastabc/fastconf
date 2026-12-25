@@ -1,12 +1,13 @@
 # Releasing FastConf
 
 FastConf releases the root library and all independently published Go modules
-at one version and one commit. Discover the root and satellite modules from their
-manifests, rather than keeping a second list:
+at one version and one commit. Inspect module roles and Go minimums from the
+committed [release-policy.json](tools/release-policy.json) and manifests via
+`fastrelease`:
 
 ```sh
-python3 tools/fc.py modules list
-python3 tools/fc.py modules matrix
+make module-matrix
+make fastrelease-plan
 ```
 
 Use `vX.Y.Z` for the root and `<directory>/vX.Y.Z` for a satellite (including
@@ -86,13 +87,7 @@ newer modules and exports are also checked. For v1.9.0 run:
 
 ```sh
 make api-check BASE=v1.8.0 VERSION=v1.9.0 API_VERSION=v1.9.0
-make api-check-negative BASE=v1.8.0 VERSION=v1.9.0 API_VERSION=v1.9.0
 ```
-
-The second command deliberately removes `WithPlanHostname` and `pflag.FromChanged`
-from a disposable copy. Both removal diagnostics must appear and all other
-modules must pass. This tests the gate itself, not the compatibility of the
-unmodified checkout. Always run the first command as well.
 
 `VERSION` controls candidate dependency pins; `API_VERSION` controls gorelease's
 release-version validation. CI uses the Makefile defaults for both. A baseline
@@ -118,8 +113,8 @@ modules already present still require their published baseline to resolve.
 ## Go versions and vulnerabilities
 
 The root module requires Go 1.25. Satellite modules declare their own minimums;
-CI tests each at that floor. Use `python3 tools/fc.py modules matrix` rather than maintaining
-a separate version table.
+CI discovers them via `fastrelease modules` and tests each at that floor. Use
+`make module-matrix` rather than maintaining a separate version table.
 
 Build and scan v1.9.0 with Go 1.26.11 or a newer patched toolchain: Go 1.26.10
 is affected by GO-2026-6859 in net/http. Use the patched Go executable on `PATH` with `GOTOOLCHAIN=local` for candidate
@@ -155,27 +150,35 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 ## Tagging
 
 After preparing the v1.9.0 release commit and changelog section, preview the
-tags and release notes from a clean checkout. `--dry-run` lists the validated
-tags without creating them. With neither flag, `release` creates local annotated
-tags only. Spell out `--push` only when you intend to publish.
+exact `root-last` tag batches, status and release notes from a clean, signed
+checkout:
 
 ```sh
 python3 tools/fc.py release-notes v1.9.0
-python3 tools/fc.py release v1.9.0 --dry-run
-python3 tools/fc.py release v1.9.0         # local tags only
-python3 tools/fc.py release v1.9.0 --push  # publish remotely
+make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.9.0
+make fastrelease-plan FASTRELEASE_VERSION=v1.9.0
+fastrelease status --repo . --policy-path tools/release-policy.json \
+  --version v1.9.0 --remote-readback
 ```
 
-The script validates the exact changelog section and all version pins before creating tags at one commit. It
-first pushes the satellite tags atomically, then pushes the root tag alone.
+With explicit release authorization, create signed annotated tags (`git tag -s`)
+for the approved commit SHA across every module in `fastrelease plan`, verify
+them with `git verify-tag`, then push the 20 satellite tags in one atomic batch
+followed by the root tag alone:
+
+```sh
+# 1. Push satellite tags atomically (do not trigger the root release workflow)
+git push --atomic --no-follow-tags origin <satellite-tag-refspecs...>
+# 2. Push the root tag alone to trigger .github/workflows/release.yml
+git push --no-follow-tags origin refs/tags/v1.9.0:refs/tags/v1.9.0
+```
+
 This ensures the release workflow starts only after satellite tags exist;
 [GitHub suppresses tag push events when more than three tags are pushed at once](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#push).
-If the root push fails, rerun the same command to finish; satellite tags may
-already exist, and the two pushes are not one atomic transaction. Tags at the same commit are idempotent; an existing
-tag at another commit is rejected, including in dry-run mode. There are no
-force-retag or deletion modes. Go module versions are immutable: deleting a Git
-release or tag does not erase cached archives or checksum records. Publish a
-new version for changed content; see the official
+If the root push fails, rerun the root push once the satellite tags are verified;
+never force-retag or delete public tags. Go module versions are immutable:
+deleting a Git release or tag does not erase cached archives or checksum records.
+Publish a new version for changed content; see the official
 [Go module publishing guidance](https://go.dev/blog/publishing-go-modules).
 
 Only the root tag triggers `.github/workflows/release.yml`; satellite tags do

@@ -8,9 +8,14 @@ ifneq ($(MAKECMDGOALS),example-optional)
 export GOWORK := off
 endif
 export GOFLAGS := $(GOFLAGS) -mod=readonly
+GO ?= go
 VERSION ?= v1.9.0
 API_VERSION ?= $(VERSION)
 BASE ?= v1.8.0
+FASTRELEASE ?= fastrelease
+FASTRELEASE_POLICY_PATH ?= tools/release-policy.json
+FASTRELEASE_VERSION ?= auto
+FASTRELEASE_TARGET ?=
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 MODULES ?=
 TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
@@ -18,9 +23,10 @@ EXTRA_TARGETS ?=
 BINS := fastconfd fastconfctl fastconfgen
 ALL_TARGETS := $(sort $(TARGETS) $(EXTRA_TARGETS))
 
-.PHONY: all help build test test-jsonv2 race test-all test-workspace test-candidate \
-        vulnerabilities api-check api-check-negative lint fmt-check deps-check docs-check tools-check test-tools check tidy tidy-check \
-        bench bench-guard cover example example-optional module-matrix versions soak \
+.PHONY: all help build test test-jsonv2 test-all test-workspace test-candidate \
+        vulnerabilities api-check lint fmt-check deps-check docs-check tools-check test-tools check tidy tidy-check \
+        bench bench-guard cover example example-optional module-matrix soak \
+        fastrelease-check fastrelease-plan fastrelease-status fastrelease-prefetch fastrelease-candidate fastrelease-verify \
         dist dist-clean dist-verify $(addprefix dist-,$(BINS)) FORCE
 
 all: build test
@@ -38,8 +44,6 @@ test:
 test-jsonv2:
 	GOEXPERIMENT=jsonv2 go test -count=1 -timeout=5m ./...
 
-race: test
-
 test-all:
 	python3 tools/fc.py modules test $(MODULES)
 
@@ -55,9 +59,6 @@ vulnerabilities:
 api-check:
 	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) python3 tools/fc.py candidate --api
 
-api-check-negative:
-	VERSION=$(VERSION) API_VERSION=$(API_VERSION) BASE=$(BASE) python3 tools/fc.py api-negative
-
 lint:
 	VERSION=$(VERSION) python3 tools/fc.py candidate -- modules lint $(MODULES) -- $(GOLANGCI_LINT)
 
@@ -68,7 +69,7 @@ deps-check:
 	python3 tools/fc.py repo deps
 
 docs-check:
-	python3 tools/fc.py repo docs
+	python3 -B tools/doc_links.py
 
 tools-check:
 	python3 -B -c 'import pathlib; [compile(p.read_bytes(), str(p), "exec") for p in pathlib.Path("tools").glob("**/*.py")]'
@@ -123,10 +124,35 @@ soak:
 	FASTCONF_SOAK_DURATION=$${FASTCONF_SOAK_DURATION:-10s} go test -race -count=1 -timeout=10m -run '^TestResourceSoak$$' -v ./tests/soak
 
 module-matrix:
-	@python3 tools/fc.py modules matrix
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" modules --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)"
 
-versions:
-	@git -c versionsort.suffix=- tag -l 'v[0-9]*' --sort=-v:refname
+# Read-only release gates via fastrelease (reads committed policy via --policy-path).
+fastrelease-check:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" check --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)") \
+		$(if $(filter 1,$(PUBLISHED)),--published --version "$(VERSION)",$(if $(filter 1,$(RELEASE_CHECK)),--strict --version "$(FASTRELEASE_VERSION)"))
+
+fastrelease-plan:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" plan --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		--version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)")
+
+fastrelease-status:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" status --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		--version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)")
+
+fastrelease-prefetch:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) --network --go "$(GO)"
+
+fastrelease-candidate:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" candidate --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		--version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) \
+		--trust-fixtures --go "$(GO)"
+
+fastrelease-verify:
+	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" verify --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		--version "$(VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) \
+		--published --network --trust-fixtures --go "$(GO)"
 
 # FORCE prevents a source or VERSION change from reusing stale binaries.
 build/%: FORCE

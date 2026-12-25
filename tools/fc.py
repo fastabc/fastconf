@@ -1,9 +1,12 @@
 #!/usr/bin/env python3
-"""FastConf repository checks, local candidates and coordinated releases."""
+"""FastConf repository checks, isolated candidate runner, and CLI archive builder.
+
+Read-only module discovery, release topology planning, tag status, and offline SDK
+qualification are owned by fastrelease (tools/release-policy.json).
+"""
 
 import argparse
 from contextlib import contextmanager, ExitStack
-from datetime import datetime, timezone
 from decimal import Decimal
 import difflib
 import hashlib
@@ -20,8 +23,6 @@ from tempfile import TemporaryDirectory
 import zipfile
 
 sys.dont_write_bytecode = True
-import doc_links
-import inventory
 
 ROOT = Path(__file__).resolve().parents[1]
 GORELEASE = "golang.org/x/exp/cmd/gorelease@v0.0.0-20260908205506-85c1c2202aba"
@@ -70,16 +71,116 @@ def api_version(value):
     return f"{prefix}.{int(patch) + 1}-api-check"
 
 
-def modules(action="list", *args):
+def discover(root, *, ref=None, benchmarks=False):
+    """Use one Git tree (or the working copy) as the module manifest source."""
+    command = (
+        ["ls-tree", "-rz", "--name-only", ref]
+        if ref
+        else ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "go.mod", "**/go.mod"]
+    )
+    paths = subprocess.check_output(["git", *command], cwd=root).decode().split("\0")
+    dirs = []
+    for name in sorted(set(paths)):
+        if Path(name).name != "go.mod" or (name.startswith("benchmarks/") and not benchmarks):
+            continue
+        if not ref and not (root / name).is_file():
+            continue  # staged or unstaged deletion
+        if not ref and (root / name).is_symlink():
+            raise SystemExit(f"symlinked manifest: {name}")
+        directory = str(Path(name).parent)
+        if any(c.isspace() for c in directory):
+            raise SystemExit(f"invalid module directory: {directory!r}")
+        dirs.append(directory)
+    if "." not in dirs:
+        raise SystemExit(f"missing root go.mod in {ref or root}")
+    return dirs
+
+
+def mod_edit(path, *flags):
+    env = dict(os.environ, GOWORK="off", GOTOOLCHAIN="local", GOPROXY="off")
+    return subprocess.check_output(["go", "mod", "edit", *flags, str(path)], env=env)
+
+
+def mod_manifest(path):
+    record = json.loads(mod_edit(path, "-json"))
+    if not (record.get("Module") or {}).get("Path") or not record.get("Go"):
+        raise SystemExit(f"missing module or go declaration: {path}")
+    return record
+
+
+def module_records(root):
+    mods = {}
+    for directory in discover(root):
+        mod = mod_manifest(root / directory / "go.mod")
+        mods[directory] = {
+            "path": mod["Module"]["Path"],
+            "floor": mod["Go"],
+            "requires": {r["Path"]: r["Version"] for r in (mod.get("Require") or [])},
+        }
+    for directory, mod in mods.items():
+        if directory != "." and mod["path"] != mods["."]["path"] + "/" + directory:
+            raise SystemExit(f"module path mismatch: {directory}: {mod['path']}")
+    return mods
+
+
+def api_bases(root, base):
+    current = module_records(root)
+    previous = set()
+    if base != "none":
+        ref = f"refs/tags/{base}"
+        previous = set(discover(root, ref=ref))
+        missing = sorted(previous.difference(current))
+        if missing:
+            raise SystemExit(f"published module missing: {', '.join(missing)}")
+        with TemporaryDirectory() as tmp:
+            old = Path(tmp, "go.mod")
+            for directory in sorted(previous):
+                path = Path(directory, "go.mod")
+                old.write_bytes(subprocess.check_output(["git", "show", f"{ref}:{path}"], cwd=root))
+                expected = mod_manifest(old)["Module"]["Path"]
+                actual = current[directory]["path"]
+                if actual != expected:
+                    raise SystemExit(f"module path mismatch: {directory}: {actual} != {expected}")
+    return [(d, base if d in previous else "none") for d in current]
+
+
+def workspace_replacements(root):
+    mods = module_records(root)
+    paths = {m["path"]: d for d, m in mods.items()}
+    return sorted(
+        {
+            f"{path}@{ver}={root}/{paths[path]}"
+            for m in mods.values()
+            for path, ver in m["requires"].items()
+            if path in paths
+        }
+    )
+
+
+def go_version(value):
+    match = re.match(r"(?:go)?(\d+)\.(\d+)(?:\.(\d+))?", value)
+    if not match:
+        raise SystemExit(f"cannot parse Go version: {value}")
+    return tuple(int(part or 0) for part in match.groups())
+
+
+def prepare_candidate_sums(mods, ver):
+    paths = {mod["path"] for mod in mods.values()}
+    env = json.loads(subprocess.check_output(["go", "env", "-json", "GOVERSION", "GOTOOLCHAIN"]))
+    auto = env["GOTOOLCHAIN"].split("+")[-1] == "auto"
+    for directory, mod in mods.items():
+        candidates = [f"{path}@{pin}" for path, pin in mod["requires"].items() if path in paths and pin == ver]
+        if not candidates:
+            continue
+        if not auto and go_version(mod["floor"]) > go_version(env["GOVERSION"]):
+            print(f"check-candidate: skip {directory} (go {mod['floor']} > {env['GOVERSION']})")
+            continue
+        subprocess.run(["go", "mod", "download", *candidates], cwd=directory, check=True)
+
+
+def modules(action="test", *args):
     root = Path.cwd()
-    if action == "matrix":
-        rows = [{"module": d, "go": m["floor"]} for d, m in inventory.records(root).items() if d != "."]
-        print(json.dumps({"include": rows}, separators=(",", ":")))
-        return
-    dirs = inventory.discover(root, benchmarks=action in ("lint", "tidy", "tidy-check"))
-    if action == "list":
-        print(*dirs, sep="\n")
-        return
+    dirs = discover(root, benchmarks=action in ("lint", "tidy", "tidy-check"))
     command = ["go", "test", "-mod=readonly", "-race", "-count=1", "-timeout=5m", "./..."]
     if action == "lint":
         if "--" not in args or args[-1] == "--":
@@ -104,9 +205,9 @@ def modules(action="list", *args):
             tmp = Path(stack.enter_context(TemporaryDirectory()))
             run("go", "work", "init", *(root / d for d in dirs), cwd=tmp)
             stack.enter_context(environment(root, GOWORK=str(tmp / "go.work")))
-            replacements = inventory.replacements(root)
-            if replacements:
-                run("go", "work", "edit", *("-replace=" + s for s in replacements))
+            reps = workspace_replacements(root)
+            if reps:
+                run("go", "work", "edit", *("-replace=" + s for s in reps))
             if action == "exec":
                 return run(*args)
         failed = False
@@ -118,13 +219,13 @@ def modules(action="list", *args):
             raise SystemExit(1)
 
 
-def build_proxy(root, temp, version, source_version):
+def build_proxy(root, temp, ver, source_version):
     """Copy current source and serve just the exact candidate module versions."""
     with ExitStack() as stack:
         checkout = temp / "checkout"
-        modules = inventory.records(root)
-        nested = [m for m in modules if m != "."]
-        candidate_sums = {(mod["path"], v) for mod in modules.values() for v in (version, version + "/go.mod")}
+        mods = module_records(root)
+        nested = [m for m in mods if m != "."]
+        candidate_sums = {(mod["path"], v) for mod in mods.values() for v in (ver, ver + "/go.mod")}
         files = (
             subprocess.check_output(
                 [
@@ -146,11 +247,8 @@ def build_proxy(root, temp, version, source_version):
         )
 
         def owner(name):
-            """Innermost inventory module containing name."""
             return max((m for m in nested if name.startswith(m + "/")), key=len, default=".")
 
-        # Every inventory module is served at the candidate version, so satellites may
-        # pin each other (e.g. log adapters -> integrations/log) before publication.
         archives = {}
         for name in sorted(set(files)):
             source = root / name
@@ -159,26 +257,20 @@ def build_proxy(root, temp, version, source_version):
             target = checkout / name
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source, target)
-            # Retain the standalone comparison workspace, but never ship it inside
-            # the root module's synthetic archive or treat it as a release module.
             if name.startswith("benchmarks/"):
                 continue
             module = owner(name)
-            if source_version != version and name == ("go.mod" if module == "." else module + "/go.mod"):
-                # Only change require directives, not replace/exclude or third parties.
-                pins = modules[module]["requires"]
+            if source_version != ver and name == ("go.mod" if module == "." else module + "/go.mod"):
+                pins = mods[module]["requires"]
                 updates = [
                     path
                     for path, pin in pins.items()
-                    if pin == source_version and (path, version) in candidate_sums
+                    if pin == source_version and (path, ver) in candidate_sums
                 ]
                 if updates:
-                    inventory.edit(target, *(f"-require={path}@{version}" for path in updates))
-                    pins.update(dict.fromkeys(updates, version))
+                    mod_edit(target, *(f"-require={path}@{ver}" for path in updates))
+                    pins.update(dict.fromkeys(updates, ver))
             if name == ("go.sum" if module == "." else module + "/go.sum"):
-                # Published sums describe different archives from this synthetic proxy.
-                # Regenerate only the discovered candidates, in the disposable copy;
-                # retain third-party checksums and other versions for verification.
                 target.write_text(
                     "".join(
                         line
@@ -186,30 +278,23 @@ def build_proxy(root, temp, version, source_version):
                         if tuple(line.split()[:2]) not in candidate_sums
                     )
                 )
-            path = modules[module]["path"]
+            path = mods[module]["path"]
             if path not in archives:
                 proxy = temp / "proxy" / path / "@v"
                 proxy.mkdir(parents=True)
                 archive = stack.enter_context(
-                    zipfile.ZipFile(proxy / (version + ".zip"), "w", zipfile.ZIP_DEFLATED)
+                    zipfile.ZipFile(proxy / (ver + ".zip"), "w", zipfile.ZIP_DEFLATED)
                 )
                 archives[path] = (archive, proxy, module)
             rel = name if module == "." else name[len(module) + 1 :]
-            archives[path][0].write(target, path + "@" + version + "/" + rel)
+            archives[path][0].write(target, path + "@" + ver + "/" + rel)
         for path, (archive, proxy, module) in archives.items():
             archive.close()
-            shutil.copy2(checkout / module / "go.mod", proxy / (version + ".mod"))
-            (proxy / (version + ".info")).write_text(
-                json.dumps(
-                    {
-                        "Version": version,
-                        "Time": "2026-09-28T00:00:00Z",
-                    }
-                )
+            shutil.copy2(checkout / module / "go.mod", proxy / (ver + ".mod"))
+            (proxy / (ver + ".info")).write_text(
+                json.dumps({"Version": ver, "Time": "2026-09-28T00:00:00Z"})
             )
-            # Do not serve a version list or @latest: gorelease's baseline must resolve
-            # from the published upstream proxy, never from this synthetic candidate.
-    return modules
+    return mods
 
 
 def read(path):
@@ -228,20 +313,19 @@ def merge_sums(original, updated, is_candidate):
     return "".join(out)
 
 
-def tidy_modules(source, inventory, version, mode, modules):
-    # Never suppress unrelated same-prefix modules or older checksums.
-    candidate_paths = {mod["path"] for mod in inventory.values()}
+def tidy_modules(source, mods, ver, mode, selected):
+    candidate_paths = {mod["path"] for mod in mods.values()}
 
     def is_candidate(line):
         fields = line.split()
-        return len(fields) >= 2 and fields[0] in candidate_paths and fields[1] in (version, version + "/go.mod")
+        return len(fields) >= 2 and fields[0] in candidate_paths and fields[1] in (ver, ver + "/go.mod")
 
     def ordinary_sums(text):
         return "".join(line for line in text.splitlines(keepends=True) if not is_candidate(line))
 
     changes = []
     failed = False
-    for module in modules:
+    for module in selected:
         print(f"modules: {mode} / {module}", flush=True)
         if subprocess.run(["go", "mod", "tidy"], cwd=module).returncode:
             failed = True
@@ -263,14 +347,12 @@ def tidy_modules(source, inventory, version, mode, modules):
                         )
                     )
                 else:
-                    # Retain original candidate checksums only if tidy still
-                    # needs that exact entry; never copy a synthetic checksum.
                     if name == "go.sum":
                         after = merge_sums(original, updated, is_candidate)
                     changes.append((source / relative, after))
                 failed = failed or mode == "tidy-check"
     if failed:
-        print(f"Resolve errors above, then run make tidy VERSION={version}.", file=sys.stderr)
+        print(f"Resolve errors above, then run make tidy VERSION={ver}.", file=sys.stderr)
         raise SystemExit(1)
     for path, content in changes:
         if content:
@@ -288,9 +370,9 @@ def baseline():
     return base if base == "none" else version(base)
 
 
-def candidate(*args, tidy=None, selected=(), negative=False):
-    api = negative or args[:1] == ("--api",)
-    if api and args:
+def candidate(*args, tidy=None, selected=()):
+    api = args[:1] == ("--api",)
+    if api:
         args = args[1:]
     if args[:1] == ("--",):
         args = args[1:]
@@ -321,15 +403,7 @@ def candidate(*args, tidy=None, selected=(), negative=False):
             print(f"check-candidate: {target} from checkout; isolated proxy/cache; GOWORK=off", flush=True)
             if tidy:
                 return tidy_modules(ROOT, records, target, tidy, selected)
-            inventory.prepare(records, target)
-            if negative:
-                for name, symbol in NEGATIVE_EXPORTS.items():
-                    path = Path(name) / ("plan.go" if name == "." else "pflag.go")
-                    text, old = path.read_text(), f"func {symbol}("
-                    if text.count(old) != 1:
-                        raise ValueError(f"cannot remove {symbol} from {path}")
-                    path.write_text(text.replace(old, f"func hidden{symbol}("))
-            # gorelease requires a clean revision, including the synthetic sums.
+            prepare_candidate_sums(records, target)
             run("git", "add", "--all")
             run(
                 "git",
@@ -346,21 +420,18 @@ def candidate(*args, tidy=None, selected=(), negative=False):
                 "candidate",
             )
             if not args:
-                return check_api(negative) if api else modules("test")
-            if args[0] in ("modules", "vuln", "api"):
+                return check_api() if api else modules("test")
+            if args[0] in ("modules", "vuln"):
                 return dispatch(*args)
             return run(*args)
 
 
-NEGATIVE_EXPORTS = {".": "WithPlanHostname", "integrations/cli/pflag": "FromChanged"}
-
-
-def check_api(negative=False):
-    bases = inventory.api_bases(Path.cwd(), baseline())
+def check_api():
+    bases = api_bases(Path.cwd(), baseline())
     target = version(os.getenv("API_VERSION") or None)
     with TemporaryDirectory() as tmp:
         run("go", "install", GORELEASE, env=dict(os.environ, GOBIN=tmp))
-        failed, removed = [], set()
+        failed = []
         for name, base in bases:
             print(f"gorelease: {name} (base={base}, version={target})", flush=True)
             result = subprocess.run(
@@ -372,21 +443,13 @@ def check_api(negative=False):
             )
             print(result.stdout, end="", flush=True)
             if result.returncode:
-                symbol = NEGATIVE_EXPORTS.get(name)
-                if negative and symbol and f"{symbol}: removed" in result.stdout:
-                    removed.add(name)
-                else:
-                    failed.append(name)
+                failed.append(name)
         if failed:
             raise SystemExit("API check failed: " + ", ".join(failed))
-        if negative:
-            if removed != set(NEGATIVE_EXPORTS):
-                raise SystemExit("compatibility gate did not reject both removed exports")
-            print("check-api-negative: removed root and satellite exports rejected")
 
 
 def vuln():
-    dirs = inventory.discover(Path.cwd())
+    dirs = discover(Path.cwd())
     with TemporaryDirectory() as tmp:
         run("go", "install", GOVULNCHECK, env=dict(os.environ, GOBIN=tmp))
         scanner = Path(tmp) / "govulncheck"
@@ -414,10 +477,7 @@ def vuln():
 
 
 def repo(action, *args):
-    if action == "docs":
-        if doc_links.check(Path.cwd(), args):
-            raise SystemExit(1)
-    elif action == "fmt":
+    if action == "fmt":
         names = (
             subprocess.check_output(
                 ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", "*.go"]
@@ -434,7 +494,7 @@ def repo(action, *args):
         if args:
             run(*args, "fmt", "--config", ROOT / ".golangci.yml", "--diff", *sources)
     elif action == "deps":
-        run("go", "run", "tools/check-imports.go", input=json.dumps(inventory.records(ROOT)))
+        run("go", "run", "tools/check-imports.go", input=json.dumps(module_records(ROOT)))
         for package in ("internal/coalesce", "integrations/log/slogbridge"):
             deps = output(
                 "go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./" + package
@@ -446,7 +506,7 @@ def repo(action, *args):
                     f"{package} must use only the standard library and internal helpers: {unexpected}"
                 )
     else:
-        raise ValueError("expected repo docs|deps|fmt")
+        raise ValueError("expected repo deps|fmt")
 
 
 def bench_guard():
@@ -478,66 +538,6 @@ def bench_guard():
     if not samples:
         raise SystemExit("bench-guard: missing BenchmarkGet result")
     print(f"bench-guard: OK samples={len(samples)} median={median(samples)} ns/op")
-
-
-def profile(destination):
-    dest = Path(destination).resolve()
-    dest.mkdir(parents=True, exist_ok=True)
-    os.environ["GOMAXPROCS"] = os.getenv("GOMAXPROCS") or "4"
-    with (dest / "environment.txt").open("w") as env:
-        print(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), file=env, flush=True)
-        run("go", "version", stdout=env)
-        run("go", "env", "GOOS", "GOARCH", "GOFLAGS", stdout=env)
-        print(
-            f"GOMAXPROCS={os.environ['GOMAXPROCS']}; race=false; sample count=5; benchtime=1s; profile time=3s",
-            file=env,
-            flush=True,
-        )
-        run("git", "rev-parse", "HEAD", stdout=env)
-        run("git", "status", "--short", stdout=env)
-    with (dest / "source.diff").open("wb") as diff:
-        run("git", "diff", "--binary", "--unified=0", "HEAD", "--", "*.go", stdout=diff)
-    with TemporaryDirectory() as tmp:
-        binary = Path(tmp) / "fastconf.test"
-        run("go", "test", "-c", "-o", binary, ".")
-        bench = [binary, "-test.run", "^$", "-test.bench"]
-        with (dest / "benchmarks.txt").open("w") as out:
-            run(
-                *bench,
-                "^Benchmark(GetWarmState|ReloadNoop|ReloadCommitSmall|ReloadLarge|ReloadDocument)$",
-                "-test.benchmem",
-                "-test.count=5",
-                "-test.benchtime=1s",
-                stdout=out,
-            )
-        cases = {
-            "noop": "Noop",
-            "commit": "CommitSmall",
-            "large": "Large",
-            **{f"doc{k}": f"Document$/^{k}KiB" for k in (4, 64, 1024)},
-        }
-        for case, pattern in cases.items():
-            cpu, heap = [dest / f"{case}.{kind}.pprof" for kind in ("cpu", "heap")]
-            with (dest / f"{case}.profile-benchmark.txt").open("w") as out:
-                run(
-                    *bench,
-                    f"^BenchmarkReload{pattern}$",
-                    "-test.benchtime=3s",
-                    "-test.cpuprofile",
-                    cpu,
-                    "-test.memprofile",
-                    heap,
-                    stdout=out,
-                )
-            for label, args in (
-                ("cpu", [cpu]),
-                ("cpu-cumulative", ["-cum", cpu]),
-                ("alloc", ["-alloc_space", heap]),
-                ("inuse", ["-inuse_space", heap]),
-            ):
-                with (dest / f"{case}.{label}.txt").open("w") as out:
-                    run("go", "tool", "pprof", "-top", "-nodecount=20", *args, stdout=out)
-    print(f"Reload profiles written to {dest}")
 
 
 def checksum(path):
@@ -608,49 +608,17 @@ def dist(action, *targets):
         manifest.write_text("".join(sorted(sums)))
 
 
-def release_notes(changelog, version):
+def release_notes(changelog, ver):
     headings = list(re.finditer(r"^## \[([^\]\n]+)\][^\n]*$", changelog, re.MULTILINE))
-    matches = [i for i, heading in enumerate(headings) if heading[1] == version]
-    if version == "Unreleased" or len(matches) != 1:
-        raise ValueError(f"expected exactly one changelog section for {version}")
+    matches = [i for i, heading in enumerate(headings) if heading[1] == ver]
+    if ver == "Unreleased" or len(matches) != 1:
+        raise ValueError(f"expected exactly one changelog section for {ver}")
     index = matches[0]
     end = headings[index + 1].start() if index + 1 < len(headings) else len(changelog)
-    notes = changelog[headings[index].end() : end].strip()
-    if not notes:
-        raise ValueError(f"empty changelog section for {version}")
-    return notes + "\n"
-
-
-def release(*args):
-    parser = argparse.ArgumentParser(prog="fc.py release", allow_abbrev=False)
-    parser.add_argument("version", type=version)
-    parser.add_argument("--dry-run", action="store_true")
-    parser.add_argument("--push", action="store_true")
-    options = parser.parse_args(args)
-    tag = options.version
-    if not options.dry_run and output("git", "status", "--porcelain"):
-        raise SystemExit("commit changes before tagging")
-    release_notes(Path("CHANGELOG.md").read_text(encoding="utf-8"), tag)
-    names = [tag if d == "." else f"{d}/{tag}" for d in inventory.release_dirs(ROOT, tag)]
-    head = output("git", "rev-parse", "HEAD")
-    missing = []
-    for name in names:
-        ref = f"refs/tags/{name}"
-        if not output("git", "tag", "--list", name):
-            missing.append(name)
-        elif output("git", "rev-list", "-n1", ref) != head:
-            raise SystemExit(f"{name} already points to a different commit; release a new version")
-    print(*names, sep="\n", flush=True)
-    if options.dry_run:
-        return
-    for name in missing:
-        run("git", "tag", "-a", name, head, "-m", "fastconf " + name)
-    if options.push:
-        # A single root tag push must trigger CI after the atomic satellite batch.
-        satellites = ["refs/tags/" + n for n in names if n != tag]
-        if satellites:
-            run("git", "push", "--atomic", "--no-follow-tags", "origin", *satellites)
-        run("git", "push", "--no-follow-tags", "origin", "refs/tags/" + tag)
+    notes_body = changelog[headings[index].end() : end].strip()
+    if not notes_body:
+        raise ValueError(f"empty changelog section for {ver}")
+    return notes_body + "\n"
 
 
 def notes(*args):
@@ -664,28 +632,22 @@ def notes(*args):
 COMMANDS = {
     "modules": modules,
     "candidate": candidate,
-    "api": check_api,
-    "api-negative": lambda: candidate(negative=True),
     "vuln": vuln,
     "repo": repo,
     "bench-guard": bench_guard,
-    "profile": profile,
     "dist": dist,
-    "release": release,
     "release-notes": notes,
 }
 
 
 def dispatch(command, *args):
     fn = COMMANDS[command]
-    if fn in (check_api, vuln, bench_guard, profile, repo, dist):
+    if fn in (vuln, bench_guard, repo, dist):
         os.environ["GOFLAGS"] = (os.getenv("GOFLAGS", "") + " -mod=readonly").strip()
-    if command == "api":
-        baseline()
-    if command in ("api", "api-negative", "vuln", "bench-guard") and args:
+    if command in ("vuln", "bench-guard") and args:
         raise ValueError(f"{command} takes no arguments")
-    if (command == "profile" and len(args) != 1) or (command in ("repo", "dist") and not args):
-        raise ValueError(f"missing or unexpected arguments for {command}")
+    if command in ("repo", "dist") and not args:
+        raise ValueError(f"missing arguments for {command}")
     return fn(*args)
 
 
@@ -694,8 +656,6 @@ def main():
     parser.add_argument("command", choices=COMMANDS)
     parser.add_argument("args", nargs=argparse.REMAINDER)
     options = parser.parse_args()
-    if options.command == "profile" and options.args:
-        options.args[0] = str(Path(options.args[0]).resolve())
     os.chdir(ROOT)
     os.environ["GOWORK"] = "off"
     try:

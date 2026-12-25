@@ -55,6 +55,6 @@ When changing behavior or moving code:
 
 Avoid copied module counts, source-file inventories, benchmark results or
 claims that every extension is built in. Discover modules through
-`python3 tools/fc.py modules matrix`; keep dated measurements with their environment.
+`make module-matrix`; keep dated measurements with their environment.
 Local `archive/`, `plans/` and review directories are ignored by Git and are
 not published API contracts. This index does not depend on those local records.

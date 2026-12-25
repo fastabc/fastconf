@@ -17,8 +17,8 @@ env:
   GOFLAGS: "-mod=readonly"
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   modules:
@@ -28,15 +28,18 @@ jobs:
     outputs:
       floors: ${{ steps.inventory.outputs.floors }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version: "1.26.x"
-          cache: false
+          persist-credentials: false
+      - uses: fastabc/fastrelease@bcd6d035296ed60a36f1e5d71151cefa520728c5 # v0.1.3
+        with:
+          version: v0.1.3
+          sha256: 93bcff7da96ea86989b27a24d23d0e8a5a9d37a4a9256e4e7d491bf5dc3f6e6b
       - name: Discover module Go floors
         id: inventory
         run: |
-          floors=$(python3 tools/fc.py modules matrix)
+          set -euo pipefail
+          floors="$("$FASTRELEASE" modules --repo . --policy-path tools/release-policy.json | jq -c '{include: [.modules[] | select(.dir != "." and (.role == "sdk" or .role == "cli")) | {module: .dir, go: .go}]}')"
           echo "floors=$floors" >> "$GITHUB_OUTPUT"
 
   test:
@@ -46,23 +49,24 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        go: ["1.25.x", "1.26.x"]
+        go: ["1.25.0", "1.27.5"]
         os: [ubuntu-latest]
         include:
           - os: macos-latest
-            go: "1.26.x"
+            go: "1.27.5"
           - os: windows-latest
-            go: "1.26.x"
+            go: "1.27.5"
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go ${{ matrix.go }}
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
-          check-latest: true
           cache-dependency-path: "**/go.sum"
 
       - name: Build
@@ -72,7 +76,7 @@ jobs:
         run: make test
 
       - name: BenchmarkGet guard
-        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.26.x'
+        if: matrix.os == 'ubuntu-latest' && matrix.go == '1.27.5'
         run: make bench-guard
 
   jsonv2:
@@ -82,11 +86,12 @@ jobs:
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version: "1.26.x"
-          check-latest: true
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
       - run: make test-jsonv2
 
@@ -95,11 +100,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
         with:
-          go-version: "1.26.x"
-          check-latest: true
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
       - run: python3 tools/fc.py candidate -- vuln
 
@@ -116,8 +122,10 @@ jobs:
     env:
       GOTOOLCHAIN: local
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
         with:
           go-version: ${{ matrix.go }}
           cache-dependency-path: "**/go.sum"
@@ -126,17 +134,53 @@ jobs:
           MODULES: ${{ matrix.module }}
         run: make test-candidate
 
+  fastrelease:
+    name: FastRelease Read-Only Gate (v0.1.3, Go ${{ matrix.go }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ["1.25.0", "1.26.0"]
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: "**/go.sum"
+      - uses: fastabc/fastrelease@bcd6d035296ed60a36f1e5d71151cefa520728c5 # v0.1.3
+        with:
+          version: v0.1.3
+          sha256: 93bcff7da96ea86989b27a24d23d0e8a5a9d37a4a9256e4e7d491bf5dc3f6e6b
+      - name: Run fastrelease check, plan, and status preview
+        if: matrix.go == '1.26.0'
+        run: |
+          set -euo pipefail
+          "$FASTRELEASE" check --repo . --policy-path tools/release-policy.json
+          "$FASTRELEASE" plan --repo . --policy-path tools/release-policy.json --version auto
+          "$FASTRELEASE" status --repo . --policy-path tools/release-policy.json --version auto
+      - name: Prefetch external cache and run fastrelease candidate
+        run: |
+          set -euo pipefail
+          "$FASTRELEASE" prefetch --repo . --policy-path tools/release-policy.json --match-go --network --go "$(command -v go)"
+          "$FASTRELEASE" candidate --repo . --policy-path tools/release-policy.json --version auto --match-go --trust-fixtures --go "$(command -v go)"
+
   workspace:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+          persist-credentials: false
+      - uses: actions/setup-go@v7
         with:
-          go-version: "1.26.x"
-          check-latest: true
+          go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
       - run: make test-workspace
       - name: Run core and optional examples
@@ -155,13 +199,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7
         with:
-          go-version: "1.26.x"
-          check-latest: true
+          go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
 
       - name: Lint all modules
@@ -171,7 +216,7 @@ jobs:
         run: make check
 
       - name: Install workflow checker
-        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.7
+        run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 
       - name: Python and workflow checks
         run: make tools-check

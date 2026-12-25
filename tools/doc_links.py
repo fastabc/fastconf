@@ -128,3 +128,9 @@ def check(root, files):
     for error in errors:
         print(error, file=sys.stderr)
     return bool(errors)
+
+
+if __name__ == "__main__":
+    from pathlib import Path
+
+    raise SystemExit(1 if check(Path.cwd(), sys.argv[1:]) else 0)
