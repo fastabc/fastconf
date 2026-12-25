@@ -219,6 +219,25 @@ class RepoFixture(unittest.TestCase):
 
 
 class CommandsTest(RepoFixture):
+    def test_fastrelease_external_evidence(self):
+        tool = self.stub(self.bin / "fastrelease", "import json\nprint(json.dumps(sys.argv[1:]))")
+        evidence = str(self.tmp / "external checksums.json")
+        digest = "a" * 64
+        self.env.update(FASTRELEASE=str(tool), FASTRELEASE_VERSION="v1.10.0", FASTRELEASE_TARGET="sub")
+        for action in ("prefetch", "candidate"):
+            args = json.loads(self.invoke("make", "-s", "fastrelease-" + action,
+                                          FASTRELEASE_EVIDENCE=evidence, FASTRELEASE_EVIDENCE_SHA256=digest))
+            self.assertEqual(args[0], action)
+            self.assertEqual(args[args.index("--version") + 1], "v1.10.0")
+            self.assertEqual(args[args.index("--target") + 1], "sub")
+            if action == "prefetch":
+                self.assertIn("--network", args)
+                self.assertEqual(args[args.index("--evidence-out") + 1], evidence)
+            else:
+                self.assertNotIn("--network", args)
+                self.assertEqual(args[args.index("--evidence") + 1], evidence)
+                self.assertEqual(args[args.index("--evidence-sha256") + 1], digest)
+
     def test_bench_guard(self):
         self.stub(
             self.bin / "go",

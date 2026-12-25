@@ -161,6 +161,13 @@ job, and isolated candidate checks at each distinct SDK Go floor declared in
 `go.mod`; `.github/workflows/release.yml` uses it for published tag and
 `go.sum` verification.
 
+For independent consumers, set `FASTRELEASE_EVIDENCE` to a new file in a
+private directory. `make fastrelease-prefetch` authenticates additional public
+dependencies for the selected version and Go floor. Pass its report's
+`evidence_sha256` to `make fastrelease-candidate` as
+`FASTRELEASE_EVIDENCE_SHA256` while retaining the same file and inputs.
+The candidate stays offline. See the [release commands](../RELEASING.md#tagging).
+
 `tools/fc.py` remains responsible for workspace tests, `golangci-lint`,
 `govulncheck`, `gorelease` API checks, `bench-guard`, `dist` binary archives,
 and changelog `release-notes` extraction; `tools/doc_links.py` and

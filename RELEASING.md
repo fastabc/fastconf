@@ -167,13 +167,20 @@ Review the proposed same-repository `go.sum` additions, apply them, and sign
 the resulting commit. Rerun `prepare-checksums` on that commit and require
 `ready: true`. Any further source change requires fresh checksum review.
 Repeat the repository checks, plan and status on the final commit. Run the
-last two commands once per SDK Go floor with its exact Go executable on
-`PATH` (see `make module-matrix`).
+following checks once per SDK Go floor with its exact Go executable on
+`PATH` (see `make module-matrix`). A clean consumer can select additional
+external dependencies. Keep the authenticated evidence private and take its
+digest from the trusted prefetch report. Use the same commit, version, policy,
+targets and toolchain for both steps.
 
 ```sh
-make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION=v1.10.0
-make fastrelease-prefetch GO="$(command -v go)"
-make fastrelease-candidate GO="$(command -v go)" FASTRELEASE_VERSION=v1.10.0
+export FASTRELEASE_VERSION=v1.10.0
+make fastrelease-check RELEASE_CHECK=1
+evidence_dir="$(mktemp -d)"
+export FASTRELEASE_EVIDENCE="$evidence_dir/external.json"
+report="$(make fastrelease-prefetch)"
+digest="$(printf '%s' "$report" | jq -er '.evidence_sha256')"
+make fastrelease-candidate FASTRELEASE_EVIDENCE_SHA256="$digest"
 ```
 
 After CI passes on the final commit and with explicit release authorization,

@@ -181,8 +181,11 @@ jobs:
       - name: Prefetch external cache and run fastrelease candidate
         run: |
           set -euo pipefail
-          "$FASTRELEASE" prefetch --repo . --policy-path tools/release-policy.json --match-go --network --go "$(command -v go)"
-          "$FASTRELEASE" candidate --repo . --policy-path tools/release-policy.json --version auto --match-go --trust-fixtures --go "$(command -v go)"
+          evidence_dir="$(mktemp -d)"
+          export FASTRELEASE_EVIDENCE="$evidence_dir/external.json"
+          report="$(make fastrelease-prefetch)"
+          digest="$(jq -er '.evidence_sha256' <<<"$report")"
+          make fastrelease-candidate FASTRELEASE_EVIDENCE_SHA256="$digest"
 
   workspace:
     runs-on: ubuntu-latest
