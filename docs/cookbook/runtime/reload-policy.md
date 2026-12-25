@@ -104,10 +104,17 @@ Behaviour:
 - Values must be JSON-serializable. `Reload` **deep-copies** the map when applying the option; do not mutate it concurrently with the call. The original can be reused after `Reload` returns.
 - Useful for integration tests and application-level operator overrides without editing source files.
 
-Additional `ReloadOption`:
+Additional `ReloadOption` values:
 
 - `fastconf.WithReason(s string)` — overrides the default `"manual"` reason tag used by causes, audit, logs and reload events; the built-in Prometheus
   reload counter has no reason label.
+- `fastconf.WithOnCommit(fn func())` — calls `fn` on the writer goroutine after
+  this reload succeeds, including when the result equals the published state,
+  and before the writer runs any other request. It is not called on failure.
+  `fn` must return quickly and must not call the manager. A panic in `fn` is
+  returned as the reload error although the state is already published.
+  [`source.Push`](../sources/push.md) uses it to commit pushed documents
+  without racing file events.
 
 ## Why no `mgr.Set(key, value)`?
 

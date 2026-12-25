@@ -13,7 +13,8 @@ import (
 )
 
 // Reload synchronously reloads sources, preserving the published state on failure.
-// WithOverride adds a copied one-shot layer; WithReason sets the audit reason.
+// WithOverride adds a copied one-shot layer; WithReason sets the audit reason;
+// WithOnCommit runs a callback on the writer goroutine after success.
 // Do not mutate override input concurrently with this call.
 func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 	if m == nil {
@@ -34,25 +35,35 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 	if cfg.err != nil {
 		return cfg.err
 	}
-	if cfg.override == nil {
+	if cfg.override == nil && cfg.onCommit == nil {
 		return m.requestReload(ctx, TriggerManual, cfg.reason, "")
 	}
-	extra := stagedLayer{
-		src: SourceRef{
-			Path:     "override://once",
-			Kind:     LayerOverride,
-			Priority: rankOffsetOverride,
-		},
-		class: classOverride,
-		data:  cfg.override,
+	reason := cfg.reason
+	var extra []stagedLayer
+	if cfg.override != nil {
+		extra = append(extra, stagedLayer{
+			src: SourceRef{
+				Path:     "override://once",
+				Kind:     LayerOverride,
+				Priority: rankOffsetOverride,
+			},
+			class: classOverride,
+			data:  cfg.override,
+		})
+		reason = overrideReloadReason(reason)
 	}
-	reason := overrideReloadReason(cfg.reason)
 	return m.submitAndWait(ctx, reloadRequest{
 		ctx:     ctx,
 		trigger: TriggerManual,
 		reason:  reason,
 		run: func(pipeCtx context.Context) error {
-			return m.reload(pipeCtx, TriggerManual, reason, "", extra)
+			if err := m.reload(pipeCtx, TriggerManual, reason, "", extra...); err != nil {
+				return err
+			}
+			if cfg.onCommit != nil {
+				cfg.onCommit()
+			}
+			return nil
 		},
 	})
 }
@@ -63,6 +74,7 @@ type ReloadOption func(*reloadConfig)
 type reloadConfig struct {
 	reason   string
 	override map[string]any
+	onCommit func()
 	err      error
 }
 
@@ -87,6 +99,20 @@ func WithReason(reason string) ReloadOption {
 	return func(c *reloadConfig) {
 		if reason != "" {
 			c.reason = reason
+		}
+	}
+}
+
+// WithOnCommit calls fn on the manager's writer goroutine after this Reload
+// succeeds, before any other reload, file event or rollback runs. Success
+// includes a reload whose result equals the published state. fn is not called
+// when the reload fails or never starts. Keep fn short and non-blocking, and
+// do not call Manager methods from it; a panic in fn is returned as the reload
+// error even though the new state is already published.
+func WithOnCommit(fn func()) ReloadOption {
+	return func(c *reloadConfig) {
+		if fn != nil {
+			c.onCommit = fn
 		}
 	}
 }

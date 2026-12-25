@@ -16,7 +16,7 @@ root. Optional modules and local workspace commands are listed in the
 | Recipe | Purpose |
 |---|---|
 | [Custom providers](sources/custom-provider.md) | Use `providers/support` for bounded reads and sanitized errors; test provider contracts |
-| [Files, profiles and patches](sources/layers.md) | Directory layout, profile selection, axes and RFC 6902 patches |
+| [Files, profiles and patches](sources/layers.md) | Directory layout, profile selection, axes, RFC 6902 patches and RFC 7396 merge patches in code |
 | [Environment and dotenv](sources/env-replacer.md) | Key separators, namespaces, coercion and fallback |
 | [INI](sources/ini.md) | Sections, typed conversion and mixed-format merge limits |
 | [Labels](sources/labels.md) | Dotted configuration, routing DSL and raw Kubernetes metadata |
@@ -26,6 +26,7 @@ root. Optional modules and local workspace commands are listed in the
 | [Embedded files and cloud sources](sources/cloud.md) | `fs.FS`, AppConfig, Parameter Store, Azure App Configuration, Secret Manager, GCS and Azure Blob (added in v1.2.0) |
 | [Cloud notifications](sources/cloud-notifications.md) | SNS/SQS, Service Bus and Pub/Sub refresh-before-ack, replica fan-out and recovery |
 | [NATS / Redis Streams](sources/cross-process.md) | Transport reference implementations and resume limits |
+| [Control-plane push](sources/push.md) | `source.Push` validates in-memory deliveries synchronously for ACK/NACK |
 
 ## Merge, conversion and validation
 

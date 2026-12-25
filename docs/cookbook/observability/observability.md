@@ -92,6 +92,35 @@ reason; `ReloadError.Trigger` classifies `Errors()` entries the same way, and
 a `result` label; they do not expose reason, trigger, tenant or trace IDs.
 Correlate an incident by its time window and audit/trace context.
 
+### OpenTelemetry metrics
+
+`NewMetricsObserver` records the same events as the Prometheus sink through an
+OTel `metric.Meter`, so services that already export OTel metrics need no
+second SDK:
+
+```go
+obs, err := fcotel.NewMetricsObserver(otel.GetMeterProvider().Meter("github.com/fastabc/fastconf"))
+if err != nil {
+    return err
+}
+mgr, err := fastconf.New[MyApp](ctx, fastconf.WithObserver(obs))
+```
+
+| Instrument | Type | Unit | Attributes |
+|---|---|---|---|
+| `fastconf.reloads` | Int64Counter | `{reload}` | `trigger`, `result` |
+| `fastconf.reload.duration` | Float64Histogram | `s` | `trigger`, `result` |
+| `fastconf.stage.duration` | Float64Histogram | `s` | `stage`, `trigger`, `result` |
+| `fastconf.state.generation` | Int64Gauge | `1` | — |
+| `fastconf.layers` | Int64Gauge | `{layer}` | — |
+| `fastconf.provider.errors` | Int64Counter | `{error}` | `provider` |
+| `fastconf.events.dropped` | Int64Counter | `{event}` | `provider` |
+
+`result` is `ok` or `error`. Histogram buckets match the Prometheus sink.
+Combine the observer with others through `observe.Multi`; `NewMetricsSink`
+returns the underlying `observe.MetricsSink`. As with a shared Prometheus sink,
+gauges from several managers on one meter report the most recent emitter.
+
 Register the Prometheus sink once per registry and share it through an observer
 when instrumenting multiple managers. Calling `fcprom.New` twice on the same
 registry attempts duplicate metric registration and panics. With a shared

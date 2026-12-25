@@ -5,6 +5,20 @@ and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-fr
 
 ## [Unreleased]
 
+### Added
+
+- `source.NewPush` holds a document pushed by an external control plane.
+  `Apply` validates each delivery with a synchronous reload, commits it only on
+  success and returns the reload error, so callers can acknowledge or reject
+  the delivery. Other reloads never read an uncommitted candidate.
+- `fastconf.WithOnCommit` runs a callback on the writer goroutine after a
+  successful `Reload`, before any other queued reload.
+- `confmap.MergePatch` and `confmap.MergePatchInPlace` apply RFC 7396 JSON
+  Merge Patch objects.
+- `observability/otel` records reload, stage, generation, layer, provider-error
+  and dropped-event metrics through an OpenTelemetry `metric.Meter`
+  (`NewMetricsSink`, `NewMetricsObserver`).
+
 ## [v1.9.0]
 
 ### Security

@@ -1,4 +1,5 @@
-// Package otel adapts go.opentelemetry.io/otel to fastconf.Tracer.
+// Package otel adapts go.opentelemetry.io/otel to fastconf.Tracer and
+// observe.MetricsSink.
 //
 // It is shipped as a separate Go module so that the core fastconf
 // package never pulls in the OpenTelemetry SDK transitively.

@@ -244,6 +244,7 @@ expressions. See [files, profiles and patches](docs/cookbook/sources/layers.md).
 |---|---|---|---|
 | `source.NewFile` | Shared file watcher | — | Decoded document; missing file contributes an empty layer |
 | `source.NewBytes` | — | — | Copied in-memory document with an explicit codec |
+| `source.NewPush` | Synchronous `Apply` | — | Pushed in-memory document, committed only after a successful reload; [control-plane push](docs/cookbook/sources/push.md) |
 | `source.NewFS` | — | — | Required document from embedded or virtual `fs.FS` |
 | `env.New` | — | — | Process environment; underscores become path separators |
 | `dotenv.New` | Shared file watcher | — | Dotenv fallback; process environment wins |
@@ -430,6 +431,7 @@ and [diagnostics/history](docs/cookbook/runtime/introspect.md).
 
 `WithObserver` receives reload, stage, provider-error, drop and commit events.
 `observe.Multi`, `JSONLines`, `Metrics` and `Func` compose audit and telemetry.
+Metrics adapters exist for Prometheus and OpenTelemetry (`fcotel.NewMetricsObserver`).
 `observe.Async` adds bounded asynchronous delivery; its owner closes it after
 the manager and supplies deadlines for external I/O. Log through `WithLogger`
 and a standard `slog.Handler`, or an optional backend adapter.

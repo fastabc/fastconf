@@ -3,6 +3,7 @@ package fastconf
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync/atomic"
 	"testing"
@@ -43,6 +44,43 @@ func TestReload_ProviderFailureSkipsCommit(t *testing.T) {
 	}
 	if m.Snapshot() != before {
 		t.Fatal("provider failure replaced committed snapshot")
+	}
+}
+
+func TestReload_WithOnCommit(t *testing.T) {
+	cases := []struct {
+		name       string
+		fail       bool
+		opts       []ReloadOption
+		wantCalled bool
+		wantPort   string
+	}{
+		{name: "unchanged result", wantCalled: true, wantPort: "8080"},
+		{name: "with override", opts: []ReloadOption{WithOverride(map[string]any{"port": 9090})}, wantCalled: true, wantPort: "9090"},
+		{name: "failed reload", fail: true, wantPort: "8080"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := &errProvider{err: errors.New("provider unavailable")}
+			m, err := New[map[string]any](context.Background(), WithFS(fstest.MapFS{}), WithProvider(p))
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = m.Close() })
+			p.fail.Store(tc.fail)
+			var called atomic.Bool
+			opts := append(slices.Clone(tc.opts), WithOnCommit(func() { called.Store(true) }), WithOnCommit(nil))
+			err = m.Reload(context.Background(), opts...)
+			if (err != nil) != tc.fail {
+				t.Fatalf("Reload err = %v, want failure %v", err, tc.fail)
+			}
+			if called.Load() != tc.wantCalled {
+				t.Fatalf("onCommit called = %v, want %v", called.Load(), tc.wantCalled)
+			}
+			if got := fmt.Sprint((*m.Get())["port"]); got != tc.wantPort {
+				t.Fatalf("port = %s, want %s", got, tc.wantPort)
+			}
+		})
 	}
 }
 

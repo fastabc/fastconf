@@ -39,6 +39,12 @@ do not accept or honor a context must return before the writer can finish.
 `Shutdown(ctx)` can time out while the shared close task continues; `Close`
 waits for completion.
 
+`Reload(ctx, WithOnCommit(fn))` calls `fn` on the writer after the reload
+succeeds, including when the result equals the published state, and before
+the writer starts another request. A failed reload, or one that never started,
+does not call it. If `ctx` ends while the request runs, `Reload` can return the
+context error while the writer still completes and calls `fn`.
+
 The writer queue holds 16 requests. Manual operations and coalesced file
 reloads wait for queue space or cancellation. Provider watchers drop a new
 trigger when the queue is full and emit `EventDropped`, retaining one pending
@@ -139,6 +145,9 @@ such as `WithPriority`, `WithCoerce` and `At` mutate and return the same provide
 Do not call them concurrently with loading or watching. `Describe` is read once
 at registration; changing a provider's priority afterward does not reorder it.
 Ownership is constructor-specific. `source.NewBytes` copies its bytes.
+`source.NewPush` copies its initial bytes and every `Apply` payload. `Load`
+returns the candidate only for the context that `Apply` passes to its reload
+function, and the last committed document for every other context.
 `cliflag.New` deep-clones its JSON-shaped configuration tree at construction
 and returns a new clone in each `Load` snapshot. Changing the original tree
 after construction, or changing one returned snapshot, does not affect later

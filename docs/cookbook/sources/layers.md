@@ -110,6 +110,13 @@ With prod selected, this changes the merged port from 9090 to 9443. Patch paths
 are JSON Pointers, not dotted paths. An invalid operation fails the load; reload
 keeps the live snapshot. Patches change the candidate tree, not source files.
 
+Directory layers do not read RFC 7396 merge patches. To apply one in code, for
+example to precompute a control-plane document, decode it into
+`map[string]any` and call `confmap.MergePatch(target, patch)`: `null` deletes a
+key, objects merge recursively, and arrays and scalars replace the target
+value. `MergePatchInPlace` skips the upfront copy when the caller owns the
+target.
+
 For class precedence, discovery limits and metadata rules, see the
 [runtime contract](../../design/spec.md#layer-order).
 

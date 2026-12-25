@@ -226,6 +226,7 @@ map 递归合并，标量和列表默认替换。`mergeKeys` 使用非空字符�
 |---|---|---|---|
 | `source.NewFile` | 共享文件监听 | — | 解码单文档；文件缺失贡献空层 |
 | `source.NewBytes` | — | — | 复制内存文档，显式指定 codec |
+| `source.NewPush` | 同步 `Apply` | — | 控制面推送的内存文档，reload 成功后才提交；见[控制面推送](docs/cookbook/sources/push.md) |
 | `source.NewFS` | — | — | 从嵌入或虚拟 `fs.FS` 读取必需文档 |
 | `env.New` | — | — | 进程环境变量；下划线映射路径分隔符 |
 | `dotenv.New` | 共享文件监听 | — | Dotenv 兜底，进程环境变量优先 |
@@ -391,6 +392,7 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 
 `WithObserver` 接收 reload、stage、Provider 错误、丢弃与 commit 事件。
 通过 `observe.Multi`、`JSONLines`、`Metrics`、`Func` 组合审计和遥测。
+指标适配器支持 Prometheus 与 OpenTelemetry（`fcotel.NewMetricsObserver`）。
 `observe.Async` 提供有界异步投递，由拥有者在 Manager 关闭后关闭，并为外部 I/O
 自行设置 deadline。日志使用 `WithLogger` 与标准 `slog.Handler` 或可选后端适配器。
 
