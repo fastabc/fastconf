@@ -16,33 +16,37 @@ root). The benchmark module is not published; the matrix reports module minimums
 
 ## Prepare and verify
 
-The dependency candidate defaults to `VERSION=v1.10.0`, matching current internal
-pins. The published baseline is `BASE=v1.9.0`; `API_VERSION` defaults to `VERSION`.
-Prepare and verify a release as follows:
+The [Makefile](Makefile) sets the current version to `v1.11.0`. The dependency
+candidate and API target both use `VERSION` by default. The [API baseline](#api-compatibility)
+is pinned separately so that changing the candidate keeps the comparison base stable.
 
 1. Update the changelog and any relevant migration notes. Add a non-empty
    `## [vX.Y.Z]` section for the exact tag, including any prerelease suffix.
    The release workflow uses that section as its Release Note and fails if it
    is missing, empty or duplicated; it never publishes the `Unreleased` section.
 2. Align in-repository module requirements and the Makefile `VERSION` default to
-   the release version. Keep `BASE` at the previous stable release. Do not
+   the release version. Update both READMEs, the docs index, runtime contract
+   and install examples. Run `make docs-check deps-check` to catch stale
+   version references before freezing checksums.
+   Keep `BASE=v1.11.0` for this reset and subsequent
+   compatibility checks until advancing to a newer stable baseline. Do not
    commit local `replace` directives or synthetic checksums in release modules.
    The standalone benchmark module is excluded from release inventory.
 3. Run the checks against the final source, then merge the reviewed release
    commit before tagging. The commands below assume step 2 has aligned pins
-   for the v1.10.0 candidate checkout; substitute the actual candidate version.
+   for the v1.11.0 candidate checkout; substitute the actual candidate version.
 
 ```sh
 export GOPROXY=direct
 go version  # use Go 1.27.5 (the CI toolchain) or a newer patched release from PATH
 export GOTOOLCHAIN=local
-make tidy VERSION=v1.10.0
-make check VERSION=v1.10.0
-make lint VERSION=v1.10.0
+make tidy VERSION=v1.11.0
+make check VERSION=v1.11.0
+make lint VERSION=v1.11.0
 make test-workspace
-make test-candidate VERSION=v1.10.0
-make api-check VERSION=v1.10.0
-VERSION=v1.10.0 python3 tools/fc.py candidate -- vuln
+make test-candidate VERSION=v1.11.0
+make api-check API_VERSION=v1.11.0
+VERSION=v1.11.0 python3 tools/fc.py candidate -- vuln
 ```
 
 Tidy uses the isolated candidate proxy for internal dependencies at `VERSION`,
@@ -59,7 +63,7 @@ commits remain in its disposable checkout. This verifies a source combination
 without publishing it. To test one candidate module:
 
 ```sh
-make test-candidate MODULES=providers/s3 VERSION=v1.10.0
+make test-candidate MODULES=providers/s3 VERSION=v1.11.0
 ```
 
 After publication, `make test-all` checks independent resolution of the published
@@ -72,8 +76,9 @@ module requirements against the recorded checksums. Personal
 committed SDK source trees concurrently via pinned upstream
 [apidiff](https://pkg.go.dev/golang.org/x/exp/cmd/apidiff) with offline
 same-repository dependency resolution. Patch releases preserve the public API;
-compatible additions require a minor release. Breaking changes require a new
-major module path and migration notes. Tests and review must also cover
+compatible additions require a minor release. Breaking changes normally require
+a new major module path and migration notes. The deliberate v1 baseline resets
+are documented below. Tests and review must also cover
 behavioral changes.
 `BASE=none` skips compatibility comparison. The v1.1.0 release deliberately
 establishes a new baseline because public v1.0.0 proxy content conflicts with its
@@ -84,20 +89,37 @@ while removing legacy APIs. **That skips comparison with v1.7.0 and does not cer
 compatibility.** See the [v1.8.0 migration checklist](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180)
 before changing dependency pins. Public users following normal Go semantic
 versioning should not treat v1.8.0 as a drop-in minor upgrade.
-Advance `BASE` to the latest stable tag when preparing the next release so that
-newer modules and exports are also checked. For v1.10.0 run:
+
+### v1.11.0 baseline reset
+
+v1.11.0 deliberately removes two exported functions on the existing v1 module
+path. Update callers using the [migration guide](docs/cookbook/migration-v1.md#upgrading-from-v1100-to-v1110).
+The default API base and target are both `v1.11.0`. While preparing that exact
+release without a local root tag, the default check reports a skipped
+comparison. This does not certify compatibility with v1.10.0. Once the tag
+exists, the release workflow and subsequent checks use the tagged API.
+
+An explicit `BASE` or a different API target always uses the normal comparison
+unless the caller requests `BASE=none`. To inspect the two intentional removals
+before tagging, run the following on the frozen candidate. Expect a nonzero
+exit and review the report for any additional incompatible changes.
 
 ```sh
-make api-check BASE=v1.9.0 API_VERSION=v1.10.0
+make api-check BASE=v1.10.0 API_VERSION=v1.11.0
 ```
+
+After tagging, verify the new baseline with
+`make api-check BASE=v1.11.0 API_VERSION=v1.11.0`. For later releases, set
+`API_VERSION` to the candidate version and keep the previous stable tag as
+`BASE`.
 
 Pass `API_PREFETCH=1` on a cold module cache (as CI and the release workflow do)
 to warm external baseline and candidate dependencies via `fastrelease prefetch`
 before running the offline diff. For fast local iteration when satellites only
 bumped the root version pin, pass `API_SKIP_PIN_ONLY=1` (explicitly marked in
 the JSON report scope; CI and release gates always run the full lossless check).
-`API_VERSION` defaults to `VERSION` and controls the semantic compatibility gate
-against `BASE`. Explicit baseline tags must be available locally (`git fetch
+An explicit `VERSION` sets the API target unless `API_VERSION` overrides it.
+Explicit baseline tags must be available locally (`git fetch
 --tags` for a shallow checkout). Unchanged modules are skipped losslessly;
 newly added SDK modules are validated as first releases, while removing a
 published SDK or changing its module path fails before tool execution. Source
@@ -110,7 +132,7 @@ The root module requires Go 1.25. Satellite modules declare their own minimums;
 CI discovers them via `fastrelease modules` and tests each at that floor. Use
 `make module-matrix` rather than maintaining a separate version table.
 
-Build and scan v1.10.0 with Go 1.27.5, the toolchain used by CI and the release
+Build and scan v1.11.0 with Go 1.27.5, the toolchain used by CI and the release
 workflow, or a newer patched release. Go 1.26.10 and earlier are affected by
 GO-2026-6859 in net/http. Use the patched Go executable on `PATH` with `GOTOOLCHAIN=local` for candidate
 checks. When using asdf, put the directory from `asdf which go` on `PATH` before
@@ -144,17 +166,17 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 
 ## Tagging
 
-From a clean, signed source commit, check that all proposed v1.10.0 tags are
+From a clean, signed source commit, check that all proposed v1.11.0 tags are
 absent locally and remotely. For this same-commit release, use FastRelease
 v0.1.5 to preview the canonical checksums before running the strict check.
 
 ```sh
-python3 tools/fc.py release-notes v1.10.0
-make fastrelease-plan FASTRELEASE_VERSION=v1.10.0
+python3 tools/fc.py release-notes v1.11.0
+make fastrelease-plan FASTRELEASE_VERSION=v1.11.0
 fastrelease status --repo . --policy-path tools/release-policy.json \
-  --version v1.10.0 --remote-readback
+  --version v1.11.0 --remote-readback
 fastrelease prepare-checksums --repo . --policy-path tools/release-policy.json \
-  --version v1.10.0
+  --version v1.11.0
 ```
 
 Review the proposed same-repository `go.sum` additions, apply them, and sign
@@ -168,7 +190,7 @@ digest from the trusted prefetch report. Use the same commit, version, policy,
 targets and toolchain for both steps.
 
 ```sh
-export FASTRELEASE_VERSION=v1.10.0
+export FASTRELEASE_VERSION=v1.11.0
 make fastrelease-check RELEASE_CHECK=1
 evidence_dir="$(mktemp -d)"
 export FASTRELEASE_EVIDENCE="$evidence_dir/external.json"
@@ -187,7 +209,7 @@ followed by the root tag alone:
 # 1. Push satellite tags atomically (do not trigger the root release workflow)
 git push --atomic --no-follow-tags origin <satellite-tag-refspecs...>
 # 2. Push the root tag alone to trigger .github/workflows/release.yml
-git push --no-follow-tags origin refs/tags/v1.10.0:refs/tags/v1.10.0
+git push --no-follow-tags origin refs/tags/v1.11.0:refs/tags/v1.11.0
 ```
 
 This ensures the release workflow starts only after satellite tags exist;
@@ -210,7 +232,7 @@ the binary, LICENSE and README.md. Builds disable CGO, use `-trimpath`, and embe
 the tag through `-X main.version=<tag>`.
 
 ```sh
-make dist VERSION=v1.10.0
+make dist VERSION=v1.11.0
 make dist-verify
 ```
 

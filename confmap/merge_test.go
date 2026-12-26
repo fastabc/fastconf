@@ -10,7 +10,7 @@ import (
 	"github.com/fastabc/fastconf/confmap"
 )
 
-func TestDeep(t *testing.T) {
+func TestMergeInPlace(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
 		dst, src  map[string]any
@@ -34,10 +34,10 @@ func TestDeep(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			original := confmap.DeepClone(tc.src)
-			err := confmap.Deep(tc.dst, tc.src, tc.options)
+			err := confmap.MergeInPlace(tc.dst, tc.src, tc.options)
 			if tc.errorPath != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.errorPath) {
-					t.Fatalf("Deep = %v; want error naming %q", err, tc.errorPath)
+					t.Fatalf("MergeInPlace = %v; want error naming %q", err, tc.errorPath)
 				}
 			} else {
 				if err != nil {
@@ -54,7 +54,7 @@ func TestDeep(t *testing.T) {
 	}
 }
 
-func TestDeep_StrictPaths(t *testing.T) {
+func TestMergeInPlace_StrictPaths(t *testing.T) {
 	for _, tc := range []struct {
 		name          string
 		before, after any
@@ -71,10 +71,33 @@ func TestDeep_StrictPaths(t *testing.T) {
 				return map[string]any{"spec": map[string]any{"listener": value}}
 			}
 			opt := confmap.Options{Strict: true, MergeKeys: map[string]string{"spec.listener": "name"}}
-			err := confmap.Deep(wrap(tc.before), wrap(tc.after), opt)
+			err := confmap.MergeInPlace(wrap(tc.before), wrap(tc.after), opt)
 			if err == nil || !strings.Contains(err.Error(), `at "`+tc.want+`"`) {
 				t.Fatalf("got %v; want exact error path %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func TestMergeInPlace_CandidateIsolationOnError(t *testing.T) {
+	// Match two entries in slice order: the first update succeeds before the
+	// second fails strict checking. Map iteration order does not affect this.
+	items := func(first, second any) map[string]any {
+		return map[string]any{"services": []any{
+			map[string]any{"name": "api", "port": first},
+			map[string]any{"name": "web", "port": second},
+		}}
+	}
+	active := items(80, 81)
+	candidate := confmap.DeepClone(active)
+	opts := confmap.Options{Strict: true, MergeKeys: map[string]string{"services": "name"}}
+	if err := confmap.MergeInPlace(candidate, items(8080, "invalid"), opts); err == nil {
+		t.Fatal("strict merge accepted a type conflict")
+	}
+	if !reflect.DeepEqual(candidate, items(8080, 81)) {
+		t.Fatalf("in-place candidate after failure = %#v", candidate)
+	}
+	if !reflect.DeepEqual(active, items(80, 81)) {
+		t.Fatalf("failed candidate modified active state: %#v", active)
 	}
 }

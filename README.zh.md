@@ -10,8 +10,10 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-**[v1.10.0](CHANGELOG.md#v1100)** 新增 `source.NewPush`，支持控制面推送并同步返回确认结果；
-`confmap` 支持 RFC 7396 Merge Patch；新增 OpenTelemetry 指标。历史版本见[变更日志](CHANGELOG.md)。
+**[v1.11.0](CHANGELOG.md#v1110)** 新增 `WithApplier`，可在发布快照前激活运行时变更。
+使用 `WithoutDirDiscovery` 可仅读取显式配置源。此版本重设 Go API 基线。
+升级前请按[迁移指南](docs/cookbook/migration-v1.md#upgrading-from-v1100-to-v1110)
+将 `WithOnCommit` 改为 `WithAfterReload`，将 `confmap.Deep` 改为 `confmap.MergeInPlace`。
 
 ## 为什么选择 FastConf
 
@@ -33,11 +35,11 @@ FastConf 将文件、环境变量与云端配置统一为强类型 Go 配置。�
 ## 安装
 
 根模块要求 Go 1.25+。可选模块的最低 Go 版本以各自的 `go.mod` 为准，按需安装。
-**相应模块标签发布后**，在应用的 Go 模块中执行带 `@v1.10.0` 的命令。
+**相应模块标签发布后**，在应用的 Go 模块中执行以下命令。
 发布前可在仓库根目录运行 `go run ./examples/basic` 体验当前源码。
 
 ```sh
-go get github.com/fastabc/fastconf@v1.10.0
+go get github.com/fastabc/fastconf@v1.11.0
 ```
 
 ## 快速上手
@@ -46,6 +48,7 @@ go get github.com/fastabc/fastconf@v1.10.0
 
 | 需求 | API | 指南 |
 |---|---|---|
+| 仅读取显式配置的 provider 或 generator | 为 `Load` 或 `New` 添加 `WithoutDirDiscovery()` | 跳过目录元数据和隐式监听，显式 `WithMergeKeys` 仍然生效 |
 | 启动时读取一个必需文件 | `LoadFile[T](path, opts...)` → `*T` | [单文件加载](docs/getting-started/load.md) |
 | 一次加载多层配置，使用选项和诊断 | `Load[T](ctx, opts...)` → `*State[T]` | [分层示例](examples/basic/README.md) |
 | 运行时重载配置 | `New[T](ctx, opts...)` → `*Manager[T]` | [动态管理](docs/getting-started/dynamic.md) |
@@ -224,7 +227,7 @@ map 递归合并，标量和列表默认替换。`mergeKeys` 使用非空字符�
 |---|---|---|---|
 | `source.NewFile` | 共享文件监听 | — | 解码单文档；文件缺失贡献空层 |
 | `source.NewBytes` | — | — | 复制内存文档，显式指定 codec |
-| `source.NewPush` | 同步 `Apply` | — | 将候选上下文和 `WithOnCommit` 一起传给 `Reload`。取消和确认语义见[控制面推送](docs/cookbook/sources/push.md)。 |
+| `source.NewPush` | 同步 `Apply` | — | 将候选上下文和 `WithAfterReload` 一起传给 `Reload`。取消和确认语义见[控制面推送](docs/cookbook/sources/push.md)。 |
 | `source.NewFS` | — | — | 从嵌入或虚拟 `fs.FS` 读取必需文档 |
 | `env.New` | — | — | 进程环境变量；下划线映射路径分隔符 |
 | `dotenv.New` | 共享文件监听 | — | Dotenv 兜底，进程环境变量优先 |
@@ -356,6 +359,22 @@ Draft 2020-12 Schema、带注释的 YAML 与 env 示例。`desc`、`default`、`
 
 ### 订阅、预览与恢复
 
+如果必须先成功绑定端口才能发布快照，可给 `fastconf.New[Config]` 传入以下选项。
+示例中的 `engine` 由应用提供。
+
+```go
+fastconf.WithApplier(func(ctx context.Context, prev, next *Config, meta fastconf.ApplyInfo) error {
+    return engine.SwitchPort(ctx, next.Server.Port)
+})
+```
+
+每个 Manager 只允许注册一个激活器，重复注册会在构造时失败。启动时（`prev == nil`）、配置值变化和回滚时会执行激活。`Plan`、`Load` 和
+`LoadFile` 跳过激活。切换失败时，应用应保留旧监听器并返回错误。FastConf
+保留旧快照，返回的错误同时匹配 `ErrApply` 和原始原因。等值推送、取消和持久化
+的处理见[控制面推送与激活](docs/cookbook/sources/push.md)。
+
+发布后再做的工作可用 `Subscribe`。
+
 ```go
 cancel := fastconf.Subscribe(mgr,
     func(c *Config) *int { return &c.Server.Port },
@@ -412,9 +431,9 @@ if err := mgr.Reload(ctx, fastconf.WithReason("admin"),
 中的二进制：
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.10.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.10.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.11.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.11.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.11.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod

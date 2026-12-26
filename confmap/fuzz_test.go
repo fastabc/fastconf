@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-// FuzzDeep checks lenient merge, source ownership and replacement idempotence.
-func FuzzDeep(f *testing.F) {
+// FuzzMergeInPlace checks lenient merge, source ownership and replacement idempotence.
+func FuzzMergeInPlace(f *testing.F) {
 	for _, seed := range [][2]string{{`{"a":1}`, `{"a":2}`}, {`{"x":[1,2]}`, `{"x":[3]}`}, {`{"m":{"k":1}}`, `{"m":{"k":2,"n":3}}`}, {`{}`, `{"k":null}`}, {`null`, `{"k":1}`}} {
 		f.Add([]byte(seed[0]), []byte(seed[1]))
 	}
@@ -21,7 +21,7 @@ func FuzzDeep(f *testing.F) {
 		}
 		for _, appendSlices := range []bool{false, true} {
 			target, source := DeepClone(dst), DeepClone(src)
-			err := Deep(target, source, Options{AppendSlices: appendSlices})
+			err := MergeInPlace(target, source, Options{AppendSlices: appendSlices})
 			if dst == nil && len(src) > 0 {
 				if err == nil {
 					t.Fatal("merge into nil destination succeeded")
@@ -36,7 +36,7 @@ func FuzzDeep(f *testing.F) {
 			}
 			if !appendSlices {
 				before := DeepClone(target)
-				if err := Deep(target, source, Options{}); err != nil {
+				if err := MergeInPlace(target, source, Options{}); err != nil {
 					t.Fatal(err)
 				}
 				if !reflect.DeepEqual(target, before) {

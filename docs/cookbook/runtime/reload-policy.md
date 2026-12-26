@@ -108,7 +108,7 @@ Additional `ReloadOption` values:
 
 - `fastconf.WithReason(s string)` — overrides the default `"manual"` reason tag used by causes, audit, logs and reload events; the built-in Prometheus
   reload counter has no reason label.
-- `fastconf.WithOnCommit(fn func())` — calls `fn` on the writer goroutine after
+- `fastconf.WithAfterReload(fn func())` — calls `fn` on the writer goroutine after
   this reload succeeds, including when the result equals the published state,
   and before the writer runs any other request. It is not called on failure.
   `fn` must return quickly and must not call the manager. A panic in `fn` is

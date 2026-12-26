@@ -26,7 +26,7 @@ Keep checksum verification enabled. Candidate checks prepend their temporary
 | `make test-all` | Every module against its declared dependencies |
 | `make test-workspace` | Every module against the local checkout |
 | `make test-candidate` | Every module through an isolated candidate proxy/cache |
-| `make check` | Formatting, local Markdown file links, dependency boundaries, tidy metadata and tooling regression tests |
+| `make check` | Formatting, Markdown links, release versions, dependency boundaries, tidy metadata and tooling tests |
 | `make lint` | Every module, including benchmarks, in an isolated candidate checkout; uses the Makefile-pinned golangci-lint |
 | `make fmt-check` | gofmt and goimports across all Go files, including build-tagged examples |
 | `make test-tools` | Exercise CLI, Go candidate, API, archive and tag-order fixtures |
@@ -52,7 +52,9 @@ comes from tracked and unignored `go.mod` files, not a maintained list.
 The inventory uses offline `go mod edit -json` to read module paths, Go floors
 and requirements. Published module paths must match root path + directory.
 `make deps-check` parses non-test Go files for all platforms and forbids imports
-of another module's internal packages, including across nested modules. Lint and
+of another module's internal packages, including across nested modules. It also
+checks every in-repository requirement against the Makefile `VERSION` default,
+including the comparison benchmark. Lint and
 tidy include benchmark-only modules under `benchmarks/`; tests and release inventory
 exclude them. Inventory and release tools require a Git checkout; `make test` also works in source archives.
 
@@ -70,17 +72,19 @@ selected module prevents all writeback. For a coordinated release, follow the
 [checksum preparation steps](../RELEASING.md#tagging) before the strict check.
 After publication, verify those checksums against the published modules.
 
-Use Go 1.26+ for the full inventory. For a release, align the internal requirements
-and the Makefile `VERSION` default, or pass the release version
-explicitly to `make tidy`, `make check` and `make api-check`. Checks may download dependencies but do not
-rewrite source `go.mod` or `go.sum` files.
+Use Go 1.26+ for the full inventory. Keep in-repository requirements, installation
+examples and the Makefile `VERSION` default aligned. Command-line overrides select
+a candidate for a run and leave the checked-in version checks unchanged.
+Checks may download dependencies but do not rewrite source `go.mod` or `go.sum` files.
 
 `make docs-check` (`python3 -B tools/doc_links.py`) validates local file links
 in tracked and unignored Markdown, skipping fenced/inline code and external URLs.
-It checks file existence and approximates local heading anchors. Renderer
-differences and translation equivalence still need review.
+It also checks the first versioned changelog section, the current changelog links
+in both READMEs, the docs index and the runtime contract, and versioned FastConf
+installation examples against the Makefile default. Historical migration links
+remain valid. Renderer differences and translation equivalence still need review.
 Pass explicit Markdown paths to `python3 -B tools/doc_links.py PATH ...`
-to include local ignored plans.
+to check links only, including in local ignored plans.
 
 `MAX_NS_PER_OP`, `MAX_ALLOCS` and `BENCH_TIME` configure the benchmark guard.
 
@@ -99,8 +103,9 @@ archives with `go mod download all`; tests, lint and scanners fetch external
 dependencies as needed and verify their checksums normally.
 
 - `make test-candidate VERSION=vX.Y.Z`: test candidate modules.
-- `make api-check`: compare committed SDK APIs against the published `BASE=v1.9.0`
-  via `fastrelease api-check`, targeting `API_VERSION` (defaults to `VERSION`).
+- `make api-check` compares committed SDK APIs using `fastrelease api-check`.
+  The default API baseline is `v1.11.0`. The API target follows the Makefile
+  `VERSION` used for candidate dependencies unless you override `API_VERSION`.
   Pass `API_PREFETCH=1` to warm external caches first, `API_SKIP_PIN_ONLY=1` for
   fast local iteration over pin-only satellites, or `FASTRELEASE_TARGET=<dir>`
   for a single SDK. A patch target rejects additions and a minor target rejects
@@ -135,8 +140,11 @@ version and runs the root module on Linux, macOS and Windows. The release workfl
 verifies that every module tag exists at the same commit, tests candidates, then
 builds and publishes archives. Resource soak remains a separate manual workflow.
 
-CI runs `api-check` as an independent parallel job against `BASE=v1.9.0` using
-`make api-check API_PREFETCH=1` (`fastrelease api-check` in full lossless mode).
+CI runs `make api-check API_PREFETCH=1` as an independent job. During the
+[v1.11.0 baseline reset](../RELEASING.md#v1110-baseline-reset), the default
+v1.11.0 check reports a skipped comparison until the local root tag exists.
+An explicit `BASE=v1.11.0` requires the tag. Later API targets use the normal
+comparison even when the baseline tag is missing, so a missing tag fails the job.
 Removing a published SDK module or changing its module path fails the check;
 unchanged modules are skipped losslessly and newly added SDKs are validated as
 first releases. No release or tag is created. Use a locally available stable

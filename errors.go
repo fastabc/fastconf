@@ -35,6 +35,8 @@ var (
 	// ErrInvalid: a validator, field-meta rule or policy rejected the
 	// decoded value; PolicyError satisfies it too.
 	ErrInvalid = fcerr.ErrInvalid
+	// ErrApply: a pre-publication applier returned an error or panicked.
+	ErrApply = fcerr.New("fastconf: activation failed")
 	// ErrClosed: the manager was closed.
 	ErrClosed = fcerr.ErrClosed
 	// ErrPaused: a notifier refresh was skipped because the manager is paused.

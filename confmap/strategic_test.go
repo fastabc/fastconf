@@ -27,7 +27,7 @@ func TestStrategicMerge_ContainersByName(t *testing.T) {
 	opt := confmap.Options{
 		MergeKeys: map[string]string{"spec.containers": "name"},
 	}
-	if err := confmap.Deep(dst, src, opt); err != nil {
+	if err := confmap.MergeInPlace(dst, src, opt); err != nil {
 		t.Fatal(err)
 	}
 	containers := dst["spec"].(map[string]any)["containers"].([]any)
@@ -72,7 +72,7 @@ func TestStrategicMerge_NoConfigFallsBackToReplace(t *testing.T) {
 			map[string]any{"id": "b", "v": 2},
 		},
 	}
-	if err := confmap.Deep(dst, src, confmap.Options{}); err != nil {
+	if err := confmap.MergeInPlace(dst, src, confmap.Options{}); err != nil {
 		t.Fatal(err)
 	}
 	items := dst["items"].([]any)
@@ -85,7 +85,7 @@ func TestStrategicMerge_NonMapEntriesPassThrough(t *testing.T) {
 	dst := map[string]any{"items": []any{"x", "y"}}
 	src := map[string]any{"items": []any{"z"}}
 	opt := confmap.Options{MergeKeys: map[string]string{"items": "name"}}
-	if err := confmap.Deep(dst, src, opt); err != nil {
+	if err := confmap.MergeInPlace(dst, src, opt); err != nil {
 		t.Fatal(err)
 	}
 	got := dst["items"].([]any)

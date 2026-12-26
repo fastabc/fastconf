@@ -40,7 +40,7 @@ Ship both rule files from the module:
 | Symptom | First checks |
 |---|---|
 | `FastConfReloadFailures` | Inspect `Manager.Errors()` or `ReloadFinished.Err`; correlate with commit audit lines and validation/provider errors |
-| `FastConfReloadLatencyHigh` | Break down `fastconf_stage_duration_seconds` by `stage`; slow `validate` or `policy` usually means user code is blocking reload |
+| `FastConfReloadLatencyHigh` | Break down `fastconf_stage_duration_seconds` by `stage`. Inspect validators, policies and host activation (`apply`) for blocking work. |
 | `FastConfProviderWatchErrors` | Check provider credentials, network reachability, revision retention, and whether `Watch(ctx, from)` can resume from the stored revision |
 | `FastConfProviderEventsDropped` | The reload queue is saturated; reduce upstream event volume, increase coalescing before FastConf, or fix slow reload stages |
 
@@ -62,8 +62,14 @@ fastconf.reload
        ├─ fastconf.decode
        ├─ fastconf.field-meta
        ├─ fastconf.validate
-       └─ fastconf.policy
+       ├─ fastconf.policy
+       └─ fastconf.apply    (optional)
 ```
+
+When an applier is registered, `fastconf.apply` measures host activation
+before publication. It follows policy and hashing on reload. Rollback can
+emit this span without running the evaluation stages. Preview and one-shot
+loads skip activation. See [activation and failure handling](../sources/push.md).
 
 ```go
 import (

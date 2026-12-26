@@ -336,3 +336,35 @@ func TestWithAxes_CopiesEveryField(t *testing.T) {
 		t.Fatalf("Axis has %d fields, scan.AxisSpec has %d", a, s)
 	}
 }
+
+func TestWithoutDirDiscovery(t *testing.T) {
+	type config struct {
+		Name string `json:"name"`
+	}
+	opts := []Option{WithFS(fstest.MapFS{
+		"conf.d/base/00-default.json": &fstest.MapFile{Data: []byte(`{"name":"discovered"}`)},
+	}), WithDir("conf.d")}
+	normal, err := Load[config](t.Context(), opts...)
+	if err != nil || normal.Value().Name != "discovered" {
+		t.Fatalf("default discovery: %+v %v", normal, err)
+	}
+	opts = append(opts, WithoutDirDiscovery())
+	if _, err := Load[config](t.Context(), opts...); !errors.Is(err, ErrNoSources) {
+		t.Fatalf("expected ErrNoSources, got %v", err)
+	}
+	opts = append(opts, WithProvider(source.NewBytes("trusted", "json", []byte(`{"name":"explicit"}`))))
+	m, err := New[config](t.Context(), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	if got := m.Get().Name; got != "explicit" {
+		t.Fatalf("name=%q", got)
+	}
+	o := m.opts
+	o.watchPaths = []string{"test-explicit"}
+	paths := staticWatchPaths(&o)
+	if len(paths) != 1 || paths[0] != normalizeWatchPath("test-explicit") {
+		t.Fatalf("static watches: %v", paths)
+	}
+}

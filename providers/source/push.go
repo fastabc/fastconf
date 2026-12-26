@@ -95,17 +95,17 @@ func (p *Push) Load(ctx context.Context) (contracts.Snapshot, error) {
 }
 
 // Apply stages a copy of data and calls reload with a context that makes Load
-// return it. reload must run Manager.Reload with that context and pass onCommit
-// through fastconf.WithOnCommit, which commits the candidate on the manager's
+// return it. reload must run Manager.Reload with that context and pass commitCandidate
+// through fastconf.WithAfterReload, which commits the candidate on the manager's
 // writer goroutine only after the reload succeeds. Apply returns the reload
 // error unchanged. If reload reports success without loading the candidate or
-// calling onCommit, Apply returns a wiring error. An empty rev uses a content hash.
+// calling commitCandidate, Apply returns a wiring error. An empty rev uses a content hash.
 //
 // If ctx ends while the reload runs, the returned context error does not tell
 // whether the candidate was committed. Do not call Apply from Manager
-// subscribers, observers or WithOnCommit callbacks.
+// appliers, subscribers, observers or WithAfterReload callbacks.
 func (p *Push) Apply(ctx context.Context, contentType string, data []byte, rev string,
-	reload func(ctx context.Context, onCommit func()) error) error {
+	reload func(ctx context.Context, commitCandidate func()) error) error {
 	if reload == nil {
 		return fmt.Errorf("push source %q: nil reload function", p.name)
 	}
@@ -119,7 +119,7 @@ func (p *Push) Apply(ctx context.Context, contentType string, data []byte, rev s
 
 	cand := &pushCandidate{doc: newPushDoc(contentType, data, rev)}
 	var committed atomic.Bool
-	onCommit := func() {
+	commitCandidate := func() {
 		if !cand.loaded.Load() {
 			return
 		}
@@ -128,7 +128,7 @@ func (p *Push) Apply(ctx context.Context, contentType string, data []byte, rev s
 		p.mu.Unlock()
 		committed.Store(true)
 	}
-	if err := reload(context.WithValue(ctx, pushCandidateKey{p}, cand), onCommit); err != nil {
+	if err := reload(context.WithValue(ctx, pushCandidateKey{p}, cand), commitCandidate); err != nil {
 		return err
 	}
 	if !cand.loaded.Load() {
@@ -140,7 +140,7 @@ func (p *Push) Apply(ctx context.Context, contentType string, data []byte, rev s
 	return nil
 }
 
-var errNotCommitted = errors.New("reload succeeded without calling onCommit; pass it to fastconf.WithOnCommit")
+var errNotCommitted = errors.New("reload succeeded without calling commitCandidate; pass it to fastconf.WithAfterReload")
 
 func (p *Push) checkSize(data []byte) error {
 	limit := p.maxBodyBytes

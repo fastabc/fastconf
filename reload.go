@@ -14,7 +14,7 @@ import (
 
 // Reload synchronously reloads sources, preserving the published state on failure.
 // WithOverride adds a copied one-shot layer; WithReason sets the audit reason;
-// WithOnCommit runs a callback on the writer goroutine after success.
+// WithAfterReload runs a callback on the writer goroutine after success.
 // Do not mutate override input concurrently with this call.
 func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 	if m == nil {
@@ -35,7 +35,7 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 	if cfg.err != nil {
 		return cfg.err
 	}
-	if cfg.override == nil && cfg.onCommit == nil {
+	if cfg.override == nil && cfg.afterReload == nil {
 		return m.requestReload(ctx, TriggerManual, cfg.reason, "")
 	}
 	reason := cfg.reason
@@ -61,10 +61,10 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 				return err
 			}
 			var callbackErr error
-			for _, fn := range cfg.onCommit {
+			for _, fn := range cfg.afterReload {
 				// A panic must not prevent later callbacks from committing their sources.
 				func() {
-					defer recoverPanic(pipeCtx, m.opts.logger, "WithOnCommit", &callbackErr)
+					defer recoverPanic(pipeCtx, m.opts.logger, "WithAfterReload", &callbackErr)
 					fn()
 				}()
 			}
@@ -77,10 +77,10 @@ func (m *Manager[T]) Reload(ctx context.Context, opts ...ReloadOption) error {
 type ReloadOption func(*reloadConfig)
 
 type reloadConfig struct {
-	reason   string
-	override map[string]any
-	onCommit []func()
-	err      error
+	reason      string
+	override    map[string]any
+	afterReload []func()
+	err         error
 }
 
 // WithOverride adds a one-shot layer above all sources. Values must be JSON-serializable.
@@ -108,17 +108,17 @@ func WithReason(reason string) ReloadOption {
 	}
 }
 
-// WithOnCommit calls fn on the manager's writer goroutine after this Reload
+// WithAfterReload calls fn on the manager's writer goroutine after this Reload
 // succeeds, before any other reload, file event or rollback runs. Success
 // includes a reload whose result equals the published state. fn is not called
 // when the reload fails or never starts. Non-nil callbacks run in option order,
 // even if one panics. Reload returns ErrPanic after running the remaining callbacks
 // and leaves the published state in place. Keep fn short and non-blocking, and
 // do not call Manager methods from it.
-func WithOnCommit(fn func()) ReloadOption {
+func WithAfterReload(fn func()) ReloadOption {
 	return func(c *reloadConfig) {
 		if fn != nil {
-			c.onCommit = append(c.onCommit, fn)
+			c.afterReload = append(c.afterReload, fn)
 		}
 	}
 }
@@ -143,7 +143,7 @@ func (m *Manager[T]) reload(ctx context.Context, trigger ReloadTrigger, reason, 
 	ctx, root := m.startSpan(ctx, "fastconf.reload")
 	root.SetAttribute("reason", reason)
 	root.SetAttribute("trigger", string(trigger))
-	root.SetAttribute("generation", int64(m.snapshotGeneration.Load()))
+	root.SetAttribute("generation", int64(m.state.Load().Generation()))
 	defer root.End()
 
 	var assembly assemblyResult
@@ -404,13 +404,34 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 		assembly.inputFingerprint = [32]byte{}
 	}
 	valueChanged := prev == nil || prev.Hash() != typedValueHash
-	if !valueChanged && slices.EqualFunc(prev.resolvedSecretPaths, pipeline.resolvedSecretPaths, slices.Equal[[]string]) {
-		m.acceptedInputFingerprint = assembly.inputFingerprint
+	publish := valueChanged || !slices.EqualFunc(prev.resolvedSecretPaths, pipeline.resolvedSecretPaths, slices.Equal[[]string])
+	activate := m.opts.applier != nil && (valueChanged || m.opts.applyOnEqual)
+	var next *State[T]
+	if publish || activate {
+		generation := prev.Generation()
+		if publish {
+			generation++
+		}
+		next = m.newState(pipeline, typedValueHash, generation, ReloadCause{
+			Reason:    reason,
+			Trigger:   trigger,
+			Revisions: collectProviderRevisions(pipeline.sources),
+			Tenant:    m.tenant,
+			WatchDir:  key,
+		})
+	}
+	if activate {
+		if err := m.apply(ctx, prev, next); err != nil {
+			return err
+		}
+	}
+	// A successful activation can already be externally visible. Finish the
+	// commit even if the caller stopped waiting during activation.
+	m.acceptedInputFingerprint = assembly.inputFingerprint
+	if !publish {
 		m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "fastconf reload skipped: identical hash", slog.String("reason", reason))
 		return nil
 	}
-	m.acceptedInputFingerprint = assembly.inputFingerprint
-	next := m.newCommittedState(pipeline, typedValueHash, trigger, reason, key)
 	m.publishSnapshot(ctx, prev, next, reason)
 	if valueChanged {
 		m.notifySubscribers(ctx, prev, next)
@@ -418,22 +439,31 @@ func (m *Manager[T]) commit(ctx context.Context, assembly assemblyResult, trigge
 	return nil
 }
 
-func (m *Manager[T]) newCommittedState(pipeline *pipelineState[T], typedValueHash [32]byte, trigger ReloadTrigger, reason, key string) *State[T] {
-	snapshotGeneration := m.snapshotGeneration.Add(1)
-	// Cause.At is the snapshot's commit time; rollback stamps its own.
-	now := time.Now()
-	cause := ReloadCause{
-		Reason:    reason,
-		Trigger:   trigger,
-		At:        now,
-		Revisions: collectProviderRevisions(pipeline.sources),
-		Tenant:    m.tenant,
-		WatchDir:  key,
-	}
-	return m.newState(pipeline, typedValueHash, snapshotGeneration, cause)
+func (m *Manager[T]) apply(ctx context.Context, prev, next *State[T]) error {
+	_, err := m.runTimedStage(ctx, next.cause.Trigger, "fastconf.apply", func(ctx context.Context, sp Span) error {
+		setStageAttributes(sp, "apply", len(m.stages), next.cause.Reason)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := m.runApplier(ctx, prev, next); err != nil {
+			return fmt.Errorf("%w: %w", ErrApply, err)
+		}
+		return nil
+	})
+	return err
+}
+
+func (m *Manager[T]) runApplier(ctx context.Context, prev, next *State[T]) (err error) {
+	defer recoverPanic(ctx, m.opts.logger, "apply", &err)
+	cause := next.Cause()
+	return m.opts.applier(ctx, prev.Value(), next.Value(), ApplyInfo{
+		Trigger: cause.Trigger, Reason: cause.Reason,
+		Generation: next.Generation(), Revisions: cause.Revisions,
+	})
 }
 
 func (m *Manager[T]) publishSnapshot(ctx context.Context, prev, next *State[T], reason string) {
+	next.cause.At = time.Now()
 	m.state.Store(next)
 	if m.history != nil {
 		m.historyMu.Lock()

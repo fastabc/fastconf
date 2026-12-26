@@ -7,6 +7,7 @@ import (
 	"github.com/fastabc/fastconf/confmap"
 )
 
+// Keep the historical benchmark name for comparable measurements.
 func BenchmarkDeep_Wide(b *testing.B) {
 	for _, strict := range []bool{false, true} {
 		b.Run(fmt.Sprintf("Strict=%t", strict), func(b *testing.B) {
@@ -24,7 +25,7 @@ func BenchmarkDeep_Wide(b *testing.B) {
 			opt := confmap.Options{Strict: strict}
 			b.ReportAllocs()
 			for b.Loop() {
-				if err := confmap.Deep(dst, src, opt); err != nil {
+				if err := confmap.MergeInPlace(dst, src, opt); err != nil {
 					b.Fatal(err)
 				}
 			}

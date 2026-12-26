@@ -40,8 +40,8 @@ func newPushManager(t *testing.T, p *source.Push, opts ...fastconf.Option) *fast
 }
 
 func applyTo(mgr *fastconf.Manager[pushConfig]) func(context.Context, func()) error {
-	return func(ctx context.Context, onCommit func()) error {
-		return mgr.Reload(ctx, fastconf.WithReason("push"), fastconf.WithOnCommit(onCommit))
+	return func(ctx context.Context, commitCandidate func()) error {
+		return mgr.Reload(ctx, fastconf.WithReason("push"), fastconf.WithAfterReload(commitCandidate))
 	}
 }
 
@@ -103,6 +103,80 @@ func TestPushApplyRecordsRevision(t *testing.T) {
 	}
 }
 
+func TestPushApplier(t *testing.T) {
+	for _, onEqual := range []bool{false, true} {
+		t.Run(fmt.Sprintf("apply on equal=%t", onEqual), func(t *testing.T) {
+			p := source.NewPush("mesh", "json", []byte(`{"port":80}`))
+			busy := errors.New("port unavailable")
+			var calls int
+			var reject bool
+			opts := []fastconf.Option{
+				fastconf.WithApplier(func(_ context.Context, prev, next *pushConfig, meta fastconf.ApplyInfo) error {
+					if prev == nil {
+						return nil
+					}
+					calls++
+					wantRev := "r2"
+					if prev.Port == 81 {
+						wantRev = "r3"
+					}
+					if meta.Generation != 2 || meta.Revisions["mesh"] != wantRev || next.Port != 81 {
+						t.Errorf("unexpected candidate: next=%v meta=%+v", next, meta)
+					}
+					meta.Revisions["mesh"] = "private copy" // must not change the published cause
+					if reject {
+						return busy
+					}
+					return nil
+				}),
+			}
+			if onEqual {
+				opts = append(opts, fastconf.WithApplyOnEqual())
+			}
+			m := newPushManager(t, p, opts...)
+			apply := func(port int, rev string) error {
+				return p.Apply(t.Context(), "json", fmt.Appendf(nil, `{"port":%d}`, port), rev, applyTo(m))
+			}
+			before := m.Snapshot()
+			if err := apply(-1, "invalid"); !errors.Is(err, fastconf.ErrInvalid) || calls != 0 {
+				t.Fatalf("validation: calls=%d err=%v", calls, err)
+			}
+			reject = true
+			if err := apply(81, "r2"); !errors.Is(err, busy) || !errors.Is(err, fastconf.ErrApply) {
+				t.Fatalf("activation failure: %v", err)
+			}
+			doc, err := p.Load(t.Context())
+			if err != nil || doc.Revision != before.Cause().Revisions["mesh"] || m.Snapshot() != before {
+				t.Fatalf("failed delivery changed state: doc=%+v err=%v", doc, err)
+			}
+			reject = false
+			if err := apply(81, "r2"); err != nil || m.Get().Port != 81 || m.Snapshot().Cause().Revisions["mesh"] != "r2" {
+				t.Fatalf("retry: %v", err)
+			}
+			before = m.Snapshot()
+			wantCalls := 2
+			if onEqual {
+				reject = true
+				if err := apply(81, "r3"); !errors.Is(err, busy) {
+					t.Fatalf("equal activation failure: %v", err)
+				}
+				if doc, err := p.Load(t.Context()); err != nil || doc.Revision != "r2" {
+					t.Fatalf("rejected equal revision: doc=%+v err=%v", doc, err)
+				}
+				reject = false
+				wantCalls += 2
+			}
+			if err := apply(81, "r3"); err != nil {
+				t.Fatal(err)
+			}
+			doc, err = p.Load(t.Context())
+			if err != nil || calls != wantCalls || doc.Revision != "r3" || m.Snapshot() != before {
+				t.Fatalf("equal revision: calls=%d doc=%+v snapshot changed=%v err=%v", calls, doc, m.Snapshot() != before, err)
+			}
+		})
+	}
+}
+
 func TestPushApplyRejectsOversizedDocument(t *testing.T) {
 	p := source.NewPush("mesh", "json", []byte(`{"port": 8080}`)).WithMaxBodyBytes(16)
 	called := false
@@ -118,14 +192,14 @@ func TestPushApplyRejectsOversizedDocument(t *testing.T) {
 	}
 }
 
-func TestPushApplyRequiresOnCommit(t *testing.T) {
+func TestPushApplyRequiresAfterReload(t *testing.T) {
 	p := source.NewPush("mesh", "json", []byte(`{"port": 8080}`))
 	mgr := newPushManager(t, p)
 	err := p.Apply(context.Background(), "json", []byte(`{"port": 9000}`), "", func(ctx context.Context, _ func()) error {
 		return mgr.Reload(ctx)
 	})
-	if err == nil || !strings.Contains(err.Error(), "WithOnCommit") {
-		t.Fatalf("err = %v, want missing onCommit error", err)
+	if err == nil || !strings.Contains(err.Error(), "WithAfterReload") {
+		t.Fatalf("err = %v, want missing commitCandidate error", err)
 	}
 	if err := mgr.Reload(context.Background()); err != nil {
 		t.Fatal(err)
@@ -261,9 +335,9 @@ func TestPushDecoderDoesNotMutateDocument(t *testing.T) {
 func TestPushApplyRequiresCandidateRead(t *testing.T) {
 	p := source.NewPush("mesh", "json", []byte(`{"port": 80}`))
 	mgr := newPushManager(t, p)
-	err := p.Apply(t.Context(), "json", []byte(`{"port": -1}`), "bad", func(_ context.Context, onCommit func()) error {
+	err := p.Apply(t.Context(), "json", []byte(`{"port": -1}`), "bad", func(_ context.Context, commitCandidate func()) error {
 		// Accidentally discard the candidate context: this reload only validates the old value.
-		return mgr.Reload(t.Context(), fastconf.WithOnCommit(onCommit))
+		return mgr.Reload(t.Context(), fastconf.WithAfterReload(commitCandidate))
 	})
 	if err == nil {
 		t.Fatal("accepted a delivery the manager never read")

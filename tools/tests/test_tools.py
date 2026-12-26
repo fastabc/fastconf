@@ -238,6 +238,33 @@ class CommandsTest(RepoFixture):
                 self.assertEqual(args[args.index("--evidence") + 1], evidence)
                 self.assertEqual(args[args.index("--evidence-sha256") + 1], digest)
 
+    def test_api_baseline_transition(self):
+        tool = self.stub(self.bin / "fastrelease", "import json\nprint(json.dumps(sys.argv[1:]))")
+        self.env.update(FASTRELEASE=str(tool))
+        pending = self.invoke("make", "-s", "api-check", API_PREFETCH="1")
+        self.assertIn("skipped comparison while establishing v1.11.0", pending)
+
+        # Explicit bases and later releases must still reach FastRelease,
+        # even when the checkout lacks the corresponding tag.
+        for env, base, target in (
+            ({"BASE": "v1.10.0"}, "v1.10.0", "v1.11.0"),
+            ({"BASE": "v1.11.0"}, "v1.11.0", "v1.11.0"),
+            ({"VERSION": "v1.11.1"}, "v1.11.0", "v1.11.1"),
+            ({"VERSION": "v1.11.1", "API_VERSION": "v1.12.0"}, "v1.11.0", "v1.12.0"),
+        ):
+            with self.subTest(env=env):
+                args = json.loads(self.invoke("make", "-s", "api-check", **env))
+                self.assertEqual(args[args.index("--base") + 1], base)
+                self.assertEqual(args[args.index("--version") + 1], target)
+
+        self.commit("v1.11.0")
+        calls = self.invoke("make", "-s", "api-check", API_PREFETCH="1").splitlines()
+        prefetch, check = map(json.loads, calls)
+        self.assertEqual([prefetch[0], check[0]], ["prefetch", "api-check"])
+        for args in (prefetch, check):
+            self.assertEqual(args[args.index("--base") + 1], "v1.11.0")
+        self.assertEqual(check[check.index("--version") + 1], "v1.11.0")
+
     def test_api_check_fastrelease_flags(self):
         tool = self.stub(self.bin / "fastrelease", "import json\nprint(json.dumps(sys.argv[1:]))")
         self.env.update(FASTRELEASE=str(tool))
@@ -403,10 +430,31 @@ class CommandsTest(RepoFixture):
         )
         for code in (0, 1):
             self.cli("repo", "fmt", formatter, STATUS=str(code), code=code)
-        self.write("README.md", "[source](new%20package/new.go)\n")
+        current = fc.default_version(self.repo)
+        self.write("CHANGELOG.md", f"## [{current}]\nChanges.\n")
+        link = f"[{current}](CHANGELOG.md#{links.slugify_heading(current)})\n"
+        self.write("README.md", link + "[source](new%20package/new.go)\n")
         self.invoke(sys.executable, "-B", "tools/doc_links.py")
-        self.write("README.md", "[broken](missing.md)\n")
+        self.write("README.md", link + "[broken](missing.md)\n")
         self.assertIn("README.md: missing missing.md", self.invoke(sys.executable, "-B", "tools/doc_links.py", code=None))
+
+    def test_release_version_drift(self):
+        self.write("Makefile", "VERSION ?= v1.2.0\n")
+        log = "## [Unreleased]\n## [v1.2.0]\nChanges.\n## [v1.1.0]\nOlder.\n"
+        self.write("CHANGELOG.md", log)
+        self.write("README.zh.md", "[v1.2.0](CHANGELOG.md#v120)\n")
+        self.write("docs/install.md", f"Upgrading from v1.1.0\ngo get {MODULE}/sub@v1.2.0\n")
+        command = (sys.executable, "-B", "tools/doc_links.py")
+        self.invoke(*command, VERSION="v1.1.0")
+        self.write("README.zh.md", "[v1.1.0](CHANGELOG.md#v110)\n")
+        self.write("docs/install.md", f"go install {MODULE}/cmd/foo@v1.1.0\n")
+        self.write("CHANGELOG.md", "## [v1.3.0]\nFuture.\n" + log)
+        out = self.invoke(*command, code=None)
+        for source in ("README.zh.md:", "docs/install.md:1:", "CHANGELOG.md:"):
+            self.assertIn(source, out)
+        self.invoke(*command, "docs/install.md")  # explicit paths check links only
+        self.write("sub/go.mod", f"module {MODULE}/sub\n\ngo 1.24.0\nrequire {MODULE} v1.1.0\n")
+        self.assertIn("sub/go.mod:", self.cli("repo", "deps", VERSION="v1.1.0", code=None))
 
     def test_go_ast_tracks_nested_boundaries(self):
         self.write("internal/coalesce/coalesce.go", "package coalesce\n")

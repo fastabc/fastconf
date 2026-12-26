@@ -34,7 +34,6 @@ type Manager[T any] struct {
 	// acceptedInputFingerprint can advance without a new snapshot when only source
 	// bytes change. Zero disables the shortcut. Owned by the single writer.
 	acceptedInputFingerprint [32]byte
-	snapshotGeneration       atomic.Uint64
 	closeOnce                sync.Once
 	closeDone                chan struct{}
 	// lifetime is canceled exactly once, by Shutdown (or by a failed New /
@@ -103,7 +102,7 @@ func New[T any](ctx context.Context, opts ...Option) (*Manager[T], error) {
 	return m, nil
 }
 
-// Load resolves options and runs New's initial pipeline without starting workers.
+// Load runs New's initial pipeline without activating appliers or starting workers.
 // The returned State remains valid for read-only inspection without a Close call.
 func Load[T any](ctx context.Context, opts ...Option) (*State[T], error) {
 	m, err := newManager[T](ctx, opts)
@@ -111,6 +110,7 @@ func Load[T any](ctx context.Context, opts ...Option) (*State[T], error) {
 		return nil, err
 	}
 	defer m.lifetimeCancel()
+	m.opts.applier = nil
 	return m.load(ctx)
 }
 
@@ -362,7 +362,7 @@ func LoadFile[T any](path string, opts ...Option) (_ *T, err error) {
 	ctx := context.Background()
 	baseOpts := make([]Option, 0, len(opts)+2)
 	baseOpts = append(baseOpts,
-		func(o *options) { o.skipDiscovery = true },
+		WithoutDirDiscovery(),
 		WithUnknownFields(UnknownError),
 	)
 	baseOpts = append(baseOpts, opts...)

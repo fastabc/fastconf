@@ -129,9 +129,11 @@ func staticWatchPaths(o *options) []string {
 		out = append(out, abs)
 	}
 	// Watch root and conventional subtrees for mounts at either directory level.
-	add(o.dir)
-	add(filepath.Join(o.dir, "base"))
-	add(filepath.Join(o.dir, "overlays"))
+	if !o.skipDiscovery {
+		add(o.dir)
+		add(filepath.Join(o.dir, "base"))
+		add(filepath.Join(o.dir, "overlays"))
+	}
 	for _, p := range o.watchPaths {
 		add(p)
 	}

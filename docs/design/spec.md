@@ -2,8 +2,9 @@
 
 This document describes the runtime behavior of the current checkout. For a
 released version, read this file at the corresponding tag. See the
-[v1.10.0 release notes](../../CHANGELOG.md#v1100) and the [migration guide](../cookbook/migration-v1.md)
-for changes by version, including the [v1.8.0 API break](../cookbook/migration-v1.md#upgrading-from-v170-to-v180).
+[v1.11.0 release notes](../../CHANGELOG.md#v1110) and the
+[migration guide](../cookbook/migration-v1.md#upgrading-from-v1100-to-v1110)
+for the two removed APIs and their replacements.
 The root module requires Go 1.25; independent modules declare their own
 minimum versions. See [architecture.md](../architecture.md) for package
 ownership and [RELEASING.md](../../RELEASING.md) for release checks.
@@ -19,7 +20,11 @@ the first synchronous load. After that load succeeds, it starts the reload loop,
 provider watchers and configured notifiers. Its context bounds initialization;
 background work retains context values and runs until `Close` or `Shutdown`.
 `Load` shares option resolution, typed-hook setup and the initial pipeline
-with `New`, without starting background workers.
+with `New`, without running appliers or starting background workers.
+For either entry point, `WithoutDirDiscovery()` disables directory/profile discovery,
+metadata reads and implicit directory watches. Explicit sources and generators remain
+ordered as usual. Programmatic `WithMergeKeys` rules still apply to those layers
+and to reload overrides. A configuration with no inputs returns `ErrNoSources`.
 
 The `LoadFile[T](path, opts...)` convenience entry reads one required regular
 file (up to 4 MiB), skips directory/profile discovery, rejects unknown fields
@@ -39,7 +44,7 @@ do not accept or honor a context must return before the writer can finish.
 `Shutdown(ctx)` can time out while the shared close task continues; `Close`
 waits for completion.
 
-`Reload(ctx, WithOnCommit(fn))` calls `fn` on the writer after the reload
+`Reload(ctx, WithAfterReload(fn))` calls `fn` on the writer after the reload
 succeeds, including when the result equals the published state, and before
 the writer starts another request. A failed reload, or one that never started,
 does not call it. If `ctx` ends while the request runs, `Reload` can return the
@@ -163,12 +168,13 @@ pointers stored inside a tree.
 |---|---|
 | Last call replaces the setting | `WithDir`, `WithProfile`, `WithDecodeFormat` |
 | Calls accumulate in order | `WithProvider`, `WithGenerator`, `WithTransform`, `WithValidator` |
+| At most one owner; a duplicate fails construction | `WithApplier` |
 | Entries merge by key; the last value wins | `WithMergeKeys` |
 
 Nil `Option` values passed to `New` or `Load` are ignored. List-taking options
 (`WithProvider`, `WithGenerator`, `WithTypedHook`, `WithTransform`,
 `WithValidator`, `WithPolicy`, `WithSecretResolver`, `WithObserver`) as well as
-`WithLogger` and `WithTracer` reject nil entries at construction.
+`WithLogger`, `WithTracer` and `WithApplier` reject nil entries at construction.
 
 ## Decoding
 
@@ -206,7 +212,7 @@ for syntax and compatibility details; INI is not a dump or struct-tag format.
 
 ```text
 assemble → merge → transform → secret → defaults → typed-hooks → decode
-         → field-meta → validate → policy → commit
+         → field-meta → validate → policy → hash → optional apply → publish
 ```
 
 File watches are registered before the initial read. Discovery registers dynamic
@@ -287,7 +293,7 @@ and reload/commit observer callbacks run on the writer. They must not wait on
 that manager's `Reload`, `Plan`, rollback, `Close` or `Shutdown`; hand those
 operations to the owner or another goroutine.
 
-`Plan` runs the pipeline without publication and collects validator and policy
+`Plan` runs the pipeline without activation or publication and collects validator and policy
 findings, preserving policy severity. `History().Rollback(ctx, target)` republishes a
 retained snapshot as a new generation without rerunning validation. Membership
 is checked on the writer immediately before publication; a target evicted while
@@ -299,11 +305,42 @@ Plan can return nil error with failing validator reports or error-severity polic
 findings; call `PlanResult.Err()` to aggregate rejections, and inspect the reports
 for details. Warning-only findings do not reject a preview.
 Reload loads sources again, so a preview does not reserve its exact candidate.
-Plan still invokes providers, generators and user hooks, whose external effects
+Plan still invokes providers, generators and other pipeline hooks, whose external effects
 are not rolled back. A proposed state retains the current generation and carries
 a cause with reason `plan`, preview time, provider revisions and tenant; it does
 not reserve a future generation. Plan accepts PlanOption
 values, not ReloadOption values such as `WithOverride`.
+
+### Pre-publication activation
+
+`WithApplier[T]` runs synchronously after validation, policy and hashing. In
+`New`, the initial call has a nil `prev` and generation 1. The writer runs
+later calls for value-changing reloads (including background refreshes) and
+every retained rollback target. Rollback uses the target's provider revisions
+and skips revalidation. `Load`, `LoadFile` and `Plan` never call appliers.
+Both typed pointers and everything reachable through them are read-only.
+The single activation owner receives a private copy of the unambiguous revision map.
+
+By default equal typed hashes skip activation, including commits that only
+change resolved-secret paths. `WithApplyOnEqual()` runs the applier on every
+successful evaluation, even with identical files. It preserves the publication
+rules above. `ApplyInfo.Generation` is the generation that will be active
+on success, so it remains current when no snapshot will be published.
+Candidate revisions can still differ from the live snapshot's revisions.
+
+If the applier rejects a candidate, its error matches `ErrApply` and the
+original cause, or `ErrPanic` for a panic. Failure preserves the snapshot,
+generation, history and accepted input fingerprint. No `Committed`, subscription
+or `WithAfterReload` callback follows. The `fastconf.apply` span, `StageFinished`
+and `ReloadFinished` report the error. Rollbacks that reach activation also
+emit `ReloadStarted` and `ReloadFinished` with `TriggerRollback`.
+
+FastConf cannot undo external effects or atomically coordinate disks and external services.
+Prepare related resources together, then switch them under a single activation owner. Bound preparation with the supplied
+context, clean up on failure and return nil after switching. A successful
+activation completes publication even if the caller has stopped waiting.
+Never wait on this manager or invoke `Push.Apply` from the writer. See the
+[push guide](../cookbook/sources/push.md) for reconciliation after cancellation.
 
 ## Watchers and observation
 
@@ -311,8 +348,9 @@ values, not ReloadOption values such as `WithOverride`.
 symlink swaps. Supplying a non-nil `WithFS` disables the native OS file watcher,
 including explicit watch paths and provider-described files. It does not disable
 provider-owned watch channels, notification consumers, resync, or explicit reloads.
-To watch a real OS file while keeping discovery separate, point `WithDir` at a
-real empty directory rather than a virtual filesystem. On kqueue platforms, known projected-volume directories also
+To watch only explicitly registered files, combine `WithoutDirDiscovery()` with
+`WithWatch` and provider watch paths, using the real filesystem. On kqueue
+platforms, known projected-volume directories also
 reconcile the `..data` link target to recover from coalesced filesystem events.
 The default `ProfileK8s` coalesces per directory with a 30 ms
 quiet window, 250 ms maximum lag and 5 ms swap hint. Provider watchers run

@@ -63,12 +63,16 @@ def environment(cwd, **changes):
         os.environ.update(saved)
 
 
+def default_version(root):
+    line = re.search(r"^VERSION\s*\?=\s*(\S+)", (root / "Makefile").read_text(), re.M)
+    if not line:
+        raise ValueError("Makefile: missing VERSION default")
+    return line[1]
+
+
 def version(value=None):
     if value is None:
-        value = os.environ.get("VERSION")
-        if not value:
-            line = re.search(r"^VERSION\s*\?=\s*(\S+)", (ROOT / "Makefile").read_text(), re.M)
-            value = line[1] if line else ""
+        value = os.environ.get("VERSION") or default_version(ROOT)
     match = VERSION_RE.fullmatch(value)
     if not match or any(re.fullmatch(r"0[0-9]+", p) for p in (match[1] or "").split(".")):
         raise ValueError(f"invalid release version: {value!r} (expected vX.Y.Z[-prerelease])")
@@ -112,9 +116,9 @@ def mod_manifest(path):
     return record
 
 
-def module_records(root):
+def module_records(root, *, benchmarks=False):
     mods = {}
-    for directory in discover(root):
+    for directory in discover(root, benchmarks=benchmarks):
         mod = mod_manifest(root / directory / "go.mod")
         mods[directory] = {
             "path": mod["Module"]["Path"],
@@ -440,7 +444,14 @@ def repo(action, *args):
         if args:
             run(*args, "fmt", "--config", ROOT / ".golangci.yml", "--diff", *sources)
     elif action == "deps":
-        run("go", "run", "tools/check-imports.go", input=json.dumps(module_records(ROOT)))
+        mods = module_records(ROOT, benchmarks=True)
+        internal = {m["path"] for m in mods.values()}
+        expected = default_version(ROOT)
+        for directory, mod in mods.items():
+            for path, pin in mod["requires"].items():
+                if path in internal and pin != expected:
+                    raise SystemExit(f"{directory}/go.mod: {path} requires {pin}, expected {expected}")
+        run("go", "run", "tools/check-imports.go", input=json.dumps(mods))
         for package in ("internal/coalesce", "integrations/log/slogbridge"):
             deps = output(
                 "go", "list", "-deps", "-f", "{{if not .Standard}}{{.ImportPath}}{{end}}", "./" + package

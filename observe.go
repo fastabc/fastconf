@@ -58,7 +58,7 @@ type ReloadFinished struct {
 }
 
 // StageFinished reports one pipeline stage: assemble, merge, transform,
-// secret, defaults, typed-hooks, decode, field-meta, validate, policy or commit.
+// secret, defaults, typed-hooks, decode, field-meta, validate, policy, apply or commit.
 // Plan dry-runs report their pipeline stages too, with Trigger TriggerPlan.
 type StageFinished struct {
 	Stage   string
@@ -206,6 +206,12 @@ func lazyDiff[T any](prev, next *State[T]) func() []DiffEntry {
 
 func (m *Manager[T]) startSpan(ctx context.Context, name string) (context.Context, obs.Span) {
 	return obs.StartSpan(ctx, m.opts.tracer, name)
+}
+
+func setStageAttributes(sp Span, name string, index int, reason string) {
+	sp.SetAttribute("fastconf.stage", name)
+	sp.SetAttribute("fastconf.stage.index", int64(index))
+	sp.SetAttribute("fastconf.reload.reason", reason)
 }
 
 // runTimedStage completes the span and stage event even when a stage returns an error.

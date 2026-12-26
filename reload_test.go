@@ -47,7 +47,7 @@ func TestReload_ProviderFailureSkipsCommit(t *testing.T) {
 	}
 }
 
-func TestReload_WithOnCommit(t *testing.T) {
+func TestReload_WithAfterReload(t *testing.T) {
 	cases := []struct {
 		name       string
 		fail       bool
@@ -69,13 +69,13 @@ func TestReload_WithOnCommit(t *testing.T) {
 			t.Cleanup(func() { _ = m.Close() })
 			p.fail.Store(tc.fail)
 			var called atomic.Bool
-			opts := append(slices.Clone(tc.opts), WithOnCommit(func() { called.Store(true) }), WithOnCommit(nil))
+			opts := append(slices.Clone(tc.opts), WithAfterReload(func() { called.Store(true) }), WithAfterReload(nil))
 			err = m.Reload(context.Background(), opts...)
 			if (err != nil) != tc.fail {
 				t.Fatalf("Reload err = %v, want failure %v", err, tc.fail)
 			}
 			if called.Load() != tc.wantCalled {
-				t.Fatalf("onCommit called = %v, want %v", called.Load(), tc.wantCalled)
+				t.Fatalf("afterReload called = %v, want %v", called.Load(), tc.wantCalled)
 			}
 			if got := fmt.Sprint((*m.Get())["port"]); got != tc.wantPort {
 				t.Fatalf("port = %s, want %s", got, tc.wantPort)
@@ -227,7 +227,7 @@ func TestErrorsKeepsFailuresAfterSkippedRequests(t *testing.T) {
 	assertNoReloadError(t, m)
 }
 
-func TestReloadOnCommitOptionsCompose(t *testing.T) {
+func TestWithAfterReloadCallbacksSurvivePanic(t *testing.T) {
 	m, err := New[map[string]any](t.Context(), WithFS(fstest.MapFS{}), WithProvider(&errProvider{}))
 	if err != nil {
 		t.Fatal(err)
@@ -235,9 +235,9 @@ func TestReloadOnCommitOptionsCompose(t *testing.T) {
 	t.Cleanup(func() { _ = m.Close() })
 	var order []int
 	err = m.Reload(t.Context(),
-		WithOnCommit(func() { order = append(order, 1); panic("callback") }),
-		WithOnCommit(nil),
-		WithOnCommit(func() { order = append(order, 2) }),
+		WithAfterReload(func() { order = append(order, 1); panic("callback") }),
+		WithAfterReload(nil),
+		WithAfterReload(func() { order = append(order, 2) }),
 	)
 	if !errors.Is(err, ErrPanic) || !slices.Equal(order, []int{1, 2}) {
 		t.Fatalf("callback order=%v err=%v; want [1 2] and ErrPanic", order, err)

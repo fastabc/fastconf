@@ -163,6 +163,48 @@ containers:
 	}
 }
 
+func TestMergeKeysWithoutDirDiscovery(t *testing.T) {
+	opts := []Option{
+		WithoutDirDiscovery(),
+		WithFS(fstest.MapFS{"conf.d/_meta.yaml": {Data: []byte("invalid: [")}}),
+		WithMergeKeys(map[string]string{"containers": "name"}),
+		WithProvider(
+			source.NewBytes("base", "json", []byte(`{"containers":[{"name":"api","port":8080},{"name":"sidecar"}]}`)),
+			source.NewBytes("overlay", "json", []byte(`{"containers":[{"name":"api","image":"v2"}]}`)),
+		),
+	}
+	check := func(stage string, cfg *mkCfg, image string) {
+		t.Helper()
+		items := cfg.Containers
+		if len(items) != 2 || items[0].Name != "api" || items[0].Port != 8080 ||
+			items[0].Image != image || items[1].Name != "sidecar" {
+			t.Errorf("%s: keyed merge lost fields or entries: %+v", stage, items)
+		}
+	}
+	state, err := Load[mkCfg](t.Context(), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Load", state.Value(), "v2")
+	m, err := New[mkCfg](t.Context(), opts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.Close() }()
+	check("New", m.Get(), "v2")
+	if err := m.Reload(t.Context(), WithOverride(map[string]any{
+		"containers": []any{map[string]any{"name": "api", "image": "v3"}},
+	})); err != nil {
+		t.Fatal(err)
+	}
+	check("Reload", m.Get(), "v3")
+	plan, err := m.Plan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("Plan", plan.Proposed.Value(), "v2")
+}
+
 func TestStage_MetaMergeKeysApplyToReloadAndPlan(t *testing.T) {
 	fs := fstest.MapFS{
 		"conf.d/_meta.yaml": &fstest.MapFile{Data: []byte(`

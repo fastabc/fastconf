@@ -1,9 +1,32 @@
 # Changelog
 
-The [migration guide](docs/cookbook/migration-v1.md) covers published v1 releases
-and [upgrading from v1.7.0 to v1.8.0](docs/cookbook/migration-v1.md#upgrading-from-v170-to-v180).
+See the [migration guide](docs/cookbook/migration-v1.md) for upgrade steps by version.
 
 ## [Unreleased]
+
+## [v1.11.0]
+
+### Breaking changes
+
+v1.11.0 establishes a new Go API baseline on the existing v1 module path.
+Two functions were removed without compatibility wrappers. Update callers
+before upgrading, following the [migration guide](docs/cookbook/migration-v1.md#upgrading-from-v1100-to-v1110).
+
+- Replace `fastconf.WithOnCommit(fn)` with `fastconf.WithAfterReload(fn)`.
+  Callbacks still run in registration order after a successful reload.
+- Replace `confmap.Deep(dst, src, opts)` with `confmap.MergeInPlace(dst, src, opts)`.
+  The merge still modifies the destination in place.
+
+### Added
+
+- `WithApplier[T]` can reject activation before startup, reload or rollback
+  publishes a snapshot. `ApplyInfo` supplies the trigger, reason, generation
+  and provider revisions. Failures match `ErrApply` and preserve their cause.
+  A second activation owner is rejected before initialization.
+  `WithApplyOnEqual()` also runs the applier for equal values. One-shot loads and
+  previews skip activation. See the [push guide](docs/cookbook/sources/push.md).
+- `WithoutDirDiscovery()` skips directory layers, metadata and implicit
+  watches while retaining explicit sources, watch paths and `WithMergeKeys`.
 
 ## [v1.10.0]
 

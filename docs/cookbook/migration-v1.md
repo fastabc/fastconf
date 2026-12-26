@@ -2,18 +2,43 @@
 
 Start at your installed release and apply each later checklist in order. The
 older sections document historical APIs. Run these commands in your application
-module only after the v1.10.0 root and adapter tags are published:
+module only after the v1.11.0 root and adapter tags are published:
 
 ```sh
-go get github.com/fastabc/fastconf@v1.10.0
+go get github.com/fastabc/fastconf@v1.11.0
 # Example optional module; update the adapters your application imports.
-go get github.com/fastabc/fastconf/providers/s3@v1.10.0
+go get github.com/fastabc/fastconf/providers/s3@v1.11.0
 go mod tidy
 ```
 
 The root now requires Go 1.25 (Go 1.24 through v1.4.0; Go 1.22 in v0.20.0).
 Optional modules can require a newer toolchain; check their `go.mod` files.
 Import paths remain under `github.com/fastabc/fastconf`.
+
+## Upgrading from v1.10.0 to v1.11.0
+
+**v1.11.0 establishes a new API baseline.** The v1
+module path stays the same. Update the following calls before building with
+v1.11.0. The old names have been removed.
+
+| v1.10.0 | v1.11.0 |
+|---|---|
+| `fastconf.WithOnCommit(commit)` | `fastconf.WithAfterReload(commit)` |
+| `confmap.Deep(dst, src, opts)` | `confmap.MergeInPlace(dst, src, opts)` |
+
+Pass the commit callback from `Push.Apply` to `WithAfterReload` on the
+same reload as the candidate context. For in-place merges, clone the
+destination first if an error must leave the published state unchanged.
+
+To reject a configuration when runtime activation fails, move that work out of
+validators and post-publication subscribers into [`WithApplier`](sources/push.md)
+on `New`. Handle a nil previous value during startup and a retained target
+during rollback. Equal-value reloads skip activation unless you add
+`WithApplyOnEqual()`.
+
+To load only explicit providers and generators, use `WithoutDirDiscovery()`.
+It skips `_meta.yaml` and implicit directory watches. Keep `WithMergeKeys`
+for lists that should merge by identity across those layers.
 
 ## Upgrading from v1.9.0 to v1.10.0
 

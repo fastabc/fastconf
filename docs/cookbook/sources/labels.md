@@ -104,7 +104,7 @@ expandLabels := func(root map[string]any) error {
     }
     confmap.DeleteDotted(root, "deploy.labels")
     // Merge expanded label values over the existing configuration.
-    return confmap.Deep(root,
+    return confmap.MergeInPlace(root,
         confmap.ExpandLabels(raw, confmap.LabelOptions{}), confmap.Options{})
 }
 ```

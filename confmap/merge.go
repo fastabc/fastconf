@@ -22,10 +22,12 @@ type Options struct {
 	MergeKeys map[string]string
 }
 
-// Deep merges src into dst in O(n), without a new top-level map. Nil dst errors
+// MergeInPlace merges src into dst in O(n), without a new top-level map. Nil dst errors
 // unless src is empty. Maps recurse; slices append only with AppendSlices, or merge
 // by registered MergeKeys. Other values replace, unless Strict rejects a type conflict.
-func Deep(dst, src map[string]any, opt Options) error {
+// On error dst may already contain partial changes. Use a private candidate
+// for atomic publication. Inserted subtrees can share storage with src.
+func MergeInPlace(dst, src map[string]any, opt Options) error {
 	if dst == nil && len(src) != 0 {
 		return fmt.Errorf("merger: cannot merge into a nil destination")
 	}

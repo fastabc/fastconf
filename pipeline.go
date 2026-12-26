@@ -116,11 +116,8 @@ func (m *Manager[T]) runStages(ctx context.Context, pipeline *pipelineState[T]) 
 		}
 		name := s.name
 		elapsed, err := m.runTimedStage(ctx, pipeline.trigger, "fastconf."+name, func(ctx context.Context, sp Span) error {
-			err := s.run(ctx, deps, pipeline)
-			sp.SetAttribute("fastconf.stage", name)
-			sp.SetAttribute("fastconf.stage.index", int64(i))
-			sp.SetAttribute("fastconf.reload.reason", pipeline.reason)
-			return err
+			setStageAttributes(sp, name, i, pipeline.reason)
+			return s.run(ctx, deps, pipeline)
 		})
 		if err != nil {
 			m.opts.logger.LogAttrs(ctx, slog.LevelDebug, "stage error", slog.String("stage", name), slog.Duration("elapsed", elapsed), slog.Any("err", err))
@@ -194,7 +191,7 @@ func runMerge[T any](ctx context.Context, deps evalDeps, pipeline *pipelineState
 			}
 			if i == 0 && data != nil {
 				pipeline.merged = data
-			} else if err := confmap.Deep(pipeline.merged, data, mergeOpt); err != nil {
+			} else if err := confmap.MergeInPlace(pipeline.merged, data, mergeOpt); err != nil {
 				return fmt.Errorf("%w: %s: %w", fcerr.ErrMerge, l.src.Path, err)
 			}
 			pipeline.origins.RecordTree("", data, l.src)

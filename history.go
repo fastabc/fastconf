@@ -44,11 +44,14 @@ func (h *History[T]) List() []*State[T] {
 // Rollback republishes target as a new generation. target must be one of
 // the snapshots List returns and still be retained when the writer executes the
 // request. Concurrent commits can evict it; in that case ErrUnknownGeneration
-// is returned without publication. Rollback restores memory, not source files.
+// is returned without publication. The registered applier must accept the target
+// before publication. Rollback does not change the underlying sources.
 //
 // ctx bounds the wait for the writer, which may be busy with an earlier reload
 // such as a slow provider Load. If ctx ends before the writer starts the
-// rollback, it is not applied and ctx's error is returned.
+// rollback, it is not applied and ctx's error is returned. If ctx ends after
+// activation starts, the caller may stop waiting before the writer finishes.
+// Inspect the live generation and host runtime before retrying.
 func (h *History[T]) Rollback(ctx context.Context, target *State[T]) error {
 	if h == nil || h.m == nil {
 		return ErrHistoryDisabled
@@ -64,15 +67,13 @@ func (h *History[T]) Rollback(ctx context.Context, target *State[T]) error {
 		ctx:     ctx,
 		trigger: TriggerRollback,
 		reason:  "rollback",
-		// runReloadRequest skips requests whose context ended while queued.
-		// applyRollback does no I/O before publishing, so it needs no further check.
 		run: func(runCtx context.Context) error {
 			return m.applyRollback(runCtx, target)
 		},
 	})
 }
 
-func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) error {
+func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) (err error) {
 	// Check membership on the writer, not before enqueueing: a preceding commit
 	// may have evicted the target while this request waited in the queue.
 	m.historyMu.Lock()
@@ -83,12 +84,22 @@ func (m *Manager[T]) applyRollback(ctx context.Context, target *State[T]) error 
 	}
 	prev := m.state.Load()
 	cause := ReloadCause{
-		Reason:  "rollback",
-		Trigger: TriggerRollback,
-		At:      time.Now(),
-		Tenant:  m.tenant,
+		Reason:    "rollback",
+		Trigger:   TriggerRollback,
+		Revisions: target.cause.Revisions,
+		Tenant:    m.tenant,
 	}
-	next := republishState(target, m.snapshotGeneration.Add(1), cause)
+	next := republishState(target, prev.Generation()+1, cause)
+	if m.opts.applier != nil {
+		if m.hasObservers() {
+			start := time.Now()
+			m.emit(ReloadStarted{Reason: cause.Reason, Trigger: cause.Trigger})
+			defer func() { m.emitReload(cause.Reason, cause.Trigger, time.Since(start), err) }()
+		}
+		if err := m.apply(ctx, prev, next); err != nil {
+			return err
+		}
+	}
 	// The live state no longer reflects the last reload's inputs.
 	m.acceptedInputFingerprint = [32]byte{}
 	m.publishSnapshot(ctx, prev, next, "rollback")

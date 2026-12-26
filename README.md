@@ -11,10 +11,12 @@ Validation failures keep the application on its last valid configuration.
 [![CI](https://github.com/fastabc/fastconf/actions/workflows/ci.yml/badge.svg)](https://github.com/fastabc/fastconf/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/fastabc/fastconf)](https://github.com/fastabc/fastconf/releases)
 
-**[v1.10.0](CHANGELOG.md#v1100)** adds `source.NewPush` for control-plane
-deliveries with synchronous acknowledgement, RFC 7396 merge patches in
-`confmap`, and OpenTelemetry metrics. See the [changelog](CHANGELOG.md) for
-earlier releases.
+**[v1.11.0](CHANGELOG.md#v1110)** adds `WithApplier` to activate runtime
+changes before publishing a snapshot and `WithoutDirDiscovery` to load only
+explicit sources. This version resets the Go API baseline. Replace
+`WithOnCommit` with `WithAfterReload` and `confmap.Deep` with
+`confmap.MergeInPlace` before upgrading. See the
+[migration guide](docs/cookbook/migration-v1.md#upgrading-from-v1100-to-v1110).
 
 ## Why FastConf
 
@@ -36,12 +38,12 @@ earlier releases.
 ## Installation
 
 The root module requires Go 1.25+. Optional modules declare their own minimum
-Go version; install only the adapters you use. Run the `@v1.10.0` commands in
-your application module **after the corresponding tags are published**.
+Go version. Install only the adapters you use. Run these commands in your
+application module **after the corresponding tags are published**.
 Before publication, run `go run ./examples/basic` from the repository root.
 
 ```sh
-go get github.com/fastabc/fastconf@v1.10.0
+go get github.com/fastabc/fastconf@v1.11.0
 ```
 
 ## Quick start
@@ -50,6 +52,7 @@ Choose the entry point that matches the configuration lifecycle:
 
 | Need | API | Guide |
 |---|---|---|
+| Use only explicit providers or generators | `WithoutDirDiscovery()` with `Load` or `New` | Skips directory metadata and implicit watches. Explicit `WithMergeKeys` still applies. |
 | Read exactly one required file at startup | `LoadFile[T](path, opts...)` → `*T` | [Single file](docs/getting-started/load.md) |
 | Load layers once, with options and diagnostics | `Load[T](ctx, opts...)` → `*State[T]` | [Layered example](examples/basic/README.md) |
 | Reload configuration while running | `New[T](ctx, opts...)` → `*Manager[T]` | [Dynamic guide](docs/getting-started/dynamic.md) |
@@ -240,7 +243,7 @@ expressions. See [files, profiles and patches](docs/cookbook/sources/layers.md).
 |---|---|---|---|
 | `source.NewFile` | Shared file watcher | — | Decoded document; missing file contributes an empty layer |
 | `source.NewBytes` | — | — | Copied in-memory document with an explicit codec |
-| `source.NewPush` | Synchronous `Apply` | — | Pass the candidate context and `WithOnCommit` to `Reload`. See [control-plane push](docs/cookbook/sources/push.md) for cancellation and acknowledgement. |
+| `source.NewPush` | Synchronous `Apply` | — | Pass the candidate context and `WithAfterReload` to `Reload`. See [control-plane push](docs/cookbook/sources/push.md) for cancellation and acknowledgement. |
 | `source.NewFS` | — | — | Required document from embedded or virtual `fs.FS` |
 | `env.New` | — | — | Process environment; underscores become path separators |
 | `dotenv.New` | Shared file watcher | — | Dotenv fallback; process environment wins |
@@ -388,6 +391,23 @@ See the [generation guide](docs/cookbook/processing/schema.md) and
 
 ### Subscriptions, preview and recovery
 
+If a port must bind before a snapshot goes live, pass this option to
+`fastconf.New[Config]`. Here `engine` is your application's resource manager.
+
+```go
+fastconf.WithApplier(func(ctx context.Context, prev, next *Config, meta fastconf.ApplyInfo) error {
+    return engine.SwitchPort(ctx, next.Server.Port)
+})
+```
+
+A manager accepts only one activation owner. It runs at startup (`prev == nil`), on value changes and on rollback.
+`Plan`, `Load` and `LoadFile` skip it. On failure, leave the old listener
+active and return the error. FastConf preserves the snapshot and wraps the
+cause with `ErrApply`. See [push and activation](docs/cookbook/sources/push.md)
+for equal revisions, cancellation and persistence.
+
+Use `Subscribe` for work that can follow publication.
+
 ```go
 cancel := fastconf.Subscribe(mgr,
     func(c *Config) *int { return &c.Server.Port },
@@ -451,9 +471,9 @@ After publication, install matching versions or use binaries from
 [GitHub Releases](https://github.com/fastabc/fastconf/releases):
 
 ```sh
-go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.10.0
-go install github.com/fastabc/fastconf/cmd/fastconfd@v1.10.0
-go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.10.0
+go install github.com/fastabc/fastconf/cmd/fastconfctl@v1.11.0
+go install github.com/fastabc/fastconf/cmd/fastconfd@v1.11.0
+go install github.com/fastabc/fastconf/cmd/fastconfgen@v1.11.0
 fastconfctl dump -dir conf.d -profile prod -format yaml
 fastconfctl diff -dir conf.d -from dev -to prod -json
 fastconfctl validate -dir conf.d -profile prod

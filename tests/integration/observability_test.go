@@ -525,6 +525,9 @@ func TestTracerStageAttributes(t *testing.T) {
 			"conf.d/base/00.yaml": &fstest.MapFile{Data: []byte("a: 1\n")},
 		}),
 		fastconf.WithTracer(tr),
+		fastconf.WithApplier(func(context.Context, *map[string]any, *map[string]any, fastconf.ApplyInfo) error {
+			return nil
+		}),
 	)
 	if err != nil {
 		t.Fatalf("New: %v", err)
@@ -544,6 +547,7 @@ func TestTracerStageAttributes(t *testing.T) {
 		{name: "field-meta", idx: 6},
 		{name: "validate", idx: 7},
 		{name: "policy", idx: 8},
+		{name: "apply", idx: 9},
 	}
 	for _, tc := range want {
 		sp := tr.FindSpan("fastconf." + tc.name)

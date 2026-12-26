@@ -88,7 +88,7 @@ The four focused cases improved in all six pairs.
 | `Interpolate/1000Keys/0Placeholders` | 85,284 → 12,486 | 147,282 → 0 | 4,007 → 0 |
 | `Interpolate/1000Keys/50Placeholders` | 95,361 → 22,323 | 154,862 → 10,149 | 4,157 → 209 |
 
-[Deep_Wide](../../confmap/deep_bench_test.go) overwrites 100 × 100 overlapping
+[Deep_Wide](../../confmap/merge_bench_test.go) overwrites 100 × 100 overlapping
 leaves in an existing destination. It excludes tree construction and error
 formatting. [Interpolate](../../transform/interpolate_bench_test.go) scans
 1,000 keys with static values or restores 50 placeholders each iteration and
@@ -103,7 +103,7 @@ with zero allocations on both sides.
 
 To repeat the paired run, use the environment above and export both commits
 with `git archive` into separate directories. Copy only
-`confmap/deep_bench_test.go` and `transform/interpolate_bench_test.go` from
+`confmap/merge_bench_test.go` and `transform/interpolate_bench_test.go` from
 the candidate into the baseline, which lacks those fixtures. The root public
 benchmarks are identical. In each directory compile the three binaries:
 
@@ -130,7 +130,8 @@ not trust file timestamps. When the input fingerprint matches the accepted one,
 the manager can skip decoding, merging and hashing the typed result.
 
 The shortcut is disabled by providers, generators, overrides, transforms,
-secret resolvers, custom typed hooks, validators, policies,
+secret resolvers, custom typed hooks, validators, policies, an applier configured
+with `WithApplyOnEqual()`,
 `StageDependentObserver` implementations that return `true` from
 `RequireFullPipeline()`, `Defaulter`, or custom JSON/YAML/text encoding methods
 anywhere in `T`. Passive observers (metrics, audit logs, event buses) preserve

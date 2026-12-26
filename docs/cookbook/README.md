@@ -75,9 +75,8 @@ root. Optional modules and local workspace commands are listed in the
 
 ## Migration
 
-The [v1 migration guide](migration-v1.md) groups changes by release. Starting
-from v1.7.0? Follow the [v1.8.0 breaking changes](migration-v1.md#upgrading-from-v170-to-v180)
-before the [v1.9.0 checklist](migration-v1.md#upgrading-from-v180-to-v190).
+The [v1 migration guide](migration-v1.md) groups changes by release.
+For v1.11.0, start with the [two removed APIs and their replacements](migration-v1.md#upgrading-from-v1100-to-v1110).
 
 The [runtime contract](../design/spec.md) owns shared lifecycle, precedence,
 decoding and ownership rules. Recipes link to it instead of defining another

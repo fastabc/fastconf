@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
-"""Check local file links and Markdown heading anchors in repository Markdown."""
+"""Check local links, heading anchors and the documented FastConf version."""
 import re
 import subprocess
 import sys
 import unicodedata
 from urllib.parse import unquote, urlsplit
+
+import fc
 
 # Ignore fenced examples and inline code before recognizing Markdown links.
 FENCE = re.compile(r"^\s{0,3}(`{3,}|~{3,})")
@@ -117,14 +119,44 @@ def missing_links(root, files):
                     yield f"{file}: missing anchor {destination}"
 
 
+def version_errors(root, files):
+    """Check current release references without rewriting historical upgrade notes."""
+    expected = fc.default_version(root)
+    changelog = (root / "CHANGELOG.md").read_text(encoding="utf-8")
+    try:
+        fc.release_notes(changelog, expected)
+    except ValueError as error:
+        yield f"CHANGELOG.md: {error}"
+    latest = re.search(r"^## (\[(v[^\]\n]+)\].*)$", changelog, re.M)
+    if latest and latest[2] != expected:
+        yield f"CHANGELOG.md: first version is {latest[2]}, expected {expected}"
+
+    current = {"README.md", "README.zh.md", "docs/README.md", "docs/design/spec.md"}
+    install = re.compile(r"github\.com/fastabc/fastconf(?:/[\w./-]+)?@(" + fc.VERSION_RE.pattern + r")")
+    for name in files:
+        if name == "CHANGELOG.md" or not (root / name).is_file():
+            continue
+        text = (root / name).read_text(encoding="utf-8")
+        if name in current:
+            link = re.search(r"\[([^\]\n]+)\]\((?:\.\./)*CHANGELOG\.md#([^)]+)\)", text)
+            if not link or not latest or expected not in link[1] or link[2] != slugify_heading(latest[1]):
+                yield f"{name}: expected a changelog link for {expected}"
+        for number, line in enumerate(text.splitlines(), 1):
+            for match in install.finditer(line):
+                if match[1] != expected:
+                    yield f"{name}:{number}: FastConf install uses {match[1]}, expected {expected}"
+
+
 def check(root, files):
+    errors = []
     if not files:
         output = subprocess.check_output([
             "git", "-C", str(root), "ls-files", "--cached", "--others",
             "--exclude-standard", "-z", "--", "*.md", ":(exclude)docs/archive/**",
         ])
         files = sorted(set(output.decode().rstrip("\0").split("\0")))
-    errors = list(missing_links(root, files))
+        errors.extend(version_errors(root, files))
+    errors.extend(missing_links(root, files))
     for error in errors:
         print(error, file=sys.stderr)
     return bool(errors)

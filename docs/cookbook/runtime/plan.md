@@ -4,8 +4,9 @@
 but it does **not** swap the live `State[T]`. Use it in CI, operator tooling, or
 deployment approval flows when you want to inspect the proposed state first.
 
-Providers, generators and user hooks still run, so a preview can perform I/O or
-other effects in those extensions. It only guarantees no snapshot publication.
+Providers, generators and validation hooks still run, so a preview can perform
+I/O in those extensions. Plan skips [`WithApplier`](../sources/push.md).
+A successful preview cannot guarantee that activation will succeed.
 `WithOverride` is a ReloadOption and cannot be passed to Plan.
 
 ```go
@@ -78,7 +79,8 @@ Stop external publishers, choose a retained known-good snapshot, roll back, then
 repair the source and Plan/Reload it before resuming updates. History excludes
 the current snapshot and is oldest-first. A target must still be retained when
 the writer executes rollback; concurrent commits may evict it and cause
-`ErrUnknownGeneration`. The failed rollback leaves the live snapshot unchanged. Rollback does not revalidate, restore
+`ErrUnknownGeneration`. A registered applier can also reject the rollback
+before publication. The failed rollback leaves the live snapshot unchanged. Rollback does not revalidate, restore
 expired credentials, repair a source, or undo a connection-pool change. If old
 credentials or policies no longer apply, repair the source and use the normal
 validated reload path. The runnable example demonstrates why an unchanged source

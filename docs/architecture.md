@@ -51,6 +51,8 @@ The [extensions guide](getting-started/extensions.md) lists optional adapters;
 Initialization loads synchronously. Only `New` starts the writer, configured
 watchers, notifiers and periodic reconciliation; later reloads, plans and
 rollbacks use that writer. Reload and Plan share assembly and pipeline stages.
+After evaluation, a single optional host applier activates the candidate before publication
+in `New`, reload and rollback. Plan and one-shot loads skip activation.
 Publication updates the snapshot, retains
 enabled history and emits commit events; value changes also invoke subscribers.
 Equal-value commits that update resolved-secret paths skip value subscribers.

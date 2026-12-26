@@ -9,9 +9,10 @@ export GOWORK := off
 endif
 export GOFLAGS := $(GOFLAGS) -mod=readonly
 GO ?= go
-VERSION ?= v1.10.0
+VERSION ?= v1.11.0
+# Keep the comparison base independent of the candidate version.
+BASE ?= v1.11.0
 API_VERSION ?= $(VERSION)
-BASE ?= v1.9.0
 API_PREFETCH ?= 0
 API_SKIP_PIN_ONLY ?= 0
 API_JOBS ?= 0
@@ -64,21 +65,29 @@ vulnerabilities:
 	python3 tools/fc.py vuln
 
 api-check:
-	@if [ "$(BASE)" = "none" ]; then \
+	@set -e; \
+	if [ "$(BASE)" = "none" ]; then \
 		echo "api-check: skipped (BASE=none establishes a new baseline)"; \
-	else \
-		if [ "$(API_PREFETCH)" = "1" ]; then \
-			GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
-				--base "$(BASE)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--target all) --network --go "$(GO)"; \
+		exit 0; \
+	fi; \
+	if [ "$(origin BASE)" = file ] && [ "$(BASE)" = v1.11.0 ] && [ "$(API_VERSION)" = v1.11.0 ]; then \
+		tag="$$(git tag --list v1.11.0)"; \
+		if [ -z "$$tag" ]; then \
+			echo "api-check: skipped comparison while establishing v1.11.0 (breaking API changes since v1.10.0)"; \
+			exit 0; \
 		fi; \
-		GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" api-check --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
-			--base "$(BASE)" --version "$(API_VERSION)" \
-			$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)") \
-			$(if $(filter-out 0,$(API_JOBS)),--jobs "$(API_JOBS)") \
-			$(if $(filter 1,$(API_SKIP_PIN_ONLY)),--skip-pin-only) \
-			$(if $(FASTRELEASE_APIDIFF),--apidiff "$(FASTRELEASE_APIDIFF)",--tool-network) \
-			--trust-source --go "$(GO)"; \
-	fi
+	fi; \
+	if [ "$(API_PREFETCH)" = "1" ]; then \
+		GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+			--base "$(BASE)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--target all) --network --go "$(GO)"; \
+	fi; \
+	GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" api-check --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
+		--base "$(BASE)" --version "$(API_VERSION)" \
+		$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)") \
+		$(if $(filter-out 0,$(API_JOBS)),--jobs "$(API_JOBS)") \
+		$(if $(filter 1,$(API_SKIP_PIN_ONLY)),--skip-pin-only) \
+		$(if $(FASTRELEASE_APIDIFF),--apidiff "$(FASTRELEASE_APIDIFF)",--tool-network) \
+		--trust-source --go "$(GO)"
 
 lint:
 	VERSION=$(VERSION) python3 tools/fc.py candidate -- modules lint $(MODULES) -- $(GOLANGCI_LINT)

@@ -14,7 +14,7 @@ func TestPackageDocOnlyInDocFile(t *testing.T) {
 	for _, pkg := range []struct{ dir, doc string }{
 		{".", "doc.go"},
 		{"codec", "decoder.go"},
-		{"confmap", "deep.go"},
+		{"confmap", "merge.go"},
 		{"contracts", "doc.go"},
 		{"contracts/providertest", "providertest.go"},
 		{"providers/support", "doc.go"},

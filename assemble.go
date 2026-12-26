@@ -112,7 +112,9 @@ func (m *Manager[T]) assembleInputs(ctx context.Context, hostnameOverride string
 	}
 	codecGeneration := codec.Generation()
 
-	var meta rootMetaSettings
+	// Explicit merge keys also apply to provider and generator layers when
+	// discovery is disabled. Discovery combines them with directory metadata.
+	meta := rootMetaSettings{mergeKeys: m.opts.mergeKeys}
 	var staged []stagedLayer
 	strictMerge := m.opts.strict
 	if !m.opts.skipDiscovery {
@@ -535,7 +537,7 @@ func (m *Manager[T]) computeInputFingerprint(staged []stagedLayer, metaSum [32]b
 		return [32]byte{}
 	}
 	if len(o.transforms) > 0 || len(o.secretResolvers) > 0 || len(o.typedHooks) > 0 ||
-		len(o.validators) > 0 || len(o.policies) > 0 || m.hasStageDependentObserver() {
+		len(o.validators) > 0 || len(o.policies) > 0 || (o.applyOnEqual && o.applier != nil) || m.hasStageDependentObserver() {
 		return [32]byte{}
 	}
 	if m.hasDefaulter || m.customEncoding {

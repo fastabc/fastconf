@@ -95,6 +95,11 @@ const DefaultDir = "conf.d"
 // WithDir sets the configuration root directory.
 func WithDir(dir string) Option { return func(o *options) { o.dir = dir } }
 
+// WithoutDirDiscovery skips the conventional config directory, its metadata and
+// its implicit watch roots. Explicit providers, generators, watch paths and
+// WithMergeKeys still apply. A load without any input returns ErrNoSources.
+func WithoutDirDiscovery() Option { return func(o *options) { o.skipDiscovery = true } }
+
 // WithFS uses f instead of the OS filesystem; file watching is disabled.
 func WithFS(f fs.FS) Option { return func(o *options) { o.fsys = f } }
 
@@ -346,6 +351,51 @@ func WithValidator[T any](fns ...func(*T) error) Option {
 	}
 }
 
+// ApplyInfo describes a candidate at activation time. Generation is the
+// generation on success, unchanged for a reload that would not publish.
+// Revisions is a private copy of the candidate's unambiguous provider revisions.
+type ApplyInfo struct {
+	Trigger    ReloadTrigger
+	Reason     string
+	Generation uint64
+	Revisions  map[string]string
+}
+
+// WithApplier registers a synchronous activation step before New publishes its
+// initial state (prev is nil), before value-changing reloads and before rollback.
+// Plan, Load and LoadFile never activate. Treat both values as read-only.
+//
+// A manager has at most one activation owner: registering WithApplier twice
+// fails construction before either callback runs. Use validators for pure checks.
+// An error or panic aborts publication with ErrApply and the underlying error
+// or ErrPanic. FastConf cannot undo external effects. Coordinate resources in
+// the host and return nil once activated, even if cancellation races with success.
+// Honor ctx during preparation.
+// Do not call back into the manager or Push.Apply on the writer.
+func WithApplier[T any](fn func(ctx context.Context, prev, next *T, meta ApplyInfo) error) Option {
+	return func(o *options) {
+		if fn == nil {
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithApplier(nil)", fcerr.ErrFastConf))
+			return
+		}
+		if o.applier != nil {
+			o.optionErrs = append(o.optionErrs, fmt.Errorf("%w: WithApplier: only one activation owner is allowed", fcerr.ErrFastConf))
+			return
+		}
+		o.targetTypes = append(o.targetTypes, typedOptionCheck{option: "WithApplier", typ: reflect.TypeFor[T]()})
+		o.applier = func(ctx context.Context, prev, next any, meta ApplyInfo) error {
+			// checkTypedOptions verifies T before use. Initial prev is a typed nil.
+			return fn(ctx, prev.(*T), next.(*T), meta)
+		}
+	}
+}
+
+// WithApplyOnEqual runs the registered applier even on equal-value reloads.
+// It does not force publication, history entries or subscriber notifications.
+func WithApplyOnEqual() Option {
+	return func(o *options) { o.applyOnEqual = true }
+}
+
 // DefaultProfileEnv is the environment variable FastConf reads when
 // neither Profile.Names nor Profile.Env is set.
 const DefaultProfileEnv = "APP_PROFILE"
@@ -427,7 +477,7 @@ func PrefixSecretResolver(scheme, prefix string, resolve func(context.Context, s
 type options struct {
 	dir  string
 	fsys fs.FS
-	// LoadFile bypasses directory metadata, profiles and layer discovery.
+	// LoadFile and WithoutDirDiscovery bypass directory metadata and profiles.
 	skipDiscovery bool
 	// ProfileNames, when non-empty, is the active profile set; otherwise
 	// the set comes from $ProfileEnv (comma-separated), then ProfileDefault.
@@ -449,6 +499,8 @@ type options struct {
 
 	targetTypes    []typedOptionCheck
 	validators     []func(any) error
+	applier        func(context.Context, any, any, ApplyInfo) error
+	applyOnEqual   bool
 	transforms     []func(map[string]any) error
 	provenance     provenance.Level
 	historyCap     int

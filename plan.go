@@ -69,7 +69,7 @@ func WithPlanHostname(host string) PlanOption {
 }
 
 // Plan previews the pipeline without publication. It queues on the same writer as
-// Reload, so user hooks remain serialized. Hooks may still have external effects;
+// Reload. It skips appliers, but other hooks can still have external effects;
 // a failed preview (including a JSON diff encoding error) also reaches Errors.
 // A nil error means a preview was produced. Call PlanResult.Err to check
 // whether validation or policy findings reject it.
@@ -109,7 +109,8 @@ func (m *Manager[T]) Plan(ctx context.Context, opts ...PlanOption) (*PlanResult[
 func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[T], error) {
 	ctx, root := m.startSpan(ctx, "fastconf.plan")
 	root.SetAttribute("trigger", string(TriggerPlan))
-	root.SetAttribute("generation", int64(m.snapshotGeneration.Load()))
+	current := m.state.Load()
+	root.SetAttribute("generation", int64(current.Generation()))
 	defer root.End()
 
 	var assembly assemblyResult
@@ -131,7 +132,7 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 	}
 
 	now := time.Now()
-	proposed := m.newState(pipeline, typedValueHash, m.snapshotGeneration.Load(), ReloadCause{
+	proposed := m.newState(pipeline, typedValueHash, current.Generation(), ReloadCause{
 		Reason:    "plan",
 		Trigger:   TriggerPlan,
 		At:        now,
@@ -140,8 +141,8 @@ func (m *Manager[T]) runPlan(ctx context.Context, hostname string) (*PlanResult[
 	})
 
 	var diff []DiffEntry
-	if cur := m.state.Load(); cur != nil {
-		diff, err = diagnosticDiff(cur, proposed)
+	if current != nil {
+		diff, err = diagnosticDiff(current, proposed)
 		if err != nil {
 			root.RecordError(err)
 			return nil, err

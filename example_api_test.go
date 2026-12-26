@@ -2,6 +2,7 @@ package fastconf_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing/fstest"
 	"time"
@@ -10,6 +11,46 @@ import (
 	"github.com/fastabc/fastconf/contracts"
 	"github.com/fastabc/fastconf/providers/source"
 )
+
+// ExampleWithApplier_push activates a listener configuration before publication.
+func ExampleWithApplier_push() {
+	type config struct {
+		Port int `json:"port" fc:"min=1,max=65535"`
+	}
+	ctx := context.Background()
+	push := source.NewPush("mesh", "json", []byte(`{"port":8080}`))
+	var active int
+	mgr, err := fastconf.New[config](ctx, fastconf.WithoutDirDiscovery(), fastconf.WithProvider(push),
+		fastconf.WithUnknownFields(fastconf.UnknownError),
+		fastconf.WithApplier(func(ctx context.Context, prev, next *config, meta fastconf.ApplyInfo) error {
+			// Stand in for binding a new listener before switching traffic.
+			if next.Port == 9090 {
+				return errors.New("port in use")
+			}
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			active = next.Port
+			return nil
+		}))
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() { _ = mgr.Close() }()
+
+	for _, port := range []int{9090, 8081} {
+		rev := fmt.Sprint("port-", port)
+		err := push.Apply(ctx, "json", fmt.Appendf(nil, `{"port":%d}`, port), rev,
+			func(ctx context.Context, commit func()) error {
+				return mgr.Reload(ctx, fastconf.WithReason("push"), fastconf.WithAfterReload(commit))
+			})
+		fmt.Println(errors.Is(err, fastconf.ErrApply), active, mgr.Get().Port, mgr.Snapshot().Generation())
+	}
+	// Output:
+	// true 8080 8080 1
+	// false 8081 8081 2
+}
 
 type apiExampleConfig struct {
 	Server struct {
