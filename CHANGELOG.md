@@ -28,6 +28,17 @@ before upgrading, following the [migration guide](docs/cookbook/migration-v1.md#
 - `WithoutDirDiscovery()` skips directory layers, metadata and implicit
   watches while retaining explicit sources, watch paths and `WithMergeKeys`.
 
+### Dependencies
+
+- Refresh optional modules to current compatible AWS, Azure, Google Cloud,
+  CUE, age, OPA, logging and OpenTelemetry dependencies; update their
+  transitive dependency graphs and checksums. Benchmark dependencies were
+  refreshed independently.
+- Keep the root SDK on Go 1.25.0 with its existing dependency graph and
+  keep all optional module Go minimums unchanged. Retain `golang.org/x/sys`
+  v0.47.0 in the root and `github.com/lestrrat-go/dsig` v1.4.0 in the OPA
+  module, as newer versions exceed those minimums.
+
 ## [v1.10.0]
 
 ### Added

@@ -6,5 +6,5 @@ go 1.26.0
 
 require (
 	github.com/fastabc/fastconf v1.11.0
-	github.com/phuslu/log v1.0.138
+	github.com/phuslu/log v1.0.140
 )

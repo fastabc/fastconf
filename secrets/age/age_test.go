@@ -11,12 +11,28 @@ import (
 )
 
 func TestDecrypter_Decrypts(t *testing.T) {
-	id, err := fage.GenerateX25519Identity()
-	if err != nil {
-		t.Fatal(err)
-	}
+	t.Run("hybrid", func(t *testing.T) {
+		id, err := fage.GenerateHybridIdentity()
+		if err != nil {
+			t.Fatal(err)
+		}
+		testDecrypts(t, id.String(), id.Recipient())
+	})
+	t.Run("legacy X25519", func(t *testing.T) {
+		// Public test-only identity from filippo.io/age v1.4.0 age_test.go.
+		// Preserve decryption of existing identities without generating new legacy keys.
+		id, err := fage.ParseX25519Identity("AGE-SECRET-KEY-184JMZMVQH3E6U0PSL869004Y3U2NYV7R30EU99CSEDNPH02YUVFSZW44VU")
+		if err != nil {
+			t.Fatal(err)
+		}
+		testDecrypts(t, id.String(), id.Recipient())
+	})
+}
+
+func testDecrypts(t *testing.T, identity string, recipient fage.Recipient) {
+	t.Helper()
 	var ciphertext bytes.Buffer
-	w, err := fage.Encrypt(&ciphertext, id.Recipient())
+	w, err := fage.Encrypt(&ciphertext, recipient)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -27,7 +43,7 @@ func TestDecrypter_Decrypts(t *testing.T) {
 		t.Fatal(err)
 	}
 	body := base64.StdEncoding.EncodeToString(ciphertext.Bytes())
-	dec, err := NewDecrypter(strings.NewReader(id.String()))
+	dec, err := NewDecrypter(strings.NewReader(identity))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +51,10 @@ func TestDecrypter_Decrypts(t *testing.T) {
 	if err != nil || plain != "s3cret" {
 		t.Fatalf("%q %v", plain, err)
 	}
-	other, _ := fage.GenerateX25519Identity()
+	other, err := fage.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	wrong, err := NewDecrypter(strings.NewReader(other.String()))
 	if err != nil {
 		t.Fatal(err)
@@ -53,7 +72,10 @@ func TestDecrypter_BadInput(t *testing.T) {
 	if _, err := NewDecrypter(strings.NewReader("")); err == nil {
 		t.Fatal("accepted empty identities")
 	}
-	id, _ := fage.GenerateX25519Identity()
+	id, err := fage.GenerateHybridIdentity()
+	if err != nil {
+		t.Fatal(err)
+	}
 	dec, err := NewDecrypter(strings.NewReader(id.String()))
 	if err != nil {
 		t.Fatal(err)

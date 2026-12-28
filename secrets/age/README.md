@@ -20,7 +20,7 @@ defer mgr.Close()
 ```
 
 Import this adapter as `github.com/fastabc/fastconf/secrets/age`. Identities use
-age's text identity format. Values are `age:` followed by standard base64 of a
+age's text identity format; generate new keys using age 1.4's hybrid ML-KEM-768/X25519 identity format (existing X25519 identities remain supported for decryption). Values are `age:` followed by standard base64 of a
 binary age message, with at most 64 KiB decoded ciphertext. Decryption errors
 exclude key material and payloads. Applications own identity storage and rotation.
 
