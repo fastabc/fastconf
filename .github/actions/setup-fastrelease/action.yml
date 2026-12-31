@@ -1,0 +1,9 @@
+name: Install FastRelease
+description: Install the reviewed Linux amd64 release tool used by CI and release validation.
+runs:
+  using: composite
+  steps:
+    - uses: fastabc/fastrelease@b7e9553648b8016e5998346945fa1141095b8cdd # v0.2.0
+      with:
+        version: v0.2.0
+        sha256: b1ee440ddb2d1240ba1721e59068438645a1c7ae885b007e946ed1a779e5eec9

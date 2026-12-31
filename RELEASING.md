@@ -3,7 +3,7 @@
 FastConf releases the root library and all independently published Go modules
 at one version and one commit. Inspect module roles and Go minimums from the
 committed [release-policy.json](tools/release-policy.json) and manifests via
-`fastrelease`:
+FastRelease v0.2.0:
 
 ```sh
 make module-matrix
@@ -72,7 +72,7 @@ module requirements against the recorded checksums. Personal
 
 ## API compatibility
 
-`api-check` delegates to `fastrelease api-check` (v0.1.5+), which compares
+`api-check` delegates to `fastrelease api-check` (v0.2.0), which compares
 committed SDK source trees concurrently via pinned upstream
 [apidiff](https://pkg.go.dev/golang.org/x/exp/cmd/apidiff) with offline
 same-repository dependency resolution. Patch releases preserve the public API;
@@ -129,7 +129,7 @@ replace behavior regression tests.
 ## Go versions and vulnerabilities
 
 The root module requires Go 1.25. Satellite modules declare their own minimums;
-CI discovers them via `fastrelease modules` and tests each at that floor. Use
+CI discovers them via `fastrelease modules --format github-matrix` and tests each at that floor. Use
 `make module-matrix` rather than maintaining a separate version table.
 
 Build and scan v1.11.0 with Go 1.27.5, the toolchain used by CI and the release
@@ -168,10 +168,10 @@ python3 tools/fc.py candidate -- env GOOS=windows GOARCH=amd64 \
 
 From a clean, signed source commit, check that all proposed v1.11.0 tags are
 absent locally and remotely. For this same-commit release, use FastRelease
-v0.1.5 to preview the canonical checksums before running the strict check.
+v0.2.0 to preview the canonical checksums before running the strict check.
 
 ```sh
-python3 tools/fc.py release-notes v1.11.0
+make fastrelease-notes VERSION=v1.11.0
 make fastrelease-plan FASTRELEASE_VERSION=v1.11.0
 fastrelease status --repo . --policy-path tools/release-policy.json \
   --version v1.11.0 --remote-readback
@@ -184,20 +184,24 @@ the resulting commit. Rerun `prepare-checksums` on that commit and require
 `ready: true`. Any further source change requires fresh checksum review.
 Repeat the repository checks, plan and status on the final commit. Run the
 following checks once per SDK Go floor with its exact Go executable on
-`PATH` (see `make module-matrix`). A clean consumer can select additional
-external dependencies. Keep the authenticated evidence private and take its
-digest from the trusted prefetch report. Use the same commit, version, policy,
-targets and toolchain for both steps.
+`PATH` (see `make fastrelease-matrix`). All three qualification modes below
+are read-only. Ordinary CI rehearses the committed **source**, never an existing
+tag or a formal candidate. Qualification authenticates and binds external
+dependency evidence internally; no caller-managed digest is needed.
 
 ```sh
-export FASTRELEASE_VERSION=v1.11.0
-make fastrelease-check RELEASE_CHECK=1
-evidence_dir="$(mktemp -d)"
-export FASTRELEASE_EVIDENCE="$evidence_dir/external.json"
-report="$(make fastrelease-prefetch)"
-digest="$(printf '%s' "$report" | jq -er '.evidence_sha256')"
-make fastrelease-candidate FASTRELEASE_EVIDENCE_SHA256="$digest"
+# Ordinary branch/PR: prospective version, no claim about publication.
+make fastrelease-qualify QUALIFY_MODE=source
+# Before tagging: replace with the exact, still-untagged release version.
+make fastrelease-check RELEASE_CHECK=1 FASTRELEASE_VERSION="$NEXT_VERSION"
+make fastrelease-qualify QUALIFY_MODE=candidate FASTRELEASE_VERSION="$NEXT_VERSION"
+# Only after all tags exist: verify consumers against actual published SDKs.
+make fastrelease-qualify QUALIFY_MODE=published FASTRELEASE_VERSION="$RELEASED_VERSION"
 ```
+
+Do not use a source rehearsal or a locally generated synthetic checksum as
+formal or published evidence. The root-tag workflow blocks GitHub Release
+publication until published SDK verification passes on every SDK floor.
 
 After CI passes on the final commit and with explicit release authorization,
 create signed annotated tags (`git tag -s`)
@@ -235,6 +239,11 @@ the tag through `-X main.version=<tag>`.
 make dist VERSION=v1.11.0
 make dist-verify
 ```
+
+The release workflow also runs `make fastrelease-artifacts`, which requires
+exactly these 15 archives and their checksums and inspects archive members.
+A custom local target matrix is supported by `make dist-verify` but is not
+release proof.
 
 Use `fastconfd -version`, `fastconfctl version`, or `fastconfgen -version` to
 inspect binaries. The daemon exposes the same binary version at `GET /version`.

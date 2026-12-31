@@ -578,14 +578,6 @@ def release_notes(changelog, ver):
     return notes_body + "\n"
 
 
-def notes(*args):
-    parser = argparse.ArgumentParser(prog="fc.py release-notes")
-    parser.add_argument("version")
-    parser.add_argument("--changelog", type=Path, default=ROOT / "CHANGELOG.md")
-    opts = parser.parse_args(args)
-    print(release_notes(opts.changelog.read_text(encoding="utf-8"), opts.version), end="")
-
-
 COMMANDS = {
     "modules": modules,
     "candidate": candidate,
@@ -593,7 +585,6 @@ COMMANDS = {
     "repo": repo,
     "bench-guard": bench_guard,
     "dist": dist,
-    "release-notes": notes,
 }
 
 

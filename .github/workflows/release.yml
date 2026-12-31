@@ -28,6 +28,7 @@ jobs:
     timeout-minutes: 45
     outputs:
       commit: ${{ steps.tags.outputs.commit }}
+      sdk-floors: ${{ steps.tags.outputs.sdk-floors }}
       artifact-name: ${{ steps.bundle.outputs.name }}
     steps:
       - uses: actions/checkout@v7
@@ -39,10 +40,7 @@ jobs:
         with:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
-        with:
-          version: v0.1.5
-          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
+      - uses: ./.github/actions/setup-fastrelease
       - name: Validate coordinated module tags
         id: tags
         run: |
@@ -52,29 +50,16 @@ jobs:
           test "$commit" = "$(git rev-parse "refs/tags/${VERSION}^{commit}")"
           "$FASTRELEASE" check --repo . --policy-path tools/release-policy.json --published --version "$VERSION"
           "$FASTRELEASE" status --repo . --policy-path tools/release-policy.json --version "$VERSION" --remote-readback
+          floors="$("$FASTRELEASE" modules --repo . --policy-path tools/release-policy.json --published --version "$VERSION" --role sdk --format github-matrix | jq -ce '[.sdk_groups[].go] | select(length > 0)')"
+          echo "sdk-floors=$floors" >> "$GITHUB_OUTPUT"
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-      - name: Install golangci-lint
-        run: |
-          set -euo pipefail
-          version="2.14.0"
-          archive="golangci-lint-${version}-linux-amd64.tar.gz"
-          sha256="ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab"
-          dir="$RUNNER_TEMP/golangci-lint"
-          mkdir -p "$dir"
-          curl -fsSL --retry 3 --retry-delay 2 \
-            "https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive}" \
-            -o "$dir/$archive"
-          printf '%s  %s\n' "$sha256" "$dir/$archive" | sha256sum -c -
-          tar -xzf "$dir/$archive" -C "$dir" "golangci-lint-${version}-linux-amd64/golangci-lint"
-          install -m 0755 "$dir/golangci-lint-${version}-linux-amd64/golangci-lint" "$dir/golangci-lint"
-          echo "$dir" >> "$GITHUB_PATH"
-          "$dir/golangci-lint" --version
+      - uses: ./.github/actions/setup-lint
       - name: Repository checks
         env:
           GOLANGCI_LINT: golangci-lint
-        run: make check
+        run: make check fastrelease-docs fastrelease-imports
       - name: Extract release notes from changelog
-        run: python3 tools/fc.py release-notes "$VERSION" > "$RUNNER_TEMP/release-notes.md"
+        run: make -s fastrelease-notes > "$RUNNER_TEMP/release-notes.md"
       - name: Check released API compatibility
         run: make api-check API_PREFETCH=1 API_VERSION="$VERSION"
       - name: Test candidate modules
@@ -85,8 +70,8 @@ jobs:
         run: python3 tools/fc.py candidate -- vuln
       - name: Build release archives
         run: make dist
-      - name: Verify release checksums
-        run: make dist-verify
+      - name: Verify all 15 archives, their members and checksums
+        run: make fastrelease-artifacts
       - name: Stage validated release bundle
         id: bundle
         run: |
@@ -103,9 +88,31 @@ jobs:
           if-no-files-found: error
           retention-days: 3
 
+  consumers:
+    name: Published SDK consumers / go ${{ matrix.go }}
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(needs.validate.outputs.sdk-floors) }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.validate.outputs.commit }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version: ${{ matrix.go }}
+          cache-dependency-path: "**/go.sum"
+      - uses: ./.github/actions/setup-fastrelease
+      - run: make fastrelease-qualify QUALIFY_MODE=published FASTRELEASE_VERSION="$VERSION" FASTRELEASE_TIMEOUT=35m
+
   publish:
     name: Publish validated archives
-    needs: validate
+    needs: [validate, consumers]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

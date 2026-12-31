@@ -34,17 +34,15 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
-        with:
-          version: v0.1.5
-          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
+      - uses: ./.github/actions/setup-fastrelease
       - name: Discover module Go floors
         id: inventory
         run: |
           set -euo pipefail
-          modules="$("$FASTRELEASE" modules --repo . --policy-path tools/release-policy.json)"
-          floors="$(jq -c '{include: [.modules[] | select(.dir != "." and (.role == "sdk" or .role == "cli")) | {module: .dir, go: .go}]}' <<<"$modules")"
-          sdk_floors="$(jq -c '[.modules[] | select(.role == "sdk") | .go] | unique' <<<"$modules")"
+          matrix="$(make -s fastrelease-matrix)"
+          # The root already has native platform jobs; benchmarks are never release modules.
+          floors="$(jq -ce '{include: [.include[] | select(.module != "." and (.role == "sdk" or .role == "cli"))]} | select(.include | length > 0)' <<<"$matrix")"
+          sdk_floors="$(jq -ce '[.sdk_groups[].go] | select(length > 0)' <<<"$matrix")"
           echo "floors=$floors" >> "$GITHUB_OUTPUT"
           echo "sdk-floors=$sdk_floors" >> "$GITHUB_OUTPUT"
 
@@ -58,13 +56,11 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
-        with:
-          version: v0.1.5
-          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
+      - uses: ./.github/actions/setup-fastrelease
       - name: Run fastrelease check, plan, and status preview
         run: |
           set -euo pipefail
+          make fastrelease-docs fastrelease-imports
           "$FASTRELEASE" check --repo . --policy-path tools/release-policy.json
           "$FASTRELEASE" plan --repo . --policy-path tools/release-policy.json --version auto
           "$FASTRELEASE" status --repo . --policy-path tools/release-policy.json --version auto
@@ -157,7 +153,7 @@ jobs:
 
   # Qualify isolated SDK candidates once per declared SDK Go floor.
   fastrelease:
-    name: fastrelease candidate / go ${{ matrix.go }}
+    name: fastrelease source / go ${{ matrix.go }}
     needs: modules
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -174,18 +170,9 @@ jobs:
         with:
           go-version: ${{ matrix.go }}
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
-        with:
-          version: v0.1.5
-          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
-      - name: Prefetch external cache and run fastrelease candidate
-        run: |
-          set -euo pipefail
-          evidence_dir="$(mktemp -d)"
-          export FASTRELEASE_EVIDENCE="$evidence_dir/external.json"
-          report="$(make fastrelease-prefetch)"
-          digest="$(jq -er '.evidence_sha256' <<<"$report")"
-          make fastrelease-candidate FASTRELEASE_EVIDENCE_SHA256="$digest"
+      - uses: ./.github/actions/setup-fastrelease
+      - name: Qualify frozen SDK source (not a release)
+        run: make fastrelease-qualify QUALIFY_MODE=source
 
   api-check:
     name: api-check
@@ -200,10 +187,7 @@ jobs:
         with:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
-      - uses: fastabc/fastrelease@f96f3775e8d1ac0a8c199a7fa69a3c584f4d795a # v0.1.5
-        with:
-          version: v0.1.5
-          sha256: 41e46e1afc6da48d8268c799a7996b141babe1128c1cd72bdd9941c9794aaf64
+      - uses: ./.github/actions/setup-fastrelease
       - name: Check released API compatibility
         run: make api-check API_PREFETCH=1
 
@@ -238,22 +222,7 @@ jobs:
           go-version: "1.27.5"
           cache-dependency-path: "**/go.sum"
 
-      - name: Install golangci-lint
-        run: |
-          set -euo pipefail
-          version="2.14.0"
-          archive="golangci-lint-${version}-linux-amd64.tar.gz"
-          sha256="ab90aeb7b066f92a33415b638a50fe5344bbb75a0d32ad30cc248d88f81032ab"
-          dir="$RUNNER_TEMP/golangci-lint"
-          mkdir -p "$dir"
-          curl -fsSL --retry 3 --retry-delay 2 \
-            "https://github.com/golangci/golangci-lint/releases/download/v${version}/${archive}" \
-            -o "$dir/$archive"
-          printf '%s  %s\n' "$sha256" "$dir/$archive" | sha256sum -c -
-          tar -xzf "$dir/$archive" -C "$dir" "golangci-lint-${version}-linux-amd64/golangci-lint"
-          install -m 0755 "$dir/golangci-lint-${version}-linux-amd64/golangci-lint" "$dir/golangci-lint"
-          echo "$dir" >> "$GITHUB_PATH"
-          "$dir/golangci-lint" --version
+      - uses: ./.github/actions/setup-lint
 
       - name: Lint all modules
         env:

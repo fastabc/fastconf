@@ -19,11 +19,14 @@ API_JOBS ?= 0
 FASTRELEASE ?= fastrelease
 FASTRELEASE_POLICY_PATH ?= tools/release-policy.json
 FASTRELEASE_VERSION ?= auto
+FASTRELEASE_REF ?= HEAD
+FASTRELEASE_TIMEOUT ?= 25m
+QUALIFY_MODE ?= source
+DIST_DIR ?= dist
+FR = "$(FASTRELEASE)"
+FROZEN = --repo . --ref "$(FASTRELEASE_REF)" --policy-path "$(FASTRELEASE_POLICY_PATH)"
 FASTRELEASE_TARGET ?=
-FASTRELEASE_BASE ?=
 FASTRELEASE_APIDIFF ?=
-FASTRELEASE_EVIDENCE ?=
-FASTRELEASE_EVIDENCE_SHA256 ?=
 GOLANGCI_LINT ?= go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.14.0
 MODULES ?=
 TARGETS ?= linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64
@@ -34,7 +37,8 @@ ALL_TARGETS := $(sort $(TARGETS) $(EXTRA_TARGETS))
 .PHONY: all help build test test-jsonv2 test-all test-workspace test-candidate \
         vulnerabilities api-check lint fmt-check deps-check docs-check tools-check test-tools check tidy tidy-check \
         bench bench-guard cover example example-optional module-matrix soak \
-        fastrelease-check fastrelease-plan fastrelease-status fastrelease-prefetch fastrelease-candidate fastrelease-verify \
+        fastrelease-check fastrelease-plan fastrelease-status fastrelease-qualify fastrelease-matrix \
+        fastrelease-docs fastrelease-imports fastrelease-notes fastrelease-artifacts \
         dist dist-clean dist-verify $(addprefix dist-,$(BINS)) FORCE
 
 all: build test
@@ -170,22 +174,38 @@ fastrelease-status:
 	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" status --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
 		--version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)")
 
-fastrelease-prefetch:
-	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" prefetch --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
-		$(if $(FASTRELEASE_EVIDENCE),--version "$(FASTRELEASE_VERSION)" --evidence-out "$(FASTRELEASE_EVIDENCE)") \
-		$(if $(FASTRELEASE_BASE),--base "$(FASTRELEASE_BASE)") \
-		$(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) --network --go "$(GO)"
+# Source rehearsals may use a prospective version. Formal candidates must not
+# already be tagged; published qualification reads the exact tags, never HEAD.
+fastrelease-qualify:
+	@set -eu; case "$(QUALIFY_MODE)" in \
+	  source) set -- --source-mode --ref "$(FASTRELEASE_REF)" ;; \
+	  candidate) set -- --ref "$(FASTRELEASE_REF)" ;; \
+	  published) set -- --published ;; \
+	  *) echo 'QUALIFY_MODE must be source, candidate or published' >&2; exit 2 ;; \
+	esac; \
+	if [ "$(QUALIFY_MODE)" != source ] && [ "$(FASTRELEASE_VERSION)" = auto ]; then \
+	  echo 'Specify an exact FASTRELEASE_VERSION for candidate/published qualification' >&2; exit 2; \
+	fi; \
+	GOWORK=off GOTOOLCHAIN=local $(FR) qualify --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" "$$@" \
+	  --version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) \
+	  --network --trust-fixtures --go "$(GO)" --timeout "$(FASTRELEASE_TIMEOUT)"
 
-fastrelease-candidate:
-	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" candidate --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
-		--version "$(FASTRELEASE_VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) \
-		$(if $(FASTRELEASE_EVIDENCE),--evidence "$(FASTRELEASE_EVIDENCE)" --evidence-sha256 "$(FASTRELEASE_EVIDENCE_SHA256)") \
-		--trust-fixtures --go "$(GO)"
+fastrelease-matrix:
+	@$(FR) modules $(FROZEN) --format github-matrix
 
-fastrelease-verify:
-	@GOWORK=off GOTOOLCHAIN=local "$(FASTRELEASE)" verify --repo . --policy-path "$(FASTRELEASE_POLICY_PATH)" \
-		--version "$(VERSION)" $(if $(FASTRELEASE_TARGET),--target "$(FASTRELEASE_TARGET)",--match-go) \
-		--published --network --trust-fixtures --go "$(GO)"
+fastrelease-imports:
+	@$(FR) check imports $(FROZEN)
+
+fastrelease-docs:
+	@$(FR) docs check $(FROZEN) --version "$(VERSION)"
+
+fastrelease-notes:
+	@$(FR) notes extract $(FROZEN) --version "$(VERSION)" --component all
+
+# The canonical release matrix rejects additional files. Keep dist-verify for
+# developer-selected TARGETS/EXTRA_TARGETS, not for qualifying a release.
+fastrelease-artifacts:
+	@$(FR) artifacts verify $(FROZEN) --version "$(VERSION)" --dist-dir "$(DIST_DIR)"
 
 # FORCE prevents a source or VERSION change from reusing stale binaries.
 build/%: FORCE

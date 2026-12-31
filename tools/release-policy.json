@@ -50,5 +50,183 @@
     "providers/secretmanager",
     "secrets/age",
     "validate/playground"
-  ]
+  ],
+  "docs": {
+    "include": [
+      "."
+    ],
+    "exclude": {
+      "docs/archive/": "Archived history, not current release instructions."
+    },
+    "changelog": "CHANGELOG.md",
+    "github": "https://github.com/fastabc/fastconf",
+    "version_refs": [
+      {
+        "path": "README.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ],
+        "changelog_link": true
+      },
+      {
+        "path": "README.zh.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ],
+        "changelog_link": true
+      },
+      {
+        "path": "docs/README.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ],
+        "changelog_link": true
+      },
+      {
+        "path": "docs/design/spec.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ],
+        "changelog_link": true
+      },
+      {
+        "path": "docs/getting-started/extensions.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ]
+      },
+      {
+        "path": "docs/cookbook/migration-v1.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ]
+      },
+      {
+        "path": "docs/cookbook/observability/log.md",
+        "modules": [
+          "github.com/fastabc/fastconf"
+        ]
+      }
+    ]
+  },
+  "artifacts": {
+    "product": "fastconf",
+    "checksums": "SHA256SUMS",
+    "variants": [
+      {
+        "role": "cli",
+        "variant": "fastconfd",
+        "os": [
+          "linux",
+          "darwin"
+        ],
+        "arch": [
+          "amd64",
+          "arm64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      },
+      {
+        "role": "cli",
+        "variant": "fastconfd",
+        "os": [
+          "windows"
+        ],
+        "arch": [
+          "amd64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      },
+      {
+        "role": "cli",
+        "variant": "fastconfctl",
+        "os": [
+          "linux",
+          "darwin"
+        ],
+        "arch": [
+          "amd64",
+          "arm64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      },
+      {
+        "role": "cli",
+        "variant": "fastconfctl",
+        "os": [
+          "windows"
+        ],
+        "arch": [
+          "amd64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      },
+      {
+        "role": "cli",
+        "variant": "fastconfgen",
+        "os": [
+          "linux",
+          "darwin"
+        ],
+        "arch": [
+          "amd64",
+          "arm64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      },
+      {
+        "role": "cli",
+        "variant": "fastconfgen",
+        "os": [
+          "windows"
+        ],
+        "arch": [
+          "amd64"
+        ],
+        "format": "auto",
+        "archive": "{variant}_{version}_{os}_{arch}.{ext}",
+        "binary": "{base}/{variant}{binary_ext}",
+        "files": [
+          "{binary}",
+          "{base}/LICENSE",
+          "{base}/README.md"
+        ]
+      }
+    ]
+  }
 }

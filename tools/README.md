@@ -3,7 +3,7 @@
 Run Make targets from the repository root. `python3 tools/fc.py --help` lists
 the underlying repository execution commands (Python 3.9+ standard library, Git
 and Go). Checks ignore personal workspaces; `modules exec` and workspace tests
-create and clean up a temporary one. Read-only module discovery, release
+create and clean up a temporary one. Frozen module discovery, release
 topology planning, tag status and SDK candidate checks run via `fastrelease`
 ([release-policy.json](release-policy.json)). Pushing a root version tag starts
 the release workflow.
@@ -39,8 +39,10 @@ Keep checksum verification enabled. Candidate checks prepend their temporary
 | `make module-matrix` | Print module inventory and Go floors via `fastrelease modules` |
 | `make fastrelease-check` | Read-only manifest check via `fastrelease` (`RELEASE_CHECK=1` / `PUBLISHED=1`) |
 | `make fastrelease-plan` / `make fastrelease-status` | Preview `root-last` tag batches and tag/commit status via `fastrelease` |
-| `make fastrelease-prefetch` / `make fastrelease-candidate` | Warm caches and run offline `fastrelease` candidate checks (`--match-go`) |
-| `make fastrelease-verify` | Verify published tags via public Go proxy, SumDB and direct provenance |
+| `make fastrelease-matrix` | Frozen per-module and grouped SDK floor matrices for CI |
+| `make fastrelease-qualify` | Source rehearsal by default; explicit `candidate` or `published` mode with exact `FASTRELEASE_VERSION` for formal verification |
+| `make fastrelease-docs fastrelease-imports` | Frozen Markdown/version references and cross-module import boundaries |
+| `make fastrelease-notes` / `make fastrelease-artifacts` | Exact changelog section / required 15 archives, members and digests |
 
 `make check` includes `make test-tools`. To run a single suite, use
 `python3 -B tools/tests/test_tools.py CommandsTest`.
@@ -115,8 +117,8 @@ dependencies as needed and verify their checksums normally.
   reached through `Option` were renamed, and v1.8.0 for its legacy shim removal
   and option API cleanup. Advance the baseline after each stable release.
 - `make vulnerabilities`: scan declared dependencies with pinned govulncheck.
-- `python3 tools/fc.py release-notes vX.Y.Z`: preview the exact changelog section
-  used as the GitHub Release Note; missing, empty or duplicate versions fail.
+- `make fastrelease-notes VERSION=vX.Y.Z`: preview the exact frozen changelog
+  section with local links resolved at its commit, for the single GitHub Release.
 - `python3 tools/fc.py candidate -- vuln`: scan candidate dependencies.
 - `make fastrelease-plan` / `make fastrelease-status`: preview coordinated
   `root-last` tag batches and remote tag state without modifying Git refs; see
@@ -158,24 +160,21 @@ dependencies outside the runtime/release modules. Run its tests separately.
 [release-policy.json](release-policy.json) declares the committed Go SDK/CLI/benchmark
 roles, same-commit `root-last` ordering (`[20 satellite tags, vX.Y.Z]` with the
 `v*` root trigger pattern) and explicit `build_only_targets` for `fastrelease`
-(`--policy-path tools/release-policy.json`). GitHub Actions installs verified
-`fastrelease v0.1.5` via its pinned composite action (`get.sh` + archive SHA-256).
-CI uses it for module discovery, a toolchain-free `check` / `plan` / `status`
-job, standalone `api-check`, and isolated candidate checks at each distinct SDK
-Go floor declared in `go.mod`; `.github/workflows/release.yml` uses it for
-published tag, `go.sum`, and API compatibility verification.
+(`--policy-path tools/release-policy.json`). CI installs FastRelease v0.2.0 through a single pinned Linux amd64
+[action](../.github/actions/setup-fastrelease/action.yml). CI uses the frozen
+GitHub matrix, preserves all native module-floor tests (including the generator)
+and uses one `qualify` call per SDK floor. For release qualification use the
+[three distinct modes](../RELEASING.md#tagging): branch source rehearsal,
+strict untagged candidate, or published verification from actual public tags.
+Only SDKs are in the published consumer matrix; the CLI is built and tested
+separately. The release workflow extracts commit-linked notes and validates the
+canonical distribution before uploading. None of these commands create tags.
 
-For independent consumers, set `FASTRELEASE_EVIDENCE` to a new file in a
-private directory. `make fastrelease-prefetch` authenticates additional public
-dependencies for the selected version and Go floor. Pass its report's
-`evidence_sha256` to `make fastrelease-candidate` as
-`FASTRELEASE_EVIDENCE_SHA256` while retaining the same file and inputs.
-The candidate stays offline. See the [release commands](../RELEASING.md#tagging).
-
-`tools/fc.py` remains responsible for workspace tests, `golangci-lint`,
-`govulncheck`, `bench-guard`, `dist` binary archives,
-and changelog `release-notes` extraction; `tools/doc_links.py` and
-`tools/check-imports.go` remain standalone repository checks.
+Native tooling intentionally remains for working-tree checks (including new
+untracked sources or docs), isolated candidate Go tests/tidy/lint/scans,
+repository-only dependency budgets, benchmarks and binary builds. The ordinary
+`dist-verify` also works on a custom local platform set; it is not the full
+release inventory gate.
 
 ## Lint configuration
 
